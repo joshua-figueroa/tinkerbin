@@ -64,10 +64,10 @@ func TestIdeasHTTP(t *testing.T) {
 		})
 	}
 	var input ideas.Input
-	router := NewRouter(Dependencies{Ideas: ideasFixture{input: &input, status: ideas.Status{Provider: "anthropic", MissingSetting: "ANTHROPIC_API_KEY"}}})
+	router := NewRouter(Dependencies{Ideas: ideasFixture{input: &input, status: ideas.Status{Provider: "anthropic", MissingSetting: "api_key"}}})
 	res := httptest.NewRecorder()
 	router.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/api/ideas/status", nil))
-	if res.Code != 200 || !strings.Contains(res.Body.String(), `"missing_setting":"ANTHROPIC_API_KEY"`) || strings.Contains(res.Body.String(), "has_stock") {
+	if res.Code != 200 || !strings.Contains(res.Body.String(), `"missing_setting":"api_key"`) || strings.Contains(res.Body.String(), "has_stock") {
 		t.Fatalf("%d %s", res.Code, res.Body.String())
 	}
 	res = httptest.NewRecorder()

@@ -6,29 +6,79 @@ import (
 	"net"
 	"net/http"
 
-	"github.com/joshua-figueroa/tinkerbin/internal/config"
+	"github.com/joshua-figueroa/tinkerbin/internal/settings"
 )
 
-func New(cfg config.Ideas, stock StockReader) ProjectSuggester {
-	if cfg.MissingSetting != "" {
-		return unavailable{status: Status{Provider: cfg.Provider, MissingSetting: cfg.MissingSetting}}
+// The values of Status.MissingSetting.
+const (
+	MissingProvider = "provider"
+	MissingAPIKey   = "api_key"
+)
+
+// ProviderSource returns the provider chosen on the settings page.
+type ProviderSource interface {
+	ActiveProvider(context.Context) (settings.ActiveProvider, error)
+}
+
+// configuredSuggester reads the settings on every call, so a change applies without a restart.
+type configuredSuggester struct {
+	source ProviderSource
+	stock  StockReader
+}
+
+func New(source ProviderSource, stock StockReader) ProjectSuggester {
+	return configuredSuggester{source: source, stock: stock}
+}
+
+// NewFake returns sample ideas with no key and no provider traffic.
+func NewFake(stock StockReader) ProjectSuggester {
+	return newSuggester("fake", stock, fakeAdapter{})
+}
+
+func (c configuredSuggester) Status(ctx context.Context) (Status, error) {
+	current, err := c.current(ctx)
+	if err != nil {
+		return Status{}, err
 	}
-	switch cfg.Provider {
-	case "fake":
-		return newSuggester(cfg.Provider, stock, fakeAdapter{})
-	case "anthropic":
-		return newSuggester(cfg.Provider, stock, newClaude(cfg.APIKey, cfg.Model, "https://api.anthropic.com", providerHTTPClient()))
-	case "openai":
-		return newSuggester(cfg.Provider, stock, newOpenAI(cfg.APIKey, cfg.Model, "https://api.openai.com/v1/", providerHTTPClient()))
-	case "gemini":
-		selected, err := newGemini(cfg.APIKey, cfg.Model, "https://generativelanguage.googleapis.com/", providerHTTPClient())
-		if err != nil {
-			// Keep the inventory available if the provider client cannot initialize.
-			selected = geminiAdapter{}
-		}
-		return newSuggester(cfg.Provider, stock, selected)
+	return current.Status(ctx)
+}
+
+func (c configuredSuggester) Generate(ctx context.Context, input Input) (Result, error) {
+	current, err := c.current(ctx)
+	if err != nil {
+		return Result{}, err
+	}
+	return current.Generate(ctx, input)
+}
+
+func (c configuredSuggester) current(ctx context.Context) (ProjectSuggester, error) {
+	active, err := c.source.ActiveProvider(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if active.Provider == "" {
+		return unavailable{status: Status{MissingSetting: MissingProvider}}, nil
+	}
+	if active.APIKey == "" {
+		return unavailable{status: Status{Provider: string(active.Provider), MissingSetting: MissingAPIKey}}, nil
+	}
+	selected, err := newAdapter(active)
+	if err != nil {
+		return nil, err
+	}
+	return newSuggester(string(active.Provider), c.stock, selected), nil
+}
+
+func newAdapter(active settings.ActiveProvider) (adapter, error) {
+	switch active.Provider {
+	case settings.ProviderAnthropic:
+		return newClaude(active.APIKey, active.Model, "https://api.anthropic.com", providerHTTPClient()), nil
+	case settings.ProviderOpenAI:
+		return newOpenAI(active.APIKey, active.Model, "https://api.openai.com/v1/", providerHTTPClient()), nil
+	case settings.ProviderGemini:
+		return newGemini(active.APIKey, active.Model, "https://generativelanguage.googleapis.com/", providerHTTPClient())
 	default:
-		return unavailable{status: Status{MissingSetting: "TINKERBIN_IDEAS_PROVIDER"}}
+		return nil, settings.ErrUnknownProvider
 	}
 }
 

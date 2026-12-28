@@ -65,7 +65,7 @@ func StartShared(ctx context.Context) (*pgxpool.Pool, func() error, error) {
 
 func Truncate(t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
-	if _, err := pool.Exec(context.Background(), "TRUNCATE TABLE projects, components RESTART IDENTITY CASCADE"); err != nil {
+	if _, err := pool.Exec(context.Background(), "TRUNCATE TABLE projects, components, ai_providers RESTART IDENTITY CASCADE"); err != nil {
 		t.Fatalf("truncate test database: %v", err)
 	}
 }

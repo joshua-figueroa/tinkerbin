@@ -10,7 +10,7 @@ Open source. Self-hosted. Bring your own AI key. Nobody's inventory leaves their
 
 - **Self-hosted, single-tenant.** One install = one person's workshop. No accounts, no multi-tenancy, no hosted service. Don't add auth until there's a real reason.
 - **Privacy-first.** No analytics, no telemetry, no third-party crash reporting. If a dependency phones home, disable it or don't adopt it.
-- **Bring your own key.** AI calls use the user's own API key from config. Never hard-code keys, never log them, never send them to the browser.
+- **Bring your own key.** AI calls use the user's own API key, set on the Settings page and stored unencrypted in Postgres. Never hard-code keys, never log them, never send them to the browser.
 - **Optional features stay optional.** The vision service, camera and voice are add-ons. The core app must work with them switched off.
 - **Readable code over clever code.** Verbose names beat terse ones. Future-me is the primary audience.
 - **Test what breaks.** Unit tests for logic, integration tests against a real Postgres. Table-driven where it fits. No tests for boilerplate.
@@ -51,6 +51,8 @@ tinkerbin/
 │   ├── database/             ← pgx pool, embedded goose migrations, sqlc queries + generated code
 │   ├── inventory/            ← components domain: types, validation, repository
 │   ├── httpapi/              ← HTTP handlers, JSON encoding, error mapping
+│   ├── settings/             ← AI provider, API keys and model chosen on the Settings page
+│   ├── buildinfo/            ← app version and copyright (set the version here when releasing)
 │   ├── vision/               ← VisionClient interface + gRPC/unavailable implementations
 │   └── gen/                  ← generated protobuf/Connect Go code (do not edit)
 ├── web/                      ← React + Vite + TypeScript; web/embed.go embeds web/dist into the binary

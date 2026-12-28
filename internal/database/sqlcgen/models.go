@@ -9,6 +9,15 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type AiProvider struct {
+	Provider   string
+	ApiKey     string
+	Model      string
+	IsSelected bool
+	CreatedAt  pgtype.Timestamptz
+	UpdatedAt  pgtype.Timestamptz
+}
+
 type Component struct {
 	ID           uuid.UUID
 	Name         string

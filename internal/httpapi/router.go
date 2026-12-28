@@ -7,6 +7,7 @@ import (
 	"github.com/joshua-figueroa/tinkerbin/internal/ideas"
 	"github.com/joshua-figueroa/tinkerbin/internal/inventory"
 	"github.com/joshua-figueroa/tinkerbin/internal/projects"
+	"github.com/joshua-figueroa/tinkerbin/internal/settings"
 	"github.com/joshua-figueroa/tinkerbin/internal/vision"
 )
 
@@ -19,6 +20,9 @@ type Dependencies struct {
 	Vision    vision.Client
 	Ideas     ideas.ProjectSuggester
 	Projects  projects.Repository
+	Settings  settings.Repository
+	// FakeAI tells the settings page that AI responses are samples.
+	FakeAI bool
 }
 
 func NewRouter(deps Dependencies) http.Handler {
@@ -35,6 +39,9 @@ func NewRouter(deps Dependencies) http.Handler {
 	}
 	if deps.Projects != nil {
 		(projectHandlers{repository: deps.Projects}).register(mux)
+	}
+	if deps.Settings != nil {
+		(settingsHandlers{repository: deps.Settings, fakeAI: deps.FakeAI}).register(mux)
 	}
 	mux.HandleFunc("/api", apiNotFound)
 	mux.HandleFunc("/api/", apiNotFound)

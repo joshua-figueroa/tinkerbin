@@ -1,12 +1,16 @@
 package config
 
-import "fmt"
+import (
+	"fmt"
+	"strconv"
+)
 
 type Config struct {
 	ListenAddress string
 	DatabaseURL   string
 	VisionAddress string
-	Ideas         Ideas
+	// FakeAI serves sample AI responses, for development and browser tests.
+	FakeAI bool
 }
 
 func Load(getenv func(string) string) (Config, error) {
@@ -18,11 +22,11 @@ func Load(getenv func(string) string) (Config, error) {
 	if cfg.DatabaseURL == "" {
 		return Config{}, fmt.Errorf("DATABASE_URL is required")
 	}
-	ideas, err := loadIdeas(getenv)
+	fakeAI, err := strconv.ParseBool(valueOrDefault(getenv("TINKERBIN_FAKE_AI"), "false"))
 	if err != nil {
-		return Config{}, err
+		return Config{}, fmt.Errorf("TINKERBIN_FAKE_AI must be true or false")
 	}
-	cfg.Ideas = ideas
+	cfg.FakeAI = fakeAI
 	return cfg, nil
 }
 

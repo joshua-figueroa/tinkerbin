@@ -17,6 +17,7 @@ import (
 	"github.com/joshua-figueroa/tinkerbin/internal/ideas"
 	"github.com/joshua-figueroa/tinkerbin/internal/inventory"
 	"github.com/joshua-figueroa/tinkerbin/internal/projects"
+	"github.com/joshua-figueroa/tinkerbin/internal/settings"
 	"github.com/joshua-figueroa/tinkerbin/internal/vision"
 	"github.com/joshua-figueroa/tinkerbin/web"
 )
@@ -51,13 +52,20 @@ func run() error {
 	}
 
 	repository := inventory.NewPostgresRepository(pool)
+	settingsRepository := settings.NewPostgresRepository(pool)
+	suggester := ideas.New(settingsRepository, repository)
+	if cfg.FakeAI {
+		suggester = ideas.NewFake(repository)
+	}
 	server := &http.Server{
 		Addr: cfg.ListenAddress,
 		Handler: httpapi.NewRouter(httpapi.Dependencies{
 			Database:  pool,
 			Inventory: repository,
-			Ideas:     ideas.New(cfg.Ideas, repository),
+			Ideas:     suggester,
 			Projects:  projects.NewPostgresRepository(pool),
+			Settings:  settingsRepository,
+			FakeAI:    cfg.FakeAI,
 			WebUI:     web.Handler(),
 			Vision:    visionClient,
 		}),

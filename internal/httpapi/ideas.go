@@ -66,13 +66,13 @@ var ideaErrors = []struct {
 	code, message string
 }{
 	{ideas.ErrInvalidInput, http.StatusBadRequest, "validation_failed", "Use a mood of up to 200 characters and a purchase allowance of 0, 1 or 2"},
-	{ideas.ErrNotConfigured, http.StatusServiceUnavailable, "ideas_not_configured", "Check the Ideas setup instructions and restart Tinkerbin"},
+	{ideas.ErrNotConfigured, http.StatusServiceUnavailable, "ideas_not_configured", "Choose an AI provider and add its API key in Settings"},
 	{ideas.ErrInventoryEmpty, http.StatusConflict, "inventory_empty", "Add a component with stock before generating ideas"},
-	{ideas.ErrKeyRejected, http.StatusBadGateway, "provider_key_rejected", "Check the selected provider's API key and restart Tinkerbin"},
+	{ideas.ErrKeyRejected, http.StatusBadGateway, "provider_key_rejected", "The provider rejected the API key. Check it in Settings"},
 	{ideas.ErrRateLimited, http.StatusTooManyRequests, "provider_rate_limited", "The provider is limiting requests. Wait a moment and try again"},
 	{ideas.ErrTimeout, http.StatusGatewayTimeout, "provider_timeout", "The provider took too long. Try again"},
 	{ideas.ErrUnusableResponse, http.StatusBadGateway, "provider_unusable_response", "The provider returned an incomplete or unreadable result. Try again or adjust your mood"},
-	{ideas.ErrProviderUnavailable, http.StatusBadGateway, "provider_unavailable", "The provider request failed. Check the model setting or try again later"},
+	{ideas.ErrProviderUnavailable, http.StatusBadGateway, "provider_unavailable", "The provider request failed. Check the model in Settings or try again later"},
 }
 
 func writeIdeasError(w http.ResponseWriter, err error) {
