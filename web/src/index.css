@@ -88,6 +88,16 @@
   --radius-xl: calc(var(--radius) * 1.4);
 }
 
+@theme {
+  /* `both` keeps each band hidden until its own delay has passed. */
+  --animate-resistor-band: resistor-band 2.4s ease-in-out infinite both;
+
+  @keyframes resistor-band {
+    0%, 85%, 100% { transform: scaleY(0); }
+    15%, 70% { transform: scaleY(1); }
+  }
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
@@ -106,7 +116,7 @@
   }
 }
 
-/* With "reduce motion" on, the select, dialog and hover states change without animating. */
+/* With "reduce motion" on, the select, dialog, hover and loading states change without animating. */
 @media (prefers-reduced-motion: reduce) {
   *,
   ::before,

@@ -6,6 +6,7 @@ import { ApiError, createProject, generateIdeas, getIdeasStatus } from '@/api/cl
 import type { IdeasInput, IdeasProvider, ProjectIdea } from '@/api/types'
 import { CategoryBand } from '@/components/CategoryBand'
 import { PageTitle } from '@/components/PageTitle'
+import { ResistorLoader } from '@/components/ResistorLoader'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
@@ -127,7 +128,12 @@ function IdeasGenerator({ provider }: { provider: IdeasProvider }) {
           {generation.isPending ? 'Generating ideas' : generation.isIdle ? 'Generate ideas' : 'Generate again'}
         </Button>
       </form>
-      {generation.isPending && <p role="status" className="text-muted-foreground">Generating ideas…</p>}
+      {generation.isPending && (
+        <div role="status" className={`flex flex-col items-center gap-3 py-8 sm:py-10 ${panelClass}`}>
+          <ResistorLoader />
+          <p className="text-muted-foreground">Generating ideas…</p>
+        </div>
+      )}
       {generation.isError && (
         <p role="alert" className="text-destructive">
           {generation.error instanceof ApiError ? generation.error.message : 'Could not generate ideas. Check the connection to Tinkerbin and try again.'}
