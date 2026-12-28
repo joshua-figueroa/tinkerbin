@@ -1,0 +1,40 @@
+syntax = "proto3";
+
+package tinkerbin.vision.v1;
+
+option go_package = "github.com/joshua-figueroa/tinkerbin/internal/gen/tinkerbin/vision/v1;visionv1";
+
+service VisionService {
+  rpc GetStatus(GetStatusRequest) returns (GetStatusResponse);
+  rpc IdentifyImage(IdentifyImageRequest) returns (IdentifyImageResponse);
+}
+
+message GetStatusRequest {}
+
+message GetStatusResponse {
+  bool ready = 1;
+  string version = 2;
+}
+
+message IdentifyImageRequest {
+  bytes image = 1;
+  string mime_type = 2; // "image/jpeg" | "image/png" | "image/webp"
+}
+
+// Normalised to 0..1, origin top-left.
+message BoundingBox {
+  float x = 1;
+  float y = 2;
+  float width = 3;
+  float height = 4;
+}
+
+message Detection {
+  string label = 1;
+  float confidence = 2;
+  BoundingBox box = 3;
+}
+
+message IdentifyImageResponse {
+  repeated Detection detections = 1;
+}
