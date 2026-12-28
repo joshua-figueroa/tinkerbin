@@ -3,21 +3,30 @@ import type { SearchSchemaInput } from '@tanstack/react-router'
 import { useCallback } from 'react'
 import { isCategory } from './api/types'
 import type { Category } from './api/types'
+import { Button } from './components/ui/button'
 import { ComponentListPage } from './routes/ComponentListPage'
 import { EditComponentPage } from './routes/EditComponentPage'
 import { NewComponentPage } from './routes/NewComponentPage'
 
 function RootLayout() {
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-6xl items-center px-4 py-4">
-          <Link className="text-lg font-semibold tracking-tight" to="/components">Tinkerbin</Link>
-        </div>
-      </header>
-      <main className="mx-auto max-w-6xl px-4 py-8">
-        <Outlet />
-      </main>
+    <div className="min-h-screen bg-background text-foreground">
+      <div className="mx-auto max-w-6xl px-4 pt-4 pb-12">
+        <header className="flex items-center justify-between gap-4 border-b border-border pb-3.5">
+          <Link
+            className="rounded-sm text-[19px] leading-none font-extrabold tracking-[-0.02em] font-stretch-[125%] outline-none focus-visible:ring-[3px] focus-visible:ring-primary/20"
+            to="/components"
+          >
+            Tinkerbin
+          </Link>
+          <Button asChild>
+            <Link to="/components/new">Add component</Link>
+          </Button>
+        </header>
+        <main>
+          <Outlet />
+        </main>
+      </div>
     </div>
   )
 }
