@@ -131,3 +131,66 @@ func TestMigrate_ProjectsApplyToADatabaseThatAlreadyHasComponents(t *testing.T) 
 		})
 	}
 }
+
+func TestMigrate_WiringAndCodeApplyToADatabaseThatAlreadyHasProjects(t *testing.T) {
+	ctx := context.Background()
+	databasetest.Truncate(t, databaseTestPool)
+	if err := database.MigrateDownTo(ctx, databaseTestPool, 2); err != nil {
+		t.Fatalf("roll back to the schema before wiring and code: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := database.Migrate(ctx, databaseTestPool); err != nil {
+			t.Errorf("restore schema: %v", err)
+		}
+	})
+	var projectID string
+	err := databaseTestPool.QueryRow(ctx, "insert into projects (title, notes, status) values ('Blink', 'keep me', 'building') returning id::text").Scan(&projectID)
+	if err != nil {
+		t.Fatalf("insert project before the migration: %v", err)
+	}
+	if _, err := databaseTestPool.Exec(ctx, "insert into project_parts (project_id, name, quantity_needed) values ($1, 'Buzzer', 2)", projectID); err != nil {
+		t.Fatalf("insert project part before the migration: %v", err)
+	}
+
+	if err := database.Migrate(ctx, databaseTestPool); err != nil {
+		t.Fatalf("Migrate() over existing projects error = %v", err)
+	}
+
+	var notes, status, code, filename string
+	var hasDiagram, wiringFromDraft, codeFromDraft bool
+	var partCount int
+	err = databaseTestPool.QueryRow(ctx, `
+		select notes, status, code, code_filename, diagram is not null, wiring_from_ai_draft, code_from_ai_draft,
+		       (select count(*) from project_parts where project_id = projects.id)
+		from projects where id = $1`, projectID).
+		Scan(&notes, &status, &code, &filename, &hasDiagram, &wiringFromDraft, &codeFromDraft, &partCount)
+	if err != nil || notes != "keep me" || status != "building" || code != "" || filename != "sketch.ino" || hasDiagram || wiringFromDraft || codeFromDraft || partCount != 1 {
+		t.Fatalf("project after migration = %q %q %q %q %v %v %v parts=%d, %v", notes, status, code, filename, hasDiagram, wiringFromDraft, codeFromDraft, partCount, err)
+	}
+
+	const checkViolation = "23514"
+	for _, testCase := range []struct {
+		name      string
+		statement string
+		arguments []any
+		wantCode  string
+	}{
+		{"diagram that is a list", "update projects set diagram = '[]' where id = $1", []any{projectID}, checkViolation},
+		{"diagram that is not JSON", "update projects set diagram = 'nope' where id = $1", []any{projectID}, "22P02"},
+		{"oversized diagram", "update projects set diagram = json_build_object('author', repeat('a', 262144)) where id = $1", []any{projectID}, checkViolation},
+		{"oversized code", "update projects set code = repeat('x', 204801) where id = $1", []any{projectID}, checkViolation},
+		{"filename with a path", "update projects set code_filename = '../x' where id = $1", []any{projectID}, checkViolation},
+		{"empty filename", "update projects set code_filename = '' where id = $1", []any{projectID}, checkViolation},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			_, err := databaseTestPool.Exec(ctx, testCase.statement, testCase.arguments...)
+			var postgresError *pgconn.PgError
+			if !errors.As(err, &postgresError) || postgresError.Code != testCase.wantCode {
+				t.Fatalf("error = %v, want code %s", err, testCase.wantCode)
+			}
+		})
+	}
+	if _, err := databaseTestPool.Exec(ctx, `update projects set diagram = '{"version":1,"parts":[],"connections":[]}' where id = $1`, projectID); err != nil {
+		t.Fatalf("valid diagram rejected: %v", err)
+	}
+}

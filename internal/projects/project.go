@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -45,6 +46,7 @@ const (
 	maxPartQuantity      = 100000
 	maxPartsPerProject   = 200
 	maxComponentStock    = 100000
+	maxCodeBytes         = 200 * 1024
 )
 
 type Project struct {
@@ -56,8 +58,16 @@ type Project struct {
 	Notes       string     `json:"notes"`
 	Version     int32      `json:"version"`
 	Parts       []Part     `json:"parts"`
-	CreatedAt   time.Time  `json:"created_at"`
-	UpdatedAt   time.Time  `json:"updated_at"`
+	// Diagram is Wokwi diagram.json text exactly as it was saved, or nil when
+	// the project has no wiring yet.
+	Diagram      *string `json:"diagram"`
+	Code         string  `json:"code"`
+	CodeFilename string  `json:"code_filename"`
+	// The FromAIDraft flags say the saved wiring or code started as an AI draft.
+	WiringFromAIDraft bool      `json:"wiring_from_ai_draft"`
+	CodeFromAIDraft   bool      `json:"code_from_ai_draft"`
+	CreatedAt         time.Time `json:"created_at"`
+	UpdatedAt         time.Time `json:"updated_at"`
 }
 
 // Part is one line of a project's parts list. ComponentID, Category and
@@ -220,6 +230,37 @@ type AddToInventoryInput struct {
 	Version     int32              `json:"version"`
 }
 
+// DiagramInput replaces the wiring diagram. A nil Diagram removes it.
+type DiagramInput struct {
+	Diagram     *string `json:"diagram"`
+	FromAIDraft bool    `json:"from_ai_draft"`
+	Version     int32   `json:"version"`
+}
+
+// CodeInput replaces the project's one code file.
+type CodeInput struct {
+	Filename    string `json:"filename"`
+	Code        string `json:"code"`
+	FromAIDraft bool   `json:"from_ai_draft"`
+	Version     int32  `json:"version"`
+}
+
+var codeFilenamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+
+func (input CodeInput) Validate() error {
+	fields := make(map[string]string)
+	if !codeFilenamePattern.MatchString(input.Filename) {
+		fields["filename"] = "must be 1 to 64 letters, digits, dots, dashes or underscores, starting with a letter or digit"
+	}
+	if len(input.Code) > maxCodeBytes {
+		fields["code"] = "must be at most 200 KiB"
+	}
+	if !utf8.ValidString(input.Code) || strings.ContainsRune(input.Code, 0) {
+		fields["code"] = "must be plain text"
+	}
+	return validationResult(fields)
+}
+
 type ValidationError struct {
 	Fields map[string]string
 }
@@ -274,6 +315,8 @@ type Repository interface {
 	TakeParts(ctx context.Context, id uuid.UUID, version int32) (Project, error)
 	ReturnParts(ctx context.Context, id uuid.UUID, version int32) (Project, error)
 	ListComponentUses(ctx context.Context, componentID uuid.UUID) ([]ComponentUse, error)
+	SaveDiagram(ctx context.Context, id uuid.UUID, input DiagramInput) (Project, error)
+	SaveCode(ctx context.Context, id uuid.UUID, input CodeInput) (Project, error)
 }
 
 func validateTitle(fields map[string]string, title string) {

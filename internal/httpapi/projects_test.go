@@ -28,6 +28,8 @@ type projectsStub struct {
 	toInventory *projects.AddToInventoryInput
 	version     *int32
 	returnParts **bool
+	diagram     *projects.DiagramInput
+	code        *projects.CodeInput
 }
 
 func (stub projectsStub) record(call string) {
@@ -107,6 +109,20 @@ func (stub projectsStub) ReturnParts(_ context.Context, _ uuid.UUID, version int
 	}
 	return stub.project, stub.err
 }
+func (stub projectsStub) SaveDiagram(_ context.Context, _ uuid.UUID, input projects.DiagramInput) (projects.Project, error) {
+	stub.record("SaveDiagram")
+	if stub.diagram != nil {
+		*stub.diagram = input
+	}
+	return stub.project, stub.err
+}
+func (stub projectsStub) SaveCode(_ context.Context, _ uuid.UUID, input projects.CodeInput) (projects.Project, error) {
+	stub.record("SaveCode")
+	if stub.code != nil {
+		*stub.code = input
+	}
+	return stub.project, stub.err
+}
 func (stub projectsStub) ListComponentUses(context.Context, uuid.UUID) ([]projects.ComponentUse, error) {
 	stub.record("ListComponentUses")
 	return []projects.ComponentUse{{ProjectID: stub.project.ID, Title: stub.project.Title, HoldsParts: true}}, stub.err
@@ -158,6 +174,9 @@ func TestProjectsHTTP_RoutesDecodeAndCallTheRepository(t *testing.T) {
 		{"POST", base + "/parts/" + partID.String() + "/add-to-inventory", `{"name":"Buzzer","category":"actuator","quantity":2,"version":4}`, 200, "AddPartToInventory"},
 		{"POST", base + "/take-parts", `{"version":4}`, 200, "TakeParts"},
 		{"POST", base + "/return-parts", `{"version":4}`, 200, "ReturnParts"},
+		{"PUT", base + "/diagram", `{"diagram":"{}","version":4}`, 200, "SaveDiagram"},
+		{"PUT", base + "/diagram", `{"diagram":null,"version":4}`, 200, "SaveDiagram"},
+		{"PUT", base + "/code", `{"filename":"blink.ino","code":"void setup() {}","version":4}`, 200, "SaveCode"},
 		{"GET", "/api/components/" + componentID.String() + "/projects", "", 200, "ListComponentUses"},
 	} {
 		t.Run(testCase.method+" "+testCase.path, func(t *testing.T) {
@@ -228,6 +247,10 @@ func TestProjectsHTTP_RejectsBadRequestsBeforeTheRepository(t *testing.T) {
 		{"missing version", "POST", base + "/take-parts", `{}`, 422, "validation_failed"},
 		{"missing version on remove", "DELETE", base + "/parts/" + partID.String(), "", 422, "validation_failed"},
 		{"bad return_parts", "DELETE", base + "?return_parts=maybe", "", 422, "validation_failed"},
+		{"diagram sent as an object", "PUT", base + "/diagram", `{"diagram":{"version":1},"version":1}`, 400, "invalid_json"},
+		{"diagram without a version", "PUT", base + "/diagram", `{"diagram":"{}"}`, 422, "validation_failed"},
+		{"code with a bad filename", "PUT", base + "/code", `{"filename":"../x","code":"","version":1}`, 422, "validation_failed"},
+		{"code without a version", "PUT", base + "/code", `{"filename":"a.ino","code":""}`, 422, "validation_failed"},
 		{"bad project ID", "GET", "/api/projects/nope", "", 404, "not_found"},
 		{"bad part ID", "PUT", base + "/parts/nope", `{"quantity":1,"version":1}`, 404, "not_found"},
 	} {
@@ -303,5 +326,43 @@ func TestComponentDelete_RefusedWhileAProjectHoldsItsParts(t *testing.T) {
 	router.ServeHTTP(response, httptest.NewRequest(http.MethodDelete, "/api/components/"+uuid.New().String(), nil))
 	if response.Code != http.StatusConflict || decodeError(t, response).Error.Code != "component_in_use" {
 		t.Fatalf("response = %d %s, want 409 component_in_use", response.Code, response.Body.String())
+	}
+}
+
+func TestProjectsHTTP_WiringAndCode(t *testing.T) {
+	base := "/api/projects/" + uuid.New().String()
+
+	var diagram projects.DiagramInput
+	serveProjects(projectsStub{diagram: &diagram}, "PUT", base+"/diagram", `{"diagram":"{ \"version\": 1 }","from_ai_draft":true,"version":6}`)
+	if diagram.Diagram == nil || *diagram.Diagram != `{ "version": 1 }` || !diagram.FromAIDraft || diagram.Version != 6 {
+		t.Errorf("diagram input = %+v", diagram)
+	}
+	serveProjects(projectsStub{diagram: &diagram}, "PUT", base+"/diagram", `{"diagram":null,"version":7}`)
+	if diagram.Diagram != nil || diagram.Version != 7 {
+		t.Errorf("cleared diagram input = %+v", diagram)
+	}
+
+	var code projects.CodeInput
+	serveProjects(projectsStub{code: &code}, "PUT", base+"/code", `{"filename":"blink.ino","code":"void setup() {}\n","version":8}`)
+	if code.Filename != "blink.ino" || code.Code != "void setup() {}\n" || code.Version != 8 {
+		t.Errorf("code input = %+v", code)
+	}
+
+	problems := []projects.DiagramProblem{{Path: "connections[2][1]", Message: `no part with id "led2"`}}
+	response := serveProjects(projectsStub{err: &projects.DiagramError{Problems: problems}}, "PUT", base+"/diagram", `{"diagram":"{}","version":1}`)
+	decoded := decodeError(t, response)
+	var details struct {
+		Problems []projects.DiagramProblem `json:"problems"`
+	}
+	if err := json.Unmarshal(decoded.Error.Details, &details); err != nil {
+		t.Fatalf("decode details: %v", err)
+	}
+	if response.Code != http.StatusUnprocessableEntity || decoded.Error.Code != "invalid_diagram" || len(details.Problems) != 1 || details.Problems[0] != problems[0] {
+		t.Fatalf("response = %d %s", response.Code, response.Body.String())
+	}
+
+	stale := serveProjects(projectsStub{err: projects.ErrProjectChanged}, "PUT", base+"/code", `{"filename":"a.ino","code":"x","version":1}`)
+	if stale.Code != http.StatusConflict || decodeError(t, stale).Error.Code != "project_changed" {
+		t.Fatalf("stale response = %d %s", stale.Code, stale.Body.String())
 	}
 }

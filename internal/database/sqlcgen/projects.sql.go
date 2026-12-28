@@ -49,7 +49,7 @@ func (q *Queries) CountProjectParts(ctx context.Context, projectID uuid.UUID) (i
 const createProject = `-- name: CreateProject :one
 insert into projects (title, description, difficulty)
 values ($1, $2, $3)
-returning id, title, description, difficulty, status, notes, version, created_at, updated_at
+returning id, title, description, difficulty, status, notes, version, created_at, updated_at, diagram, code, code_filename, wiring_from_ai_draft, code_from_ai_draft
 `
 
 type CreateProjectParams struct {
@@ -71,6 +71,11 @@ func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (P
 		&i.Version,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Diagram,
+		&i.Code,
+		&i.CodeFilename,
+		&i.WiringFromAiDraft,
+		&i.CodeFromAiDraft,
 	)
 	return i, err
 }
@@ -116,7 +121,7 @@ func (q *Queries) DeleteProjectPart(ctx context.Context, id uuid.UUID) error {
 }
 
 const getProject = `-- name: GetProject :one
-select id, title, description, difficulty, status, notes, version, created_at, updated_at from projects where id = $1
+select id, title, description, difficulty, status, notes, version, created_at, updated_at, diagram, code, code_filename, wiring_from_ai_draft, code_from_ai_draft from projects where id = $1
 `
 
 func (q *Queries) GetProject(ctx context.Context, id uuid.UUID) (Project, error) {
@@ -132,6 +137,11 @@ func (q *Queries) GetProject(ctx context.Context, id uuid.UUID) (Project, error)
 		&i.Version,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Diagram,
+		&i.Code,
+		&i.CodeFilename,
+		&i.WiringFromAiDraft,
+		&i.CodeFromAiDraft,
 	)
 	return i, err
 }
@@ -286,7 +296,7 @@ func (q *Queries) ListProjectsUsingComponent(ctx context.Context, componentID pg
 }
 
 const lockProject = `-- name: LockProject :one
-select id, title, description, difficulty, status, notes, version, created_at, updated_at from projects where id = $1 for update
+select id, title, description, difficulty, status, notes, version, created_at, updated_at, diagram, code, code_filename, wiring_from_ai_draft, code_from_ai_draft from projects where id = $1 for update
 `
 
 func (q *Queries) LockProject(ctx context.Context, id uuid.UUID) (Project, error) {
@@ -302,6 +312,11 @@ func (q *Queries) LockProject(ctx context.Context, id uuid.UUID) (Project, error
 		&i.Version,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Diagram,
+		&i.Code,
+		&i.CodeFilename,
+		&i.WiringFromAiDraft,
+		&i.CodeFromAiDraft,
 	)
 	return i, err
 }
@@ -391,6 +406,29 @@ func (q *Queries) SetProjectPartTaken(ctx context.Context, arg SetProjectPartTak
 	return err
 }
 
+const updateProjectCode = `-- name: UpdateProjectCode :exec
+update projects
+set code = $1, code_filename = $2, code_from_ai_draft = $3
+where id = $4
+`
+
+type UpdateProjectCodeParams struct {
+	Code            string
+	CodeFilename    string
+	CodeFromAiDraft bool
+	ID              uuid.UUID
+}
+
+func (q *Queries) UpdateProjectCode(ctx context.Context, arg UpdateProjectCodeParams) error {
+	_, err := q.db.Exec(ctx, updateProjectCode,
+		arg.Code,
+		arg.CodeFilename,
+		arg.CodeFromAiDraft,
+		arg.ID,
+	)
+	return err
+}
+
 const updateProjectDetails = `-- name: UpdateProjectDetails :exec
 update projects
 set title = $1,
@@ -419,6 +457,21 @@ func (q *Queries) UpdateProjectDetails(ctx context.Context, arg UpdateProjectDet
 		arg.Notes,
 		arg.ID,
 	)
+	return err
+}
+
+const updateProjectDiagram = `-- name: UpdateProjectDiagram :exec
+update projects set diagram = $1, wiring_from_ai_draft = $2 where id = $3
+`
+
+type UpdateProjectDiagramParams struct {
+	Diagram           []byte
+	WiringFromAiDraft bool
+	ID                uuid.UUID
+}
+
+func (q *Queries) UpdateProjectDiagram(ctx context.Context, arg UpdateProjectDiagramParams) error {
+	_, err := q.db.Exec(ctx, updateProjectDiagram, arg.Diagram, arg.WiringFromAiDraft, arg.ID)
 	return err
 }
 

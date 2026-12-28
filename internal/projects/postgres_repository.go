@@ -338,6 +338,45 @@ func (repository *PostgresRepository) ListComponentUses(ctx context.Context, com
 	return uses, nil
 }
 
+// SaveDiagram replaces the wiring diagram after checking it is valid Wokwi
+// diagram.json. The text is stored as given, so its layout survives.
+func (repository *PostgresRepository) SaveDiagram(ctx context.Context, id uuid.UUID, input DiagramInput) (Project, error) {
+	var diagram []byte
+	if input.Diagram != nil {
+		diagram = []byte(*input.Diagram)
+		if problems := ValidateDiagram(diagram); len(problems) > 0 {
+			return Project{}, &DiagramError{Problems: problems}
+		}
+	}
+	return repository.change(ctx, id, input.Version, func(queries *sqlcgen.Queries) (bool, error) {
+		err := queries.UpdateProjectDiagram(ctx, sqlcgen.UpdateProjectDiagramParams{
+			Diagram: diagram,
+			// Wiring that was removed did not come from anywhere.
+			WiringFromAiDraft: input.FromAIDraft && diagram != nil,
+			ID:                id,
+		})
+		if err != nil {
+			return false, fmt.Errorf("save project diagram: %w", err)
+		}
+		return true, nil
+	})
+}
+
+func (repository *PostgresRepository) SaveCode(ctx context.Context, id uuid.UUID, input CodeInput) (Project, error) {
+	if err := input.Validate(); err != nil {
+		return Project{}, err
+	}
+	return repository.change(ctx, id, input.Version, func(queries *sqlcgen.Queries) (bool, error) {
+		err := queries.UpdateProjectCode(ctx, sqlcgen.UpdateProjectCodeParams{
+			Code: input.Code, CodeFilename: input.Filename, CodeFromAiDraft: input.FromAIDraft && input.Code != "", ID: id,
+		})
+		if err != nil {
+			return false, fmt.Errorf("save project code: %w", err)
+		}
+		return true, nil
+	})
+}
+
 // change runs one write to a project in a transaction. It locks the project
 // row, refuses a stale version, and bumps the version when apply reports a
 // change. Any error rolls everything back.
@@ -454,7 +493,14 @@ func loadProject(ctx context.Context, queries *sqlcgen.Queries, id uuid.UUID) (P
 		}
 		parts = append(parts, part)
 	}
+	var diagram *string
+	if row.Diagram != nil {
+		text := string(row.Diagram)
+		diagram = &text
+	}
 	return Project{
+		Diagram: diagram, Code: row.Code, CodeFilename: row.CodeFilename,
+		WiringFromAIDraft: row.WiringFromAiDraft, CodeFromAIDraft: row.CodeFromAiDraft,
 		ID: row.ID, Title: row.Title, Description: row.Description, Difficulty: Difficulty(row.Difficulty),
 		Status: Status(row.Status), Notes: row.Notes, Version: row.Version, Parts: parts,
 		CreatedAt: row.CreatedAt.Time.UTC(), UpdatedAt: row.UpdatedAt.Time.UTC(),

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -736,5 +737,86 @@ func TestList_SummarisesProjects(t *testing.T) {
 	}
 	if got := byID[holding.ID]; got.PartCount != 1 || !got.HoldsParts {
 		t.Errorf("holding summary = %+v", got)
+	}
+}
+
+func TestSaveDiagram(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	project := f.project("Blink", nil)
+	if project.Diagram != nil || project.Code != "" || project.CodeFilename != "sketch.ino" {
+		t.Fatalf("new project wiring and code = %v %q %q", project.Diagram, project.Code, project.CodeFilename)
+	}
+
+	// Odd spacing and key order must come back exactly as saved.
+	text := "{\n  \"version\": 1,\n  \"author\": \"me\",\n  \"parts\":   [ { \"type\": \"wokwi-led\", \"id\": \"led1\" } ],\n  \"connections\": []\n}"
+	saved, err := f.projects.SaveDiagram(ctx, project.ID, DiagramInput{Diagram: &text, Version: project.Version})
+	if err != nil {
+		t.Fatalf("SaveDiagram() error = %v", err)
+	}
+	if saved.Diagram == nil || *saved.Diagram != text || saved.Version != project.Version+1 || saved.WiringFromAIDraft {
+		t.Fatalf("saved diagram = %v, version %d", saved.Diagram, saved.Version)
+	}
+
+	invalid := `{"version":1,"parts":[],"connections":[["a:1","b:2","red"]]}`
+	_, err = f.projects.SaveDiagram(ctx, project.ID, DiagramInput{Diagram: &invalid, Version: saved.Version})
+	var diagramError *DiagramError
+	if !errors.As(err, &diagramError) || len(diagramError.Problems) != 2 {
+		t.Fatalf("invalid SaveDiagram() error = %v, want DiagramError with 2 problems", err)
+	}
+
+	// The other tab's older version is refused and nothing is overwritten.
+	other := `{"version":1,"parts":[],"connections":[]}`
+	if _, err := f.projects.SaveDiagram(ctx, project.ID, DiagramInput{Diagram: &other, Version: project.Version}); !errors.Is(err, ErrProjectChanged) {
+		t.Fatalf("stale SaveDiagram() error = %v, want ErrProjectChanged", err)
+	}
+	if got := f.reload(project.ID); got.Diagram == nil || *got.Diagram != text || got.Version != saved.Version {
+		t.Fatalf("after refused saves: diagram = %v, version %d", got.Diagram, got.Version)
+	}
+
+	fromDraft, err := f.projects.SaveDiagram(ctx, project.ID, DiagramInput{Diagram: &other, FromAIDraft: true, Version: saved.Version})
+	if err != nil || !fromDraft.WiringFromAIDraft {
+		t.Fatalf("draft SaveDiagram() = %+v, %v", fromDraft.WiringFromAIDraft, err)
+	}
+	cleared, err := f.projects.SaveDiagram(ctx, project.ID, DiagramInput{FromAIDraft: true, Version: fromDraft.Version})
+	if err != nil || cleared.Diagram != nil || cleared.WiringFromAIDraft {
+		t.Fatalf("cleared diagram = %v, from draft %v, %v", cleared.Diagram, cleared.WiringFromAIDraft, err)
+	}
+}
+
+func TestSaveCode(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	project := f.project("Blink", nil)
+	code := "void setup() {\n\tpinMode(13, OUTPUT);\n}\n\n"
+	saved, err := f.projects.SaveCode(ctx, project.ID, CodeInput{Filename: "blink.ino", Code: code, Version: project.Version})
+	if err != nil {
+		t.Fatalf("SaveCode() error = %v", err)
+	}
+	if saved.Code != code || saved.CodeFilename != "blink.ino" || saved.Version != project.Version+1 || saved.CodeFromAIDraft {
+		t.Fatalf("saved = %q %q version %d", saved.Code, saved.CodeFilename, saved.Version)
+	}
+	if _, err := f.projects.SaveCode(ctx, project.ID, CodeInput{Filename: "blink.ino", Code: "stale", Version: project.Version}); !errors.Is(err, ErrProjectChanged) {
+		t.Fatalf("stale SaveCode() error = %v, want ErrProjectChanged", err)
+	}
+	if got := f.reload(project.ID); got.Code != code {
+		t.Fatalf("stale save overwrote the code: %q", got.Code)
+	}
+	for name, input := range map[string]CodeInput{
+		"path in filename":  {Filename: "../etc/passwd", Code: "x"},
+		"empty filename":    {Filename: "", Code: "x"},
+		"hidden file":       {Filename: ".env", Code: "x"},
+		"filename too long": {Filename: strings.Repeat("a", 65), Code: "x"},
+		"code too large":    {Filename: "a.ino", Code: strings.Repeat("x", 200*1024+1)},
+		"binary":            {Filename: "a.ino", Code: "a\x00b"},
+	} {
+		input.Version = saved.Version
+		var validationError *ValidationError
+		if _, err := f.projects.SaveCode(ctx, project.ID, input); !errors.As(err, &validationError) {
+			t.Errorf("%s: SaveCode() error = %v, want ValidationError", name, err)
+		}
+	}
+	if got := f.reload(project.ID); got.Code != code || got.Version != saved.Version {
+		t.Fatalf("invalid saves changed the project")
 	}
 }

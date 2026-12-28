@@ -24,15 +24,20 @@ type Component struct {
 }
 
 type Project struct {
-	ID          uuid.UUID
-	Title       string
-	Description string
-	Difficulty  string
-	Status      string
-	Notes       string
-	Version     int32
-	CreatedAt   pgtype.Timestamptz
-	UpdatedAt   pgtype.Timestamptz
+	ID                uuid.UUID
+	Title             string
+	Description       string
+	Difficulty        string
+	Status            string
+	Notes             string
+	Version           int32
+	CreatedAt         pgtype.Timestamptz
+	UpdatedAt         pgtype.Timestamptz
+	Diagram           []byte
+	Code              string
+	CodeFilename      string
+	WiringFromAiDraft bool
+	CodeFromAiDraft   bool
 }
 
 type ProjectPart struct {

@@ -27,6 +27,8 @@ func (handlers projectHandlers) register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/projects/{id}/parts/{partId}/add-to-inventory", handlers.addPartToInventory)
 	mux.HandleFunc("POST /api/projects/{id}/take-parts", handlers.takeParts)
 	mux.HandleFunc("POST /api/projects/{id}/return-parts", handlers.returnParts)
+	mux.HandleFunc("PUT /api/projects/{id}/diagram", handlers.saveDiagram)
+	mux.HandleFunc("PUT /api/projects/{id}/code", handlers.saveCode)
 	mux.HandleFunc("GET /api/components/{id}/projects", handlers.listComponentUses)
 }
 
@@ -195,6 +197,39 @@ func (handlers projectHandlers) changeStock(w http.ResponseWriter, r *http.Reque
 	handlers.writeProject(w, operation, project, err)
 }
 
+func (handlers projectHandlers) saveDiagram(w http.ResponseWriter, r *http.Request) {
+	id, ok := projectPathID(w, r, "id")
+	if !ok {
+		return
+	}
+	var input projects.DiagramInput
+	if !decodeProjectBody(w, r, &input) || !validVersion(w, input.Version) {
+		return
+	}
+	project, err := handlers.repository.SaveDiagram(r.Context(), id, input)
+	handlers.writeProject(w, "save project diagram", project, err)
+}
+
+func (handlers projectHandlers) saveCode(w http.ResponseWriter, r *http.Request) {
+	id, ok := projectPathID(w, r, "id")
+	if !ok {
+		return
+	}
+	var input projects.CodeInput
+	if !decodeProjectBody(w, r, &input) {
+		return
+	}
+	if err := input.Validate(); err != nil {
+		writeProjectError(w, "validate project code", err)
+		return
+	}
+	if !validVersion(w, input.Version) {
+		return
+	}
+	project, err := handlers.repository.SaveCode(r.Context(), id, input)
+	handlers.writeProject(w, "save project code", project, err)
+}
+
 func (handlers projectHandlers) listComponentUses(w http.ResponseWriter, r *http.Request) {
 	id, ok := componentID(w, r)
 	if !ok {
@@ -256,7 +291,11 @@ func writeProjectError(w http.ResponseWriter, operation string, err error) {
 	var validationError *projects.ValidationError
 	var stockError *projects.InsufficientStockError
 	var limitError *projects.StockLimitError
+	var diagramError *projects.DiagramError
 	switch {
+	case errors.As(err, &diagramError):
+		writeErrorWithDetails(w, http.StatusUnprocessableEntity, "invalid_diagram", "The wiring diagram is not valid Wokwi diagram.json. Nothing was saved",
+			map[string][]projects.DiagramProblem{"problems": diagramError.Problems})
 	case errors.Is(err, projects.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found", "Project not found", nil)
 	case errors.Is(err, projects.ErrPartNotFound):

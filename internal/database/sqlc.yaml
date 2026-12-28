@@ -15,3 +15,8 @@ sql:
             go_type:
               type: byte
               slice: true
+          - db_type: json
+            nullable: true
+            go_type:
+              type: byte
+              slice: true

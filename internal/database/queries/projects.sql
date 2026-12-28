@@ -85,3 +85,11 @@ from project_parts
 join projects on projects.id = project_parts.project_id
 where project_parts.component_id = @component_id
 order by projects.title, projects.id;
+
+-- name: UpdateProjectDiagram :exec
+update projects set diagram = @diagram, wiring_from_ai_draft = @wiring_from_ai_draft where id = @id;
+
+-- name: UpdateProjectCode :exec
+update projects
+set code = @code, code_filename = @code_filename, code_from_ai_draft = @code_from_ai_draft
+where id = @id;
