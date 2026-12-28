@@ -4,6 +4,7 @@ import type {
   AddToInventoryInput,
   Category,
   Component,
+  ComponentDetails,
   ComponentInput,
   ComponentProjectUse,
   IdeasInput,
@@ -88,10 +89,10 @@ export function createComponent(input: ComponentInput): Promise<Component> {
   return request<Component>('/api/components', { method: 'POST', body: JSON.stringify(input) })
 }
 
-export function updateComponent(id: string, input: ComponentInput): Promise<Component> {
+export function updateComponent(id: string, details: ComponentDetails): Promise<Component> {
   return request<Component>(`/api/components/${encodeURIComponent(id)}`, {
     method: 'PUT',
-    body: JSON.stringify(input),
+    body: JSON.stringify(details),
   })
 }
 

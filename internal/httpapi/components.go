@@ -21,10 +21,11 @@ type componentInputRequest struct {
 	Category     inventory.Category `json:"category"`
 	Manufacturer string             `json:"manufacturer"`
 	PartNumber   string             `json:"part_number"`
-	Quantity     int32              `json:"quantity"`
-	Location     string             `json:"location"`
-	Specs        json.RawMessage    `json:"specs"`
-	Notes        string             `json:"notes"`
+	// Quantity is nil when it was left out, which an update requires.
+	Quantity *int32          `json:"quantity"`
+	Location string          `json:"location"`
+	Specs    json.RawMessage `json:"specs"`
+	Notes    string          `json:"notes"`
 }
 
 func (request componentInputRequest) input() (inventory.ComponentInput, error) {
@@ -33,9 +34,11 @@ func (request componentInputRequest) input() (inventory.ComponentInput, error) {
 		Category:     request.Category,
 		Manufacturer: request.Manufacturer,
 		PartNumber:   request.PartNumber,
-		Quantity:     request.Quantity,
 		Location:     request.Location,
 		Notes:        request.Notes,
+	}
+	if request.Quantity != nil {
+		input.Quantity = *request.Quantity
 	}
 	if len(request.Specs) == 0 {
 		input.Specs = map[string]any{}
@@ -80,7 +83,11 @@ func (handlers componentHandlers) listComponents(w http.ResponseWriter, r *http.
 }
 
 func (handlers componentHandlers) createComponent(w http.ResponseWriter, r *http.Request) {
-	input, ok := decodeComponentInput(w, r)
+	var request componentInputRequest
+	if !decodeComponentRequest(w, r, &request) {
+		return
+	}
+	input, ok := validComponentInput(w, request)
 	if !ok {
 		return
 	}
@@ -111,7 +118,15 @@ func (handlers componentHandlers) updateComponent(w http.ResponseWriter, r *http
 	if !ok {
 		return
 	}
-	input, ok := decodeComponentInput(w, r)
+	var request componentInputRequest
+	if !decodeComponentRequest(w, r, &request) {
+		return
+	}
+	if request.Quantity != nil {
+		writeInventoryError(w, &inventory.ValidationError{Fields: map[string]string{"quantity": "can't be changed here. Adjust the stock instead"}})
+		return
+	}
+	input, ok := validComponentInput(w, request)
 	if !ok {
 		return
 	}
@@ -159,12 +174,15 @@ func (handlers componentHandlers) adjustQuantity(w http.ResponseWriter, r *http.
 	writeJSON(w, http.StatusOK, component)
 }
 
-func decodeComponentInput(w http.ResponseWriter, r *http.Request) (inventory.ComponentInput, bool) {
-	var request componentInputRequest
-	if err := decodeJSON(w, r, &request); err != nil {
+func decodeComponentRequest(w http.ResponseWriter, r *http.Request, request *componentInputRequest) bool {
+	if err := decodeJSON(w, r, request); err != nil {
 		writeDecodeError(w, err)
-		return inventory.ComponentInput{}, false
+		return false
 	}
+	return true
+}
+
+func validComponentInput(w http.ResponseWriter, request componentInputRequest) (inventory.ComponentInput, bool) {
 	input, err := request.input()
 	if err != nil {
 		writeInventoryError(w, err)

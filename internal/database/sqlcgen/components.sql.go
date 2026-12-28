@@ -225,12 +225,11 @@ set name = $1,
     category = $2,
     manufacturer = $3,
     part_number = $4,
-    quantity = $5,
-    location = $6,
-    specs = $7,
-    notes = $8,
+    location = $5,
+    specs = $6,
+    notes = $7,
     updated_at = now()
-where id = $9
+where id = $8
 returning id, name, category, manufacturer, part_number, quantity, location, specs, notes, created_at, updated_at
 `
 
@@ -239,20 +238,20 @@ type UpdateComponentParams struct {
 	Category     string
 	Manufacturer string
 	PartNumber   string
-	Quantity     int32
 	Location     string
 	Specs        []byte
 	Notes        string
 	ID           uuid.UUID
 }
 
+// Leaves quantity alone. Stock moves only through AdjustComponentQuantity and
+// projects, so a page that was loaded before it moved can't put it back.
 func (q *Queries) UpdateComponent(ctx context.Context, arg UpdateComponentParams) (Component, error) {
 	row := q.db.QueryRow(ctx, updateComponent,
 		arg.Name,
 		arg.Category,
 		arg.Manufacturer,
 		arg.PartNumber,
-		arg.Quantity,
 		arg.Location,
 		arg.Specs,
 		arg.Notes,

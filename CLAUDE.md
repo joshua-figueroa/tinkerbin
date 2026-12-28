@@ -160,9 +160,9 @@ Don't commit without the user's go-ahead unless they've explicitly said you can.
 
 ---
 
-## Open decisions
+## Licence
 
-- **Licence: MIT or AGPL-3.0 — undecided.** Don't add a `LICENSE` file or AGPL-licensed dependencies (e.g. Ultralytics YOLO) until this is settled. Prefer Apache/MIT/BSD-licensed models and libraries in the meantime.
+Tinkerbin is **AGPL-3.0-only** (`LICENSE`). Dependencies and models must be compatible with it: MIT, BSD, Apache-2.0, MPL-2.0, GPL-3.0 and AGPL-3.0 (e.g. Ultralytics YOLO) are fine. GPL-2.0-only, non-commercial and source-available licences are not. Check a model's weights as well as its code.
 
 ---
 

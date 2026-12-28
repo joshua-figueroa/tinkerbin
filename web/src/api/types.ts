@@ -38,6 +38,9 @@ export interface ComponentInput {
   notes: string
 }
 
+/** What saving a component's details sends. Stock is left out: it moves only through adjustments and projects. */
+export type ComponentDetails = Omit<ComponentInput, 'quantity'>
+
 export function isCategory(value: unknown): value is Category {
   return typeof value === 'string' && categoryValues.some((category) => category === value)
 }
@@ -63,7 +66,7 @@ export interface Settings {
   ai: AISettings
   /** True when the server was started with sample AI responses, which ignore `ai`. */
   fake_ai: boolean
-  about: { version: string; copyright: string }
+  about: { version: string; copyright: string; licence: string; source_url: string }
 }
 
 /** An empty `api_key` keeps the saved one. */

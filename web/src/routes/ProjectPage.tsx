@@ -63,7 +63,8 @@ export function ProjectPage({ projectId }: ProjectPageProps) {
       </section>
     )
   }
-  if (projectQuery.isError) {
+  // A refresh that fails in the background must not replace the page, which may hold unsaved text.
+  if (!projectQuery.data) {
     return (
       <section>
         <BackToProjectsLink />
@@ -74,12 +75,16 @@ export function ProjectPage({ projectId }: ProjectPageProps) {
       </section>
     )
   }
-  return <ProjectWorkspace project={projectQuery.data} onReload={async () => { await projectQuery.refetch() }} />
+  return <ProjectWorkspace project={projectQuery.data} onReload={async () => {
+    const { data, isSuccess } = await projectQuery.refetch()
+    return isSuccess ? data : undefined
+  }} />
 }
 
 interface ProjectWorkspaceProps {
   project: Project
-  onReload: () => Promise<void>
+  /** Fetches the project again. Resolves to nothing if that fails. */
+  onReload: () => Promise<Project | undefined>
 }
 
 function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
@@ -87,7 +92,8 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
   const queryClient = useQueryClient()
   const [writesInFlight, setWritesInFlight] = useState(0)
   const writing = useRef(false)
-  const [changedElsewhere, setChangedElsewhere] = useState(false)
+  const [saveRefused, setSaveRefused] = useState(false)
+  const [reloadFailed, setReloadFailed] = useState(false)
   const [editingDetails, setEditingDetails] = useState(false)
   const [headerError, setHeaderError] = useState('')
   const [deleting, setDeleting] = useState(false)
@@ -106,6 +112,13 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
   const allowLeaving = useUnsavedChangesWarning(notesChanged || diagramChanged || codeChanged)
   const holdsParts = project.parts.some((part) => part.quantity_taken > 0)
 
+  // The version that unsaved text is based on. The project itself can be refreshed in the
+  // background, so sending its version would let old text replace a newer save from another tab.
+  const [baseVersion, setBaseVersion] = useState(project.version)
+  const hasUnsavedText = notesChanged || diagramChanged || codeChanged || editingDetails
+  if (!hasUnsavedText && project.version > baseVersion) setBaseVersion(project.version)
+  const changedElsewhere = saveRefused || (hasUnsavedText && project.version > baseVersion)
+
   /**
    * Runs one write with the version this screen last saw. A stale version is not an error to show
    * next to the control: it raises the "changed elsewhere" banner and resolves to nothing.
@@ -117,9 +130,11 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
     writing.current = true
     setWritesInFlight((count) => count + 1)
     try {
-      const updated = await request(project.version)
+      // The lower of the two, in case a slow refresh put an older copy back on screen.
+      const updated = await request(Math.min(baseVersion, project.version))
       queryClient.setQueryData(['project', project.id], updated)
-      setChangedElsewhere(false)
+      setBaseVersion(updated.version)
+      setSaveRefused(false)
       // Stock and the list's summaries may both have moved.
       void queryClient.invalidateQueries({ queryKey: ['projects'] })
       void queryClient.invalidateQueries({ queryKey: ['components'] })
@@ -127,7 +142,7 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
       return updated
     } catch (error) {
       if (isProjectChanged(error)) {
-        setChangedElsewhere(true)
+        setSaveRefused(true)
         return undefined
       }
       if (error instanceof ApiError && error.code === 'insufficient_stock') {
@@ -139,7 +154,16 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
       writing.current = false
       setWritesInFlight((count) => count - 1)
     }
-  }, [project.id, project.version, queryClient])
+  }, [baseVersion, project.id, project.version, queryClient])
+
+  /** The user takes on the newer version. Unsaved text stays, and may now replace it. */
+  async function loadLatestVersion() {
+    const latest = await onReload()
+    setReloadFailed(latest === undefined)
+    if (latest === undefined) return
+    setBaseVersion(latest.version)
+    setSaveRefused(false)
+  }
 
   function details(overrides: Partial<ProjectDetailsInput>): ProjectDetailsInput {
     return {
@@ -245,15 +269,19 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
       {changedElsewhere && (
         <div className="mt-4 rounded-md border border-warning bg-warning-surface p-3.5" role="alert">
           <p className="font-semibold">This project was changed in another tab or window.</p>
-          <p className="mt-0.5 text-[13.5px]">Your last change was not saved, so nothing was overwritten. Anything you typed is still here.</p>
+          <p className="mt-0.5 text-[13.5px]">
+            Your latest changes here are not saved, so nothing was overwritten. Anything you typed is still here.
+            After you load the latest version, saving your text replaces the newer text, and Discard changes shows the newer text instead.
+          </p>
           <Button
             type="button"
             variant="outline"
             className="mt-2.5 bg-card"
-            onClick={() => void onReload().then(() => setChangedElsewhere(false))}
+            onClick={() => void loadLatestVersion()}
           >
             Load latest version
           </Button>
+          {reloadFailed && <p className="mt-2 text-[13.5px] text-destructive">Could not load the latest version. Try again.</p>}
         </div>
       )}
 

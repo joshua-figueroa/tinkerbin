@@ -28,6 +28,14 @@ func TestComponentInput_Validate(t *testing.T) {
 		{name: "location exceeds maximum", input: ComponentInput{Name: "Sensor", Category: CategorySensor, Location: strings.Repeat("l", 121)}, wantField: "location"},
 		{name: "notes exceed maximum", input: ComponentInput{Name: "Sensor", Category: CategorySensor, Notes: strings.Repeat("n", 2001)}, wantField: "notes"},
 		{name: "specs exceed 16 KiB", input: ComponentInput{Name: "Sensor", Category: CategorySensor, Specs: overlongSpecs}, wantField: "specs"},
+		{name: "null character in name", input: ComponentInput{Name: "a\x00b", Category: CategorySensor}, wantField: "name"},
+		{name: "null character in manufacturer", input: ComponentInput{Name: "Sensor", Category: CategorySensor, Manufacturer: "a\x00b"}, wantField: "manufacturer"},
+		{name: "null character in part number", input: ComponentInput{Name: "Sensor", Category: CategorySensor, PartNumber: "a\x00b"}, wantField: "part_number"},
+		{name: "null character in location", input: ComponentInput{Name: "Sensor", Category: CategorySensor, Location: "a\x00b"}, wantField: "location"},
+		{name: "null character in notes", input: ComponentInput{Name: "Sensor", Category: CategorySensor, Notes: "a\x00b"}, wantField: "notes"},
+		{name: "null character in a spec value", input: ComponentInput{Name: "Sensor", Category: CategorySensor, Specs: map[string]any{"pins": []any{"a\x00b"}}}, wantField: "specs"},
+		{name: "null character in a spec name", input: ComponentInput{Name: "Sensor", Category: CategorySensor, Specs: map[string]any{"a\x00b": 1}}, wantField: "specs"},
+		{name: "spec text that only looks like a null escape", input: ComponentInput{Name: "Sensor", Category: CategorySensor, Specs: map[string]any{"regex": `\u0000`}}},
 		{name: "multiple invalid fields", input: severalInvalidFields, wantAll: []string{"name", "category", "quantity", "manufacturer"}},
 	}
 

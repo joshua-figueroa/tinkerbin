@@ -88,7 +88,6 @@ func (repository *FakeRepository) Update(_ context.Context, id uuid.UUID, input 
 	component.Category = input.Category
 	component.Manufacturer = input.Manufacturer
 	component.PartNumber = input.PartNumber
-	component.Quantity = input.Quantity
 	component.Location = input.Location
 	component.Specs = cloneSpecs(input.Specs)
 	component.Notes = input.Notes

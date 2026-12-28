@@ -3,6 +3,7 @@ name = "tinkerbin-vision"
 version = "0.1.0"
 description = "Stateless vision service for Tinkerbin"
 requires-python = ">=3.12"
+license = "AGPL-3.0-only"
 dependencies = [
   "grpcio>=1.76.0,<2",
   "grpcio-health-checking>=1.76.0,<2",

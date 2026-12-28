@@ -18,7 +18,7 @@ function makeSettings(ai: Partial<Settings['ai']> = {}, overrides: Partial<Setti
       ...ai,
     },
     fake_ai: false,
-    about: { version: '0.1.0', copyright: '© 2026 Joshua Figueroa' },
+    about: { version: '0.1.0', copyright: '© 2026 Joshua Figueroa', licence: 'AGPL-3.0', source_url: 'https://example.com/source' },
     ...overrides,
   }
 }
@@ -40,11 +40,13 @@ async function choose(provider: string) {
   await userEvent.click(await screen.findByRole('option', { name: provider }))
 }
 
-test('shows the version and copyright', async () => {
+test('shows the version, copyright, licence and where to get the source', async () => {
   api.on('GET', '/api/settings', json(makeSettings()))
   renderWithProviders(<SettingsPage />)
   expect(await screen.findByText('0.1.0')).toBeInTheDocument()
   expect(screen.getByText('© 2026 Joshua Figueroa')).toBeInTheDocument()
+  expect(screen.getByText('AGPL-3.0')).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Source code' })).toHaveAttribute('href', 'https://example.com/source')
 })
 
 test('starts off, then saves a provider with its key and clears the key field', async () => {

@@ -47,7 +47,9 @@ export function EditComponentPage({ componentId }: EditComponentPageProps) {
   })
 
   async function save(input: ComponentInput) {
-    const updated = await updateComponent(componentId, input)
+    // The count may have changed since this page loaded, so it is never sent.
+    const { quantity: _quantity, ...details } = input
+    const updated = await updateComponent(componentId, details)
     queryClient.setQueryData(['component', componentId], updated)
     await queryClient.invalidateQueries({ queryKey: ['components'] })
     await navigate({ to: '/components' })

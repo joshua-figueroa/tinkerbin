@@ -178,16 +178,32 @@ func TestUpdate_ChangesFieldsAndBumpsUpdatedAt(t *testing.T) {
 		t.Fatalf("set old updated_at: %v", err)
 	}
 	updated, err := repository.Update(context.Background(), component.ID, ComponentInput{
-		Name: "New name", Category: CategoryActuator, Quantity: 3, Specs: map[string]any{"type": "servo"},
+		Name: "New name", Category: CategoryActuator, Specs: map[string]any{"type": "servo"},
 	})
 	if err != nil {
 		t.Fatalf("Update() error = %v", err)
 	}
-	if updated.Name != "New name" || updated.Category != CategoryActuator || updated.Quantity != 3 || updated.Specs["type"] != "servo" {
+	if updated.Name != "New name" || updated.Category != CategoryActuator || updated.Specs["type"] != "servo" {
 		t.Errorf("Update() = %+v, fields did not change", updated)
 	}
 	if !updated.UpdatedAt.After(component.UpdatedAt) {
 		t.Errorf("updated_at = %s, want later than created_at %s", updated.UpdatedAt, component.UpdatedAt)
+	}
+}
+
+// A page loaded before stock moved still holds the old count. Saving its details must not put it back.
+func TestUpdate_LeavesStockAlone(t *testing.T) {
+	repository := newTestRepository(t)
+	component := createTestComponent(t, repository, "Uno", CategoryMicrocontroller, 5)
+	if _, err := repository.AdjustQuantity(t.Context(), component.ID, -3); err != nil {
+		t.Fatalf("AdjustQuantity() error = %v", err)
+	}
+	updated, err := repository.Update(t.Context(), component.ID, ComponentInput{Name: "Uno R3", Category: CategoryMicrocontroller, Quantity: 5})
+	if err != nil {
+		t.Fatalf("Update() error = %v", err)
+	}
+	if updated.Name != "Uno R3" || updated.Quantity != 2 {
+		t.Errorf("Update() = %q with quantity %d, want \"Uno R3\" with quantity 2", updated.Name, updated.Quantity)
 	}
 }
 

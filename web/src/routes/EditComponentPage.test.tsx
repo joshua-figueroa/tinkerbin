@@ -38,7 +38,7 @@ test('titles the page with the component name and hides the quantity field', asy
   expect(screen.queryByLabelText('Quantity')).not.toBeInTheDocument()
 })
 
-test('submits the current quantity with the form', async () => {
+test('saves the details without a stock count, which may have changed since the page loaded', async () => {
   await renderEditPage()
   const nameInput = screen.getByRole('textbox', { name: 'Name' })
   await userEvent.clear(nameInput)
@@ -46,22 +46,23 @@ test('submits the current quantity with the form', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
 
   await waitFor(() => expect(updateComponent).toHaveBeenCalledTimes(1))
-  expect(updateComponent).toHaveBeenCalledWith(
-    sensor.id,
-    expect.objectContaining({ name: 'Distance sensor', quantity: 12 }),
-  )
+  expect(updateComponent).toHaveBeenCalledWith(sensor.id, {
+    name: 'Distance sensor',
+    category: sensor.category,
+    manufacturer: sensor.manufacturer,
+    part_number: sensor.part_number,
+    location: sensor.location,
+    specs: sensor.specs,
+    notes: sensor.notes,
+  })
 })
 
-test('submits the quantity the stock panel changed it to', async () => {
+test('the stock buttons still change the count shown', async () => {
   vi.mocked(adjustQuantity).mockResolvedValue({ ...sensor, quantity: 13 })
   await renderEditPage()
   await userEvent.click(screen.getByRole('button', { name: 'Increase quantity' }))
   expect(await screen.findByText('13')).toBeInTheDocument()
-
-  await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
-
-  await waitFor(() => expect(updateComponent).toHaveBeenCalledTimes(1))
-  expect(updateComponent).toHaveBeenCalledWith(sensor.id, expect.objectContaining({ quantity: 13 }))
+  expect(adjustQuantity).toHaveBeenCalledWith(sensor.id, 1)
 })
 
 test('does not delete when the dialog is dismissed', async () => {

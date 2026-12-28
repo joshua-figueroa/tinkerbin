@@ -223,7 +223,7 @@ func TestListComponents_UnknownCategory(t *testing.T) {
 func TestUpdateComponent_OK(t *testing.T) {
 	repository := inventorytest.NewFakeRepository()
 	component := seedComponent(t, repository, inventory.ComponentInput{Name: "Old", Category: inventory.CategorySensor, Quantity: 1})
-	response := request(t, newComponentRouter(repository), http.MethodPut, "/api/components/"+component.ID.String(), `{"name":"New","category":"actuator","quantity":2}`)
+	response := request(t, newComponentRouter(repository), http.MethodPut, "/api/components/"+component.ID.String(), `{"name":"New","category":"actuator"}`)
 	if response.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200; body=%s", response.Code, response.Body.String())
 	}
@@ -231,8 +231,21 @@ func TestUpdateComponent_OK(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &updated); err != nil {
 		t.Fatalf("decode updated component: %v", err)
 	}
-	if updated.Name != "New" || updated.Category != inventory.CategoryActuator || updated.Quantity != 2 {
+	if updated.Name != "New" || updated.Category != inventory.CategoryActuator || updated.Quantity != 1 {
 		t.Errorf("updated component = %+v", updated)
+	}
+}
+
+func TestUpdateComponent_RefusesQuantity(t *testing.T) {
+	repository := inventorytest.NewFakeRepository()
+	component := seedComponent(t, repository, inventory.ComponentInput{Name: "Old", Category: inventory.CategorySensor, Quantity: 1})
+	response := request(t, newComponentRouter(repository), http.MethodPut, "/api/components/"+component.ID.String(), `{"name":"New","category":"sensor","quantity":0}`)
+	body := assertAPIError(t, response, http.StatusUnprocessableEntity, "validation_failed")
+	if body.Error.Fields["quantity"] == "" {
+		t.Errorf("error fields = %#v, want quantity", body.Error.Fields)
+	}
+	if unchanged, err := repository.Get(t.Context(), component.ID); err != nil || unchanged.Name != "Old" {
+		t.Errorf("component after refused update = %+v, %v", unchanged, err)
 	}
 }
 

@@ -190,6 +190,7 @@ func (input DetailsInput) Validate() error {
 	if utf8.RuneCountInString(input.Notes) > maxNotesLength {
 		fields["notes"] = fmt.Sprintf("must be at most %d characters", maxNotesLength)
 	}
+	validateNoNull(fields, "notes", input.Notes)
 	return validationResult(fields)
 }
 
@@ -323,17 +324,27 @@ func validateTitle(fields map[string]string, title string) {
 	if length := utf8.RuneCountInString(title); length < 1 || length > maxTitleLength {
 		fields["title"] = fmt.Sprintf("must be between 1 and %d characters", maxTitleLength)
 	}
+	validateNoNull(fields, "title", title)
 }
 
 func validateDescription(fields map[string]string, description string) {
 	if utf8.RuneCountInString(description) > maxDescriptionLength {
 		fields["description"] = fmt.Sprintf("must be at most %d characters", maxDescriptionLength)
 	}
+	validateNoNull(fields, "description", description)
 }
 
 func validatePartName(fields map[string]string, field, name string) {
 	if length := utf8.RuneCountInString(name); length < 1 || length > maxPartNameLength {
 		fields[field] = fmt.Sprintf("must be between 1 and %d characters", maxPartNameLength)
+	}
+	validateNoNull(fields, field, name)
+}
+
+// Postgres can't store a null character in text.
+func validateNoNull(fields map[string]string, field, value string) {
+	if strings.ContainsRune(value, 0) {
+		fields[field] = "must not contain a null character"
 	}
 }
 

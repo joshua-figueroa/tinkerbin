@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -110,11 +111,21 @@ func (input ComponentInput) Validate() error {
 	if runeLength(input.Notes) > 2000 {
 		fields["notes"] = "must be at most 2000 characters"
 	}
+	for field, value := range map[string]string{
+		"name": input.Name, "manufacturer": input.Manufacturer, "part_number": input.PartNumber,
+		"location": input.Location, "notes": input.Notes,
+	} {
+		if containsNull(value) {
+			fields[field] = nullCharacterMessage
+		}
+	}
 	specsJSON, err := json.Marshal(input.Specs)
 	if err != nil {
 		fields["specs"] = "must contain valid JSON values"
 	} else if len(specsJSON) > 16*1024 {
 		fields["specs"] = "must be at most 16 KiB"
+	} else if containsNull(input.Specs) {
+		fields["specs"] = nullCharacterMessage
 	}
 	if len(fields) > 0 {
 		return &ValidationError{Fields: fields}
@@ -132,6 +143,26 @@ func (err *ValidationError) Error() string {
 
 func runeLength(value string) int { return utf8.RuneCountInString(value) }
 
+const nullCharacterMessage = "must not contain a null character"
+
+// containsNull reports whether any text in a JSON value holds a null
+// character, which Postgres can't store.
+func containsNull(value any) bool {
+	switch value := value.(type) {
+	case string:
+		return strings.ContainsRune(value, 0)
+	case []any:
+		return slices.ContainsFunc(value, containsNull)
+	case map[string]any:
+		for key, item := range value {
+			if containsNull(key) || containsNull(item) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 var (
 	ErrNotFound             = errors.New("component not found")
 	ErrInsufficientQuantity = errors.New("insufficient component quantity")
@@ -148,6 +179,7 @@ type Repository interface {
 	List(ctx context.Context, filter ListFilter) ([]Component, error)
 	Get(ctx context.Context, id uuid.UUID) (Component, error)
 	Create(ctx context.Context, input ComponentInput) (Component, error)
+	// Update ignores input.Quantity: only AdjustQuantity and projects change stock.
 	Update(ctx context.Context, id uuid.UUID, input ComponentInput) (Component, error)
 	Delete(ctx context.Context, id uuid.UUID) error
 	AdjustQuantity(ctx context.Context, id uuid.UUID, delta int32) (Component, error)

@@ -18,13 +18,14 @@ insert into components (name, category, manufacturer, part_number, quantity, loc
 values (@name, @category, @manufacturer, @part_number, @quantity, @location, @specs, @notes)
 returning *;
 
+-- Leaves quantity alone. Stock moves only through AdjustComponentQuantity and
+-- projects, so a page that was loaded before it moved can't put it back.
 -- name: UpdateComponent :one
 update components
 set name = @name,
     category = @category,
     manufacturer = @manufacturer,
     part_number = @part_number,
-    quantity = @quantity,
     location = @location,
     specs = @specs,
     notes = @notes,

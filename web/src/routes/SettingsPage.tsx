@@ -40,6 +40,19 @@ export function SettingsPage() {
               <dd className="font-mono">{settings.data.about.version}</dd>
               <dt className="text-muted-foreground">Copyright</dt>
               <dd>{settings.data.about.copyright}</dd>
+              <dt className="text-muted-foreground">Licence</dt>
+              <dd>{settings.data.about.licence}</dd>
+              <dt className="text-muted-foreground">Source</dt>
+              <dd>
+                <a
+                  className="rounded-sm font-semibold text-primary underline underline-offset-4 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                  href={settings.data.about.source_url}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Source code
+                </a>
+              </dd>
             </dl>
           </section>
         </>

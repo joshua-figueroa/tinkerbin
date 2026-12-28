@@ -28,6 +28,7 @@ func TestCreateInputValidate(t *testing.T) {
 		{"missing component", CreateInput{Title: "t", Parts: []OwnedPartInput{{Quantity: 1}}}, []string{"parts[0].component_id"}},
 		{"repeated component", CreateInput{Title: "t", Parts: []OwnedPartInput{{ComponentID: componentID, Quantity: 1}, {ComponentID: componentID, Quantity: 1}}}, []string{"parts[1].component_id"}},
 		{"blank purchase", CreateInput{Title: "t", Purchases: []PurchaseInput{{Name: " ", Quantity: -1}}}, []string{"purchases[0].name", "purchases[0].quantity"}},
+		{"null characters", CreateInput{Title: "a\x00b", Description: "a\x00b", Purchases: []PurchaseInput{{Name: "a\x00b", Quantity: 1}}}, []string{"title", "description", "purchases[0].name"}},
 		{"too many lines", CreateInput{Title: "t", Purchases: make([]PurchaseInput, 201)}, []string{"parts"}},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -48,6 +49,7 @@ func TestDetailsInputValidate(t *testing.T) {
 		{"bad status", func(input *DetailsInput) { input.Status = "done" }, []string{"status"}},
 		{"empty status", func(input *DetailsInput) { input.Status = "" }, []string{"status"}},
 		{"long notes", func(input *DetailsInput) { input.Notes = strings.Repeat("n", 20001) }, []string{"notes"}},
+		{"null character in notes", func(input *DetailsInput) { input.Notes = "a\x00b" }, []string{"notes"}},
 		{"empty title", func(input *DetailsInput) { input.Title = "" }, []string{"title"}},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {

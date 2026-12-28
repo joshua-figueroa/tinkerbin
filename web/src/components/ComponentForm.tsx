@@ -18,7 +18,7 @@ interface ComponentFormProps {
   formId: string
   /**
    * `editable` shows the Quantity field (add screen). `hidden` leaves it out because the stock
-   * panel owns the count (edit screen); the form still submits the current quantity.
+   * panel owns the count (edit screen); the page must then ignore the submitted quantity.
    */
   quantityField: 'editable' | 'hidden'
   /**
@@ -54,18 +54,10 @@ export function ComponentForm({
   onPendingChange,
 }: ComponentFormProps) {
   const [input, setInput] = useState<ComponentInput>(() => initial ?? emptyInput())
-  const initialQuantity = initial?.quantity
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [formError, setFormError] = useState('')
   const [specsValid, setSpecsValid] = useState(true)
   const [pending, setPending] = useState(false)
-
-  // Keeps the submitted quantity in step with the stock panel, which changes it outside this form.
-  useEffect(() => {
-    if (initialQuantity !== undefined) {
-      setInput((current) => ({ ...current, quantity: initialQuantity }))
-    }
-  }, [initialQuantity])
 
   useEffect(() => onPendingChange?.(pending), [pending, onPendingChange])
 

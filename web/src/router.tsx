@@ -1,6 +1,7 @@
 import { createRootRoute, createRoute, createRouter, Link, Outlet, redirect, useNavigate, useRouterState } from '@tanstack/react-router'
 import type { RouterHistory, SearchSchemaInput } from '@tanstack/react-router'
 import { useCallback } from 'react'
+import tinkerbinLogo from './assets/tinkerbin-logo.png'
 import { isCategory } from './api/types'
 import type { Category } from './api/types'
 import { Button } from './components/ui/button'
@@ -21,10 +22,10 @@ function RootLayout() {
       <div className="mx-auto max-w-6xl px-4 pt-4 pb-12">
         <header className="grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-2 border-b border-border pb-3.5 sm:grid-cols-[auto_1fr_auto]">
           <Link
-            className="col-start-1 row-start-1 w-fit rounded-sm text-[19px] leading-none font-extrabold tracking-[-0.02em] font-stretch-[125%] outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:ring-[3px] focus-visible:ring-primary/20"
+            className="col-start-1 row-start-1 w-fit rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:ring-[3px] focus-visible:ring-primary/20"
             to="/components"
           >
-            Tinkerbin
+            <img alt="Tinkerbin" className="block h-auto w-36 sm:w-40" src={tinkerbinLogo} />
           </Link>
           <nav aria-label="Main navigation" className="col-span-2 row-start-2 flex flex-wrap gap-1 sm:col-span-1 sm:col-start-2 sm:row-start-1">
             <Link className={navClass} to="/components">Components</Link>

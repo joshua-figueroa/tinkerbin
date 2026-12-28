@@ -24,6 +24,8 @@ type settingsResponse struct {
 type aboutResponse struct {
 	Version   string `json:"version"`
 	Copyright string `json:"copyright"`
+	Licence   string `json:"licence"`
+	SourceURL string `json:"source_url"`
 }
 
 func (handlers settingsHandlers) register(mux *http.ServeMux) {
@@ -65,7 +67,7 @@ func (handlers settingsHandlers) respond(w http.ResponseWriter, operation string
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, settingsResponse{
 		AI: ai, FakeAI: handlers.fakeAI,
-		About: aboutResponse{Version: buildinfo.Version, Copyright: buildinfo.Copyright},
+		About: aboutResponse{Version: buildinfo.Version, Copyright: buildinfo.Copyright, Licence: buildinfo.Licence, SourceURL: buildinfo.SourceURL},
 	})
 }
 
