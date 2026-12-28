@@ -6,6 +6,7 @@ type Config struct {
 	ListenAddress string
 	DatabaseURL   string
 	VisionAddress string
+	Ideas         Ideas
 }
 
 func Load(getenv func(string) string) (Config, error) {
@@ -17,6 +18,11 @@ func Load(getenv func(string) string) (Config, error) {
 	if cfg.DatabaseURL == "" {
 		return Config{}, fmt.Errorf("DATABASE_URL is required")
 	}
+	ideas, err := loadIdeas(getenv)
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.Ideas = ideas
 	return cfg, nil
 }
 

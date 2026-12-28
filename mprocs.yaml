@@ -1,0 +1,15 @@
+# Layout for `make dev`. Run through make so Postgres is up first.
+# mprocs is now published as "dekit"; `brew install dekit` provides the mprocs command.
+proc_list_width: 20
+scrollback: 5000
+
+# Stop both servers straight away instead of opening the quit/detach menu.
+keymap_procs:
+  <q>: { c: quit }
+  <C-c>: { c: quit }
+
+procs:
+  server:
+    shell: make dev-server
+  web:
+    shell: make dev-web

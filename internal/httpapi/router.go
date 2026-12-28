@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/joshua-figueroa/tinkerbin/internal/ideas"
 	"github.com/joshua-figueroa/tinkerbin/internal/inventory"
 	"github.com/joshua-figueroa/tinkerbin/internal/vision"
 )
@@ -15,6 +16,7 @@ type Dependencies struct {
 	Inventory inventory.Repository
 	WebUI     http.Handler
 	Vision    vision.Client
+	Ideas     ideas.ProjectSuggester
 }
 
 func NewRouter(deps Dependencies) http.Handler {
@@ -25,6 +27,9 @@ func NewRouter(deps Dependencies) http.Handler {
 	}
 	if deps.Inventory != nil {
 		(componentHandlers{repository: deps.Inventory}).register(mux)
+	}
+	if deps.Ideas != nil {
+		(ideaHandlers{suggester: deps.Ideas}).register(mux)
 	}
 	mux.HandleFunc("/api", apiNotFound)
 	mux.HandleFunc("/api/", apiNotFound)

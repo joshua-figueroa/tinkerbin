@@ -14,6 +14,7 @@ import (
 	"github.com/joshua-figueroa/tinkerbin/internal/config"
 	"github.com/joshua-figueroa/tinkerbin/internal/database"
 	"github.com/joshua-figueroa/tinkerbin/internal/httpapi"
+	"github.com/joshua-figueroa/tinkerbin/internal/ideas"
 	"github.com/joshua-figueroa/tinkerbin/internal/inventory"
 	"github.com/joshua-figueroa/tinkerbin/internal/vision"
 	"github.com/joshua-figueroa/tinkerbin/web"
@@ -48,11 +49,13 @@ func run() error {
 		visionClient = vision.NewGRPCClient(cfg.VisionAddress)
 	}
 
+	repository := inventory.NewPostgresRepository(pool)
 	server := &http.Server{
 		Addr: cfg.ListenAddress,
 		Handler: httpapi.NewRouter(httpapi.Dependencies{
 			Database:  pool,
-			Inventory: inventory.NewPostgresRepository(pool),
+			Inventory: repository,
+			Ideas:     ideas.New(cfg.Ideas, repository),
 			WebUI:     web.Handler(),
 			Vision:    visionClient,
 		}),

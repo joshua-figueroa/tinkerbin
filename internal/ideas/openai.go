@@ -1,0 +1,83 @@
+package ideas
+
+import (
+	"context"
+	"net/http"
+	"strings"
+
+	"github.com/openai/openai-go/v3"
+	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v3/responses"
+)
+
+type openAIAdapter struct {
+	responses responses.ResponseService
+	model     string
+}
+
+func newOpenAI(key, model, baseURL string, httpClient *http.Client) adapter {
+	return openAIAdapter{
+		responses: responses.NewResponseService(
+			option.WithAPIKey(key),
+			option.WithBaseURL(baseURL),
+			option.WithHTTPClient(httpClient),
+			option.WithMaxRetries(0),
+		),
+		model: model,
+	}
+}
+
+func (a openAIAdapter) generate(ctx context.Context, request providerRequest) (string, error) {
+	var httpResponse *http.Response
+	response, err := a.responses.New(ctx, responses.ResponseNewParams{
+		Model:           a.model,
+		Instructions:    openai.String(instructions),
+		Input:           responses.ResponseNewParamsInputUnion{OfString: openai.String(request.data)},
+		MaxOutputTokens: openai.Int(outputTokens),
+		Store:           openai.Bool(false),
+		Text: responses.ResponseTextConfigParam{
+			Format: responses.ResponseFormatTextConfigUnionParam{
+				OfJSONSchema: &responses.ResponseFormatTextJSONSchemaConfigParam{
+					Name:   "project_ideas",
+					Schema: outputSchema(),
+					Strict: openai.Bool(true),
+				},
+			},
+		},
+	}, option.WithResponseInto(&httpResponse))
+	status := responseStatus(httpResponse)
+	if err != nil || status < 200 || status >= 300 {
+		return "", classifyFailure(ctx, err, status)
+	}
+	if response.Status == "failed" {
+		if response.Error.Code == "rate_limit_exceeded" {
+			return "", ErrRateLimited
+		}
+		return "", ErrProviderUnavailable
+	}
+	if response.Status != "completed" {
+		return "", ErrUnusableResponse
+	}
+
+	var text strings.Builder
+	for _, item := range response.Output {
+		if item.Type != "message" {
+			continue
+		}
+		if item.Status != "completed" || item.Role != "assistant" {
+			return "", ErrUnusableResponse
+		}
+		for _, content := range item.Content {
+			switch content.Type {
+			case "refusal":
+				return "", ErrUnusableResponse
+			case "output_text":
+				text.WriteString(content.Text)
+			}
+		}
+	}
+	if text.Len() == 0 {
+		return "", ErrUnusableResponse
+	}
+	return text.String(), nil
+}

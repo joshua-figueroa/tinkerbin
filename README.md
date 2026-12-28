@@ -60,7 +60,30 @@ make dev-web      # Vite on :5173 (proxies /api)
 make test         # all test suites
 ```
 
+On macOS with Homebrew you can develop without the Docker database. One command installs and starts Postgres if needed, creates the database, and runs both dev servers:
+
+```bash
+make dev            # Postgres + Go API on :8080 + Vite on :5173
+make db-down-local  # stop the Homebrew Postgres
+```
+
+The two servers run side by side in [mprocs](https://github.com/pvolok/dekit) (installed with Homebrew if missing). Use `j`/`k` to switch between them, `r` to restart the selected one, and `q` or Ctrl-C to stop both.
+
+`make test` still needs Docker, because the database tests start a throwaway Postgres container.
+
 Code-generation tools (`sqlc`, `goose`, `buf`) are pinned in `go.mod` and run with `go tool`, so there's nothing extra to install globally.
+
+## Project ideas
+
+Set `TINKERBIN_IDEAS_PROVIDER` and the matching API key in the server environment or your local `.env`, then restart Tinkerbin. Leave the model setting blank to use the default. Select `fake` for deterministic local sample ideas with no key or provider traffic. Leave the provider blank to disable Ideas.
+
+| Provider | API key | Model override | Default model | Live verification |
+| --- | --- | --- | --- | --- |
+| `anthropic` | `ANTHROPIC_API_KEY` | `ANTHROPIC_MODEL` | `claude-sonnet-5-6` | Untested |
+| `openai` | `OPENAI_API_KEY` | `OPENAI_MODEL` | `gpt-6.1-terra` | Untested |
+| `gemini` | `GEMINI_API_KEY` | `GEMINI_MODEL` | `gemini-4-neon` | Untested |
+
+Open **Ideas**, optionally add a mood, and choose a purchase allowance of zero, one or two units. Generation sends the mood, allowance and a category-balanced selection of in-stock component names, categories, part numbers and quantities to the selected provider. The selection uses temporary references and is capped at 80 rows and 24 KiB of inventory. Results are valid against the stock at submission. Each card describes an alternative project and does not reserve stock.
 
 ## Licence
 

@@ -95,6 +95,7 @@ One Go module at the repo root: `github.com/joshua-figueroa/tinkerbin`.
 ## Commands
 
 ```bash
+make dev            # no Docker: Homebrew Postgres + Go server + Vite (macOS)
 make db-up          # start Postgres in Docker (dev)
 make generate       # sqlc + buf (Go and Python stubs)
 make dev-server     # run the Go server against the dev database

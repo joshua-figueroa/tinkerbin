@@ -1,5 +1,5 @@
-import { createRootRoute, createRoute, createRouter, Link, Outlet, redirect, useNavigate } from '@tanstack/react-router'
-import type { SearchSchemaInput } from '@tanstack/react-router'
+import { createRootRoute, createRoute, createRouter, Link, Outlet, redirect, useNavigate, useRouterState } from '@tanstack/react-router'
+import type { RouterHistory, SearchSchemaInput } from '@tanstack/react-router'
 import { useCallback } from 'react'
 import { isCategory } from './api/types'
 import type { Category } from './api/types'
@@ -7,21 +7,31 @@ import { Button } from './components/ui/button'
 import { ComponentListPage } from './routes/ComponentListPage'
 import { EditComponentPage } from './routes/EditComponentPage'
 import { NewComponentPage } from './routes/NewComponentPage'
+import { IdeasPage } from './routes/IdeasPage'
+
+const navClass = 'rounded-sm px-2.5 py-2 text-sm font-medium outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring aria-[current=page]:bg-muted aria-[current=page]:font-semibold'
 
 function RootLayout() {
+  const isInventory = useRouterState({ select: ({ location }) => location.pathname.startsWith('/components') })
   return (
     <div className="min-h-screen bg-background text-foreground">
       <div className="mx-auto max-w-6xl px-4 pt-4 pb-12">
-        <header className="flex items-center justify-between gap-4 border-b border-border pb-3.5">
+        <header className="grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-2 border-b border-border pb-3.5 sm:grid-cols-[auto_1fr_auto]">
           <Link
-            className="rounded-sm text-[19px] leading-none font-extrabold tracking-[-0.02em] font-stretch-[125%] outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:ring-[3px] focus-visible:ring-primary/20"
+            className="col-start-1 row-start-1 w-fit rounded-sm text-[19px] leading-none font-extrabold tracking-[-0.02em] font-stretch-[125%] outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:ring-[3px] focus-visible:ring-primary/20"
             to="/components"
           >
             Tinkerbin
           </Link>
-          <Button asChild>
-            <Link to="/components/new">Add component</Link>
-          </Button>
+          <nav aria-label="Main navigation" className="col-span-2 row-start-2 flex flex-wrap gap-1 sm:col-span-1 sm:col-start-2 sm:row-start-1">
+            <Link className={navClass} to="/components">Components</Link>
+            <Link className={navClass} to="/ideas">Ideas</Link>
+          </nav>
+          {isInventory && (
+            <Button asChild className="col-start-2 row-start-1 sm:col-start-3">
+              <Link to="/components/new">Add component</Link>
+            </Button>
+          )}
         </header>
         <main>
           <Outlet />
@@ -83,9 +93,19 @@ const editComponentRoute = createRoute({
   },
 })
 
-const routeTree = rootRoute.addChildren([indexRoute, componentsRoute, newComponentRoute, editComponentRoute])
+const ideasRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/ideas',
+  component: IdeasPage,
+})
 
-export const router = createRouter({ routeTree })
+const routeTree = rootRoute.addChildren([indexRoute, componentsRoute, newComponentRoute, editComponentRoute, ideasRoute])
+
+export function createAppRouter(history?: RouterHistory) {
+  return createRouter({ routeTree, history })
+}
+
+export const router = createAppRouter()
 
 declare module '@tanstack/react-router' {
   interface Register {

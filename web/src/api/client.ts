@@ -1,4 +1,4 @@
-import type { Category, Component, ComponentInput } from './types'
+import type { Category, Component, ComponentInput, IdeasInput, IdeasResult, IdeasStatus } from './types'
 
 interface ErrorBody {
   error?: {
@@ -86,4 +86,16 @@ export function adjustQuantity(id: string, delta: number): Promise<Component> {
 export async function listCategories(): Promise<Category[]> {
   const result = await request<{ categories: Category[] }>('/api/categories')
   return result.categories
+}
+
+export function getIdeasStatus(signal?: AbortSignal): Promise<IdeasStatus> {
+  return request<IdeasStatus>('/api/ideas/status', { signal })
+}
+
+export function generateIdeas(input: IdeasInput, signal?: AbortSignal): Promise<IdeasResult> {
+  return request<IdeasResult>('/api/ideas/generate', {
+    method: 'POST',
+    body: JSON.stringify(input),
+    signal,
+  })
 }

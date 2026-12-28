@@ -41,3 +41,27 @@ export interface ComponentInput {
 export function isCategory(value: unknown): value is Category {
   return typeof value === 'string' && categoryValues.some((category) => category === value)
 }
+
+export type IdeasProvider = 'anthropic' | 'openai' | 'gemini' | 'fake'
+
+export type IdeasStatus =
+  | { available: false; provider?: IdeasProvider; missing_setting: string }
+  | { available: true; provider: IdeasProvider; has_stock: boolean }
+
+export interface IdeasInput {
+  mood?: string
+  max_extra_parts: 0 | 1 | 2
+}
+
+export interface ProjectIdea {
+  title: string
+  description: string
+  difficulty: 'beginner' | 'intermediate' | 'advanced'
+  owned_parts: { component_id: string; name: string; category: Category; quantity: number }[]
+  purchases: { name: string; quantity: number }[]
+}
+
+export interface IdeasResult {
+  ideas: ProjectIdea[]
+  inventory_limited: boolean
+}
