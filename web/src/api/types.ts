@@ -47,7 +47,7 @@ export function isCategory(value: unknown): value is Category {
 
 export type AIProvider = 'anthropic' | 'openai' | 'gemini'
 
-/** The saved AI settings. The server says whether a key is saved but never sends the key. */
+/** The saved AI settings. Keys arrive masked, never whole. */
 export interface AISettings {
   /** Empty while AI features are off. */
   provider: AIProvider | ''
@@ -56,7 +56,8 @@ export interface AISettings {
 
 export interface AIProviderSettings {
   id: AIProvider
-  has_key: boolean
+  /** Such as `••••••••wxyz`. Empty when no key is saved. */
+  masked_key: string
   /** Empty when the default model is used. */
   model: string
   default_model: string

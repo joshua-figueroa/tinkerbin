@@ -10,7 +10,7 @@ Open source. Self-hosted. Bring your own AI key. Nobody's inventory leaves their
 
 - **Self-hosted, single-tenant.** One install = one person's workshop. No accounts, no multi-tenancy, no hosted service. Don't add auth until there's a real reason.
 - **Privacy-first.** No analytics, no telemetry, no third-party crash reporting. If a dependency phones home, disable it or don't adopt it.
-- **Bring your own key.** AI calls use the user's own API key, set on the Settings page and stored unencrypted in Postgres. Never hard-code keys, never log them, never send them to the browser.
+- **Bring your own key.** AI calls use the user's own API key, set on the Settings page and stored unencrypted in Postgres. Never hard-code keys, never log them, never send them to the browser except masked (last four characters).
 - **Optional features stay optional.** The vision service, camera and voice are add-ons. The core app must work with them switched off.
 - **Readable code over clever code.** Verbose names beat terse ones. Future-me is the primary audience.
 - **Test what breaks.** Unit tests for logic, integration tests against a real Postgres. Table-driven where it fits. No tests for boilerplate.

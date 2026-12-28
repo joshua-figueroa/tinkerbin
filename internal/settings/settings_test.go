@@ -42,3 +42,18 @@ func TestAIInputValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestMaskKey(t *testing.T) {
+	for _, testCase := range []struct{ name, key, want string }{
+		{"no key", "", ""},
+		{"long key shows its last four characters", "sk-ant-synthetic-wxyz", "••••••••wxyz"},
+		{"shortest key that shows any characters", "abcdefghwxyz", "••••••••wxyz"},
+		{"short key shows nothing", "abcdefgwxyz", "••••••••"},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			if got := maskKey(testCase.key); got != testCase.want {
+				t.Fatalf("maskKey() = %q, want %q", got, testCase.want)
+			}
+		})
+	}
+}

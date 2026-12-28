@@ -81,7 +81,7 @@ func TestSwitchingProvidersKeepsEachKey(t *testing.T) {
 	}
 
 	saved := save(t, repository, AIInput{Provider: ProviderOpenAI, APIKey: "openai-key"})
-	if saved.Provider != ProviderOpenAI || !saved.Providers[0].HasKey || saved.Providers[0].Model != "claude-custom" || !saved.Providers[1].HasKey {
+	if saved.Provider != ProviderOpenAI || saved.Providers[0].MaskedKey != "••••••••-key" || saved.Providers[0].Model != "claude-custom" || saved.Providers[1].MaskedKey == "" {
 		t.Fatalf("after OpenAI: %+v", saved)
 	}
 	if got := active(t, repository); got != (ActiveProvider{Provider: ProviderOpenAI, APIKey: "openai-key", Model: "gpt-6.1-terra"}) {
@@ -104,7 +104,7 @@ func TestTurningAIOffKeepsKeys(t *testing.T) {
 	repository := newRepository(t)
 	save(t, repository, AIInput{Provider: ProviderGemini, APIKey: "gemini-key"})
 	off := save(t, repository, AIInput{})
-	if off.Provider != "" || !off.Providers[2].HasKey {
+	if off.Provider != "" || off.Providers[2].MaskedKey == "" {
 		t.Fatalf("off = %+v", off)
 	}
 	if got := active(t, repository); got != (ActiveProvider{}) {
@@ -130,7 +130,7 @@ func TestRemoveKey(t *testing.T) {
 	repository := newRepository(t)
 	save(t, repository, AIInput{Provider: ProviderAnthropic, APIKey: "anthropic-key", Model: "claude-custom"})
 	got, err := repository.RemoveKey(t.Context(), ProviderAnthropic)
-	if err != nil || got.Provider != ProviderAnthropic || got.Providers[0].HasKey || got.Providers[0].Model != "claude-custom" {
+	if err != nil || got.Provider != ProviderAnthropic || got.Providers[0].MaskedKey != "" || got.Providers[0].Model != "claude-custom" {
 		t.Fatalf("RemoveKey() = %+v, %v", got, err)
 	}
 	if got := active(t, repository); got.APIKey != "" || got.Provider != ProviderAnthropic {

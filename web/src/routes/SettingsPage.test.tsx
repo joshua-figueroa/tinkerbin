@@ -11,9 +11,9 @@ function makeSettings(ai: Partial<Settings['ai']> = {}, overrides: Partial<Setti
     ai: {
       provider: '',
       providers: [
-        { id: 'anthropic', has_key: false, model: '', default_model: 'claude-default' },
-        { id: 'openai', has_key: false, model: '', default_model: 'gpt-default' },
-        { id: 'gemini', has_key: false, model: '', default_model: 'gemini-default' },
+        { id: 'anthropic', masked_key: '', model: '', default_model: 'claude-default' },
+        { id: 'openai', masked_key: '', model: '', default_model: 'gpt-default' },
+        { id: 'gemini', masked_key: '', model: '', default_model: 'gemini-default' },
       ],
       ...ai,
     },
@@ -26,9 +26,9 @@ function makeSettings(ai: Partial<Settings['ai']> = {}, overrides: Partial<Setti
 const withAnthropic = makeSettings({
   provider: 'anthropic',
   providers: [
-    { id: 'anthropic', has_key: true, model: 'claude-custom', default_model: 'claude-default' },
-    { id: 'openai', has_key: false, model: '', default_model: 'gpt-default' },
-    { id: 'gemini', has_key: false, model: '', default_model: 'gemini-default' },
+    { id: 'anthropic', masked_key: '••••••••wxyz', model: 'claude-custom', default_model: 'claude-default' },
+    { id: 'openai', masked_key: '', model: '', default_model: 'gpt-default' },
+    { id: 'gemini', masked_key: '', model: '', default_model: 'gemini-default' },
   ],
 })
 
@@ -62,6 +62,7 @@ test('starts off, then saves a provider with its key and clears the key field', 
   expect(key).toHaveAttribute('type', 'password')
   expect(screen.getByText(/claude-default/)).toBeInTheDocument()
   await userEvent.type(key, 'synthetic-key')
+  await userEvent.clear(screen.getByLabelText('Model (optional)'))
   await userEvent.type(screen.getByLabelText('Model (optional)'), 'claude-custom')
   await userEvent.click(screen.getByRole('button', { name: 'Save' }))
 
@@ -79,7 +80,7 @@ test('switching provider shows its own model and never carries a typed key acros
   await userEvent.type(screen.getByLabelText('API key'), 'anthropic-only')
   await choose('OpenAI')
   expect(screen.getByLabelText('API key')).toHaveValue('')
-  expect(screen.getByLabelText('Model (optional)')).toHaveValue('')
+  expect(screen.getByLabelText('Model (optional)')).toHaveValue('gpt-default')
   expect(screen.queryByText(/A key is saved/)).not.toBeInTheDocument()
 })
 
@@ -97,6 +98,7 @@ test('shows the server\'s field errors and keeps what was typed', async () => {
   api.on('PUT', '/api/settings/ai', apiError(422, 'validation_failed', 'Settings are invalid', { fields: { api_key: 'is required' } }))
   renderWithProviders(<SettingsPage />)
   await choose('OpenAI')
+  await userEvent.clear(screen.getByLabelText('Model (optional)'))
   await userEvent.type(screen.getByLabelText('Model (optional)'), 'gpt')
   await userEvent.click(screen.getByRole('button', { name: 'Save' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('API key is required')
@@ -129,4 +131,31 @@ test('allows retrying a failed load', async () => {
   api.on('GET', '/api/settings', json(makeSettings()))
   await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
   expect(await screen.findByRole('combobox', { name: 'Provider' })).toBeInTheDocument()
+})
+
+test.each(['', 'gpt-default'])('shows the masked key and the default model in use when the saved model is "%s"', async (model) => {
+  api.on('GET', '/api/settings', json(makeSettings({
+    provider: 'openai',
+    providers: [{ id: 'openai', masked_key: '••••••••wxyz', model, default_model: 'gpt-default' }],
+  })))
+  renderWithProviders(<SettingsPage />)
+  const key = await screen.findByLabelText('API key')
+  // A placeholder, so the mask can never be saved as the key.
+  expect(key).toHaveAttribute('placeholder', '••••••••wxyz')
+  expect(key).toHaveValue('')
+  expect(screen.getByLabelText('Model (optional)')).toHaveValue('gpt-default')
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+})
+
+test('saves the default model as blank so it follows later changes to the default', async () => {
+  api.on('GET', '/api/settings', json(withAnthropic))
+  api.on('PUT', '/api/settings/ai', json(makeSettings({ provider: 'anthropic' })))
+  renderWithProviders(<SettingsPage />)
+  const model = await screen.findByLabelText('Model (optional)')
+  await userEvent.clear(model)
+  await userEvent.type(model, 'claude-default')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(api.calls('PUT', '/api/settings/ai')[0]?.body).toEqual({ provider: 'anthropic', api_key: '', model: '' }))
+  expect(await screen.findByText('Settings saved.')).toBeInTheDocument()
+  expect(model).toHaveValue('claude-default')
 })

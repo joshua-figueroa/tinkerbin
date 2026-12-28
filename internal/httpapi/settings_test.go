@@ -18,7 +18,7 @@ type settingsFixture struct {
 }
 
 var fixtureAI = settings.AI{Provider: settings.ProviderAnthropic, Providers: []settings.ProviderSettings{
-	{ID: settings.ProviderAnthropic, HasKey: true, DefaultModel: "claude-default"},
+	{ID: settings.ProviderAnthropic, MaskedKey: "••••••••wxyz", DefaultModel: "claude-default"},
 }}
 
 func (f settingsFixture) GetAI(context.Context) (settings.AI, error) { return fixtureAI, f.err }
@@ -43,7 +43,7 @@ func requestSettings(deps Dependencies, method, path, body string) *httptest.Res
 
 func TestSettingsHTTP_Get(t *testing.T) {
 	response := requestSettings(Dependencies{Settings: settingsFixture{}, FakeAI: true}, http.MethodGet, "/api/settings", "")
-	const want = `{"ai":{"provider":"anthropic","providers":[{"id":"anthropic","has_key":true,"model":"","default_model":"claude-default"}]},` +
+	const want = `{"ai":{"provider":"anthropic","providers":[{"id":"anthropic","masked_key":"••••••••wxyz","model":"","default_model":"claude-default"}]},` +
 		`"fake_ai":true,"about":{"version":"0.1.0","copyright":"© 2026 Joshua Figueroa","licence":"AGPL-3.0","source_url":"https://github.com/joshua-figueroa/tinkerbin"}}` + "\n"
 	if response.Code != http.StatusOK || response.Body.String() != want {
 		t.Fatalf("%d %s\nwant %s", response.Code, response.Body.String(), want)

@@ -83,7 +83,7 @@ Open **Settings**, choose an AI provider and paste its API key. Changes apply st
 | OpenAI | `gpt-6.1-terra` | Untested |
 | Google Gemini | `gemini-4-neon` | Untested |
 
-Keys are stored unencrypted in the Tinkerbin database, so treat database backups as secrets. The server never sends a saved key back to the browser. Tinkerbin has no login, so anyone who can reach it on your network can use, replace or remove the key.
+Keys are stored unencrypted in the Tinkerbin database, so treat database backups as secrets. After saving, the server only sends the browser a masked key showing the last four characters. Tinkerbin has no login, so anyone who can reach it on your network can use, replace or remove the key.
 
 For development, set `TINKERBIN_FAKE_AI=true` and restart the server to get deterministic sample ideas with no key or provider traffic.
 

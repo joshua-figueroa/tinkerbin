@@ -35,7 +35,7 @@ func (repository *PostgresRepository) GetAI(ctx context.Context) (AI, error) {
 			result.Provider = supported.id
 		}
 		result.Providers = append(result.Providers, ProviderSettings{
-			ID: supported.id, HasKey: row.ApiKey != "", Model: row.Model, DefaultModel: supported.defaultModel,
+			ID: supported.id, MaskedKey: maskKey(row.ApiKey), Model: row.Model, DefaultModel: supported.defaultModel,
 		})
 	}
 	return result, nil

@@ -32,7 +32,7 @@ var supportedProviders = []struct {
 
 var ErrUnknownProvider = errors.New("unknown AI provider")
 
-// AI is what the browser may see. It says whether a key is saved, never the key itself.
+// AI is what the browser may see. Keys are masked, never sent whole.
 type AI struct {
 	// Provider is the one in use, or empty when AI features are off.
 	Provider  Provider           `json:"provider"`
@@ -40,8 +40,9 @@ type AI struct {
 }
 
 type ProviderSettings struct {
-	ID     Provider `json:"id"`
-	HasKey bool     `json:"has_key"`
+	ID Provider `json:"id"`
+	// MaskedKey is empty when no key is saved.
+	MaskedKey string `json:"masked_key"`
 	// Model is empty when the default is used.
 	Model        string `json:"model"`
 	DefaultModel string `json:"default_model"`
@@ -100,6 +101,19 @@ func (input AIInput) Validate() error {
 		return &ValidationError{Fields: fields}
 	}
 	return nil
+}
+
+// maskKey keeps the last four characters, enough to tell one key from another.
+// A short key is hidden completely, because four characters would be too much of it.
+func maskKey(key string) string {
+	const mask = "••••••••"
+	if key == "" {
+		return ""
+	}
+	if len(key) < 12 {
+		return mask
+	}
+	return mask + key[len(key)-4:]
 }
 
 func isSupported(provider Provider) bool {

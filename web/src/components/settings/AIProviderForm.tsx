@@ -15,17 +15,21 @@ import { errorMessage } from '@/lib/projectLabels'
 // The select can't hold an empty value, so "no provider" gets a name of its own.
 const off = 'off'
 
-function savedModel(settings: AISettings, provider: AIProvider | ''): string {
-  return settings.providers.find(({ id }) => id === provider)?.model ?? ''
+/** The model the provider uses now: the saved one, or the default. */
+function modelInUse(settings: AISettings, provider: AIProvider | ''): string {
+  const found = settings.providers.find(({ id }) => id === provider)
+  return found ? found.model || found.default_model : ''
 }
 
 export function AIProviderForm({ settings }: { settings: AISettings }) {
   const queryClient = useQueryClient()
   const [provider, setProvider] = useState(settings.provider)
   const [apiKey, setApiKey] = useState('')
-  const [model, setModel] = useState(savedModel(settings, settings.provider))
+  const [model, setModel] = useState(modelInUse(settings, settings.provider))
   const selected = settings.providers.find(({ id }) => id === provider)
-  const hasUnsavedChanges = provider !== settings.provider || apiKey.trim() !== '' || model.trim() !== savedModel(settings, provider)
+  const defaultModel = selected?.default_model ?? ''
+  const enteredModel = model.trim() || defaultModel
+  const hasUnsavedChanges = provider !== settings.provider || apiKey.trim() !== '' || enteredModel !== modelInUse(settings, provider)
   useUnsavedChangesWarning(hasUnsavedChanges)
 
   function storeSettings(saved: Settings) {
@@ -39,7 +43,7 @@ export function AIProviderForm({ settings }: { settings: AISettings }) {
     onSuccess: (saved) => {
       storeSettings(saved)
       setApiKey('')
-      setModel(savedModel(saved.ai, saved.ai.provider))
+      setModel(modelInUse(saved.ai, saved.ai.provider))
     },
   })
   const removeKey = useMutation({ mutationFn: removeAIProviderKey, retry: false, onSuccess: storeSettings })
@@ -58,14 +62,15 @@ export function AIProviderForm({ settings }: { settings: AISettings }) {
     setProvider(next)
     // A key typed for one provider must never be saved for another.
     setApiKey('')
-    setModel(savedModel(settings, next))
+    setModel(modelInUse(settings, next))
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (busy) return
     clearMessages()
-    save.mutate({ provider, api_key: apiKey.trim(), model: model.trim() })
+    // The default is saved as blank, so it follows the default if a later version changes it.
+    save.mutate({ provider, api_key: apiKey.trim(), model: enteredModel === defaultModel ? '' : enteredModel })
   }
 
   return (
@@ -92,7 +97,9 @@ export function AIProviderForm({ settings }: { settings: AISettings }) {
               type="password"
               autoComplete="off"
               spellCheck={false}
-              className="font-mono"
+              className="font-mono placeholder:text-foreground"
+              // A placeholder, so the mask can never be saved as the key.
+              placeholder={selected.masked_key}
               value={apiKey}
               disabled={busy}
               aria-invalid={Boolean(fieldErrors.api_key)}
@@ -102,11 +109,11 @@ export function AIProviderForm({ settings }: { settings: AISettings }) {
             {fieldErrors.api_key && <p className="text-[13px] text-destructive" role="alert">API key {fieldErrors.api_key}</p>}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p id="ai-key-help" className="text-[13px] text-muted-foreground">
-                {selected.has_key
+                {selected.masked_key
                   ? 'A key is saved. Enter a new one to replace it.'
-                  : 'Stored unencrypted in your Tinkerbin database, and never sent back to the browser.'}
+                  : 'Stored unencrypted in your Tinkerbin database, and only shown masked after saving.'}
               </p>
-              {selected.has_key && (
+              {selected.masked_key !== '' && (
                 <RemoveKeyDialog
                   providerName={aiProviderNames[selected.id]}
                   disabled={busy}
@@ -123,6 +130,7 @@ export function AIProviderForm({ settings }: { settings: AISettings }) {
               spellCheck={false}
               className="font-mono"
               maxLength={100}
+              placeholder={selected.default_model}
               value={model}
               disabled={busy}
               aria-invalid={Boolean(fieldErrors.model)}
