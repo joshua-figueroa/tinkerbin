@@ -1,96 +1,56 @@
 # Tinkerbin
 
-**What can I build with what's already in my parts bin?**
+A self-hosted inventory for your electronics parts. It keeps track of what you own and suggests projects you can build with it.
 
-Tinkerbin is a self-hosted portal for hardware tinkerers. Catalogue the components you own (Arduino boards, sensors, modules, passives), and let AI suggest projects built from parts you actually have. Plan each project with a parts list, wiring diagram and code, and eventually point a camera at your workbench and ask it what it sees.
+- **Components:** quantities, storage locations, specs and fuzzy search.
+- **Ideas:** AI project suggestions that use the parts you have, plus up to two you'd need to buy.
+- **Projects:** a parts list that takes from and returns to your stock, a [Wokwi](https://wokwi.com) wiring diagram, code and notes.
 
-> **Status:** component inventory is available; project ideas, workspace planning and bench vision are still in development.
+Planned: adding parts from a photo, a bench camera, voice, and a dashboard for finished builds. The Python service in `vision/` is a placeholder for the camera and voice work.
 
-## Features
+## Run it
 
-Available and planned features:
-
-- [x] **Inventory:** components with quantities, categories, locations, specs and fuzzy search
-- [ ] **Project ideas:** AI suggestions limited to your inventory, or needing only one or two extra parts
-- [ ] **Project workspace:** a parts list that deducts from inventory, a Wokwi-compatible wiring diagram, code and notes
-- [ ] **Snap to add:** photograph a part, or a pile of parts, to identify and catalogue them
-- [ ] **Device dashboard:** your finished builds report back over MQTT
-- [ ] **Bench camera:** live detection of the parts on your workbench
-- [ ] **Voice assistant:** "Hey Tinkerbin, do I have a relay module?"
-
-## Principles
-
-- **Self-hosted.** It runs on your own machine, a Raspberry Pi or a home server. There's no hosted service.
-- **Private.** No analytics or telemetry, and no account needed.
-- **Bring your own key.** AI features use your own API key. Your inventory only leaves your machine in the requests you choose to make.
-- **Optional extras.** The camera and voice features are a separate, optional service. The core app works without them.
-
-## Architecture
-
-```
-Browser (React) ──▶ tinkerbin (Go) ──▶ PostgreSQL
-                         │
-                         └──gRPC──▶ tinkerbin-vision (Python, optional)
-```
-
-- **Go server:** the API, AI reasoning, data, and the web UI embedded in a single binary.
-- **PostgreSQL:** inventory and projects. Uses `pg_trgm` for fuzzy search, with `pgvector` planned for semantic search.
-- **Vision service (Python):** camera, object detection, OCR and voice. It holds no state and connects over a shared protobuf contract.
-
-## Running it
-
-Requires Docker.
+You need Docker.
 
 ```bash
-docker compose up -d                       # core app + Postgres
-TINKERBIN_VISION_ADDR=vision:50051 docker compose --profile vision up -d  # also start the vision service
+git clone https://github.com/joshua-figueroa/tinkerbin.git
+cd tinkerbin
+docker compose up -d
 ```
 
-Then open <http://localhost:8080>.
+Open <http://localhost:8080>.
+
+**Tinkerbin has no login.** Anyone who can reach port 8080 can use it, so keep it on a network you trust.
+
+## AI setup
+
+Ideas is optional. To use it, add your own Anthropic, OpenAI or Google Gemini API key in **Settings**. None of the three has been verified against its live API yet.
+
+- Generating ideas sends your prompt and the names, categories, part numbers and quantities of up to 80 in-stock components to that provider. Nothing is sent until you click the button, and there is no telemetry.
+- Keys are stored unencrypted in Postgres, so treat database backups as secrets.
 
 ## Development
 
-Requirements: Go 1.25+, Node 24+ with pnpm, Python 3.12+ with [uv](https://docs.astral.sh/uv/), and Docker.
+You need Go 1.25+, Node 24+ with pnpm, Python 3.12+ with [uv](https://docs.astral.sh/uv/), and Docker for the tests.
+
+Build the web UI once first, because the Go server embeds it and won't compile without it:
 
 ```bash
-make db-up        # Postgres in Docker
-make generate     # sqlc + protobuf code generation
-make dev-server   # Go API on :8080
-make dev-web      # Vite on :5173 (proxies /api)
-make test         # all test suites
+pnpm --dir web install
+make build-web
 ```
 
-On macOS with Homebrew you can develop without the Docker database. One command installs and starts Postgres if needed, creates the database, and runs both dev servers:
+On macOS with Homebrew, `make dev` then starts Postgres, the Go server and Vite. Otherwise:
 
 ```bash
-make dev            # Postgres + Go API on :8080 + Vite on :5173
-make db-down-local  # stop the Homebrew Postgres
+cp .env.example .env
+make db-up         # Postgres in Docker
+make dev-server    # Go API on :8080
+make dev-web       # web UI on :5173, in a second terminal
 ```
 
-The two servers run side by side in [mprocs](https://github.com/pvolok/dekit) (installed with Homebrew if missing). Use `j`/`k` to switch between them, `r` to restart the selected one, and `q` or Ctrl-C to stop both.
-
-`make test` still needs Docker, because the database tests start a throwaway Postgres container.
-
-Code-generation tools (`sqlc`, `goose`, `buf`) are pinned in `go.mod` and run with `go tool`, so there's nothing extra to install globally.
-
-## Project ideas
-
-Open **Settings**, choose an AI provider and paste its API key. Changes apply straight away. Leave the model blank to use the default, or choose **Off** to disable Ideas.
-
-| Provider | Default model | Live verification |
-| --- | --- | --- |
-| Anthropic Claude | `claude-sonnet-5-6` | Untested |
-| OpenAI | `gpt-6.1-terra` | Untested |
-| Google Gemini | `gemini-4-neon` | Untested |
-
-Keys are stored unencrypted in the Tinkerbin database, so treat database backups as secrets. After saving, the server only sends the browser a masked key showing the last four characters. Tinkerbin has no login, so anyone who can reach it on your network can use, replace or remove the key.
-
-For development, set `TINKERBIN_FAKE_AI=true` and restart the server to get deterministic sample ideas with no key or provider traffic.
-
-Open **Ideas**, optionally add a mood, and choose a purchase allowance of zero, one or two units. Generation sends the mood, allowance and a category-balanced selection of in-stock component names, categories, part numbers and quantities to the selected provider. The selection uses temporary references and is capped at 80 rows and 24 KiB of inventory. Results are valid against the stock at submission. Each card describes an alternative project and does not reserve stock.
+`make test` runs all the tests. Set `TINKERBIN_FAKE_AI=true` in `.env` to get sample ideas without an API key.
 
 ## Licence
 
-Tinkerbin is free software under the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only), © 2026 Joshua Figueroa.
-
-You can use, change and share it. If you distribute a changed version, or let other people use one over a network, you must offer them its source code under the same licence.
+[AGPL-3.0-only](LICENSE), © 2026 Joshua Figueroa.
