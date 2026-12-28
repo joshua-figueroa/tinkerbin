@@ -29,6 +29,12 @@ Ideas is optional. To use it, add your own Anthropic, OpenAI or Google Gemini AP
 - Generating ideas sends your prompt and the names, categories, part numbers and quantities of up to 80 in-stock components to that provider. Nothing is sent until you click the button, and there is no telemetry.
 - Keys are stored unencrypted in Postgres, so treat database backups as secrets.
 
+## Idea history
+
+The server applies migration `00005` on startup. History starts empty after an upgrade. Each successful, nonempty generation stays in Postgres indefinitely with its timestamp and original part details. History excludes the mood, credentials and raw provider response.
+
+Open **Ideas** to browse past batches even without an AI provider or stocked components. **Save as project** copies an idea into Projects. Generating, browsing and copying ideas leave stock unchanged.
+
 ## Development
 
 You need Go 1.25+, Node 24+ with pnpm, Python 3.12+ with [uv](https://docs.astral.sh/uv/), and Docker for the tests.
