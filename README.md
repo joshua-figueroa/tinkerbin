@@ -31,9 +31,11 @@ Ideas is optional. To use it, add your own Anthropic, OpenAI or Google Gemini AP
 
 ## Idea history
 
-The server applies migration `00005` on startup. History starts empty after an upgrade. Each successful, nonempty generation stays in Postgres indefinitely with its timestamp and original part details. History excludes the mood, credentials and raw provider response.
+Startup migration `00006` assigns stable IDs to existing ideas. Each successful, nonempty generation is stored in Postgres with its timestamp and original part details. History excludes the mood, credentials and raw provider response.
 
-Open **Ideas** to browse past batches even without an AI provider or stocked components. **Save as project** copies an idea into Projects. Generating, browsing and copying ideas leave stock unchanged.
+Open **Ideas** to browse past batches even without an AI provider or stocked components. **Save as project** copies an idea into Projects. **Delete idea** permanently removes the selected idea from history after confirmation. Saved projects and stock are unaffected.
+
+History entries include an ID for each idea. `DELETE /api/ideas/history/{generationId}/ideas/{ideaId}` returns 204 even if the idea is already absent, or 400 for malformed UUIDs. Empty batches remain as pagination anchors and are hidden from history.
 
 ## Development
 
