@@ -55,6 +55,7 @@ type Result struct {
 	InventoryLimited bool   `json:"inventory_limited"`
 }
 type Idea struct {
+	ID          string      `json:"id,omitempty"` // Assigned only to the stored copy.
 	Title       string      `json:"title"`
 	Description string      `json:"description"`
 	Difficulty  string      `json:"difficulty"`

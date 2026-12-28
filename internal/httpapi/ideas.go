@@ -25,9 +25,29 @@ func (h ideaHandlers) register(mux *http.ServeMux) {
 	}
 	if h.history != nil {
 		mux.HandleFunc("GET /api/ideas/history", h.listHistory)
+		if deleter, ok := h.history.(ideas.IdeaDeleter); ok {
+			mux.HandleFunc("DELETE /api/ideas/history/{generationId}/ideas/{ideaId}", deleteIdea(deleter))
+		}
 	}
 	if h.suggester != nil && h.history != nil {
 		mux.HandleFunc("POST /api/ideas/generate", h.generate)
+	}
+}
+
+func deleteIdea(history ideas.IdeaDeleter) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		generationID, generationErr := uuid.Parse(r.PathValue("generationId"))
+		ideaID, ideaErr := uuid.Parse(r.PathValue("ideaId"))
+		if generationErr != nil || ideaErr != nil {
+			writeError(w, http.StatusBadRequest, "validation_failed", "Use valid generation and idea IDs", nil)
+			return
+		}
+		if err := history.DeleteIdea(r.Context(), generationID, ideaID); err != nil {
+			slog.Error("idea deletion failed")
+			writeError(w, http.StatusInternalServerError, "idea_delete_failed", "Could not delete idea. Try again.", nil)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 	}
 }
 

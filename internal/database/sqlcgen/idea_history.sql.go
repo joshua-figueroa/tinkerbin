@@ -11,6 +11,27 @@ import (
 	"github.com/google/uuid"
 )
 
+const deleteIdea = `-- name: DeleteIdea :exec
+UPDATE idea_generations AS g
+SET ideas = (
+    SELECT COALESCE(jsonb_agg(item ORDER BY position), '[]'::jsonb)
+    FROM jsonb_array_elements(g.ideas) WITH ORDINALITY AS entries(item, position)
+    WHERE item->>'id' IS DISTINCT FROM $1::uuid::text
+)
+WHERE g.id = $2::uuid
+  AND g.ideas @> jsonb_build_array(jsonb_build_object('id', $1::uuid))
+`
+
+type DeleteIdeaParams struct {
+	IdeaID       uuid.UUID
+	GenerationID uuid.UUID
+}
+
+func (q *Queries) DeleteIdea(ctx context.Context, arg DeleteIdeaParams) error {
+	_, err := q.db.Exec(ctx, deleteIdea, arg.IdeaID, arg.GenerationID)
+	return err
+}
+
 const insertIdeaGeneration = `-- name: InsertIdeaGeneration :exec
 INSERT INTO idea_generations (ideas, inventory_limited) VALUES ($1, $2)
 `
@@ -27,6 +48,7 @@ func (q *Queries) InsertIdeaGeneration(ctx context.Context, arg InsertIdeaGenera
 
 const listIdeaGenerations = `-- name: ListIdeaGenerations :many
 SELECT id, created_at, ideas, inventory_limited FROM idea_generations
+WHERE ideas <> '[]'::jsonb
 ORDER BY created_at DESC, id DESC
 LIMIT 21
 `
@@ -58,7 +80,7 @@ func (q *Queries) ListIdeaGenerations(ctx context.Context) ([]IdeaGeneration, er
 
 const listOlderIdeaGenerations = `-- name: ListOlderIdeaGenerations :many
 SELECT g.id, g.created_at, g.ideas, g.inventory_limited FROM idea_generations g
-WHERE (g.created_at, g.id) < (
+WHERE g.ideas <> '[]'::jsonb AND (g.created_at, g.id) < (
     SELECT anchor.created_at, anchor.id FROM idea_generations anchor WHERE anchor.id = $1
 )
 ORDER BY g.created_at DESC, g.id DESC

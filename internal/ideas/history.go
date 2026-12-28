@@ -18,6 +18,10 @@ type HistoryPage struct {
 	NextCursor  *uuid.UUID   `json:"next_cursor,omitempty"`
 }
 
+type IdeaDeleter interface {
+	DeleteIdea(ctx context.Context, generationID, ideaID uuid.UUID) error
+}
+
 type HistoryRepository interface {
 	SaveGeneration(ctx context.Context, result Result) error
 	ListGenerations(ctx context.Context, before *uuid.UUID) (HistoryPage, error)

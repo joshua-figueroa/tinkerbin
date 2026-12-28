@@ -23,10 +23,35 @@ func TestPostgresIdeaHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	page, err := repo.ListGenerations(ctx, nil)
-	if err != nil || len(page.Generations) != 1 || !reflect.DeepEqual(page.Generations[0].Result, result) {
+	if err != nil || len(page.Generations) != 1 || len(page.Generations[0].Ideas) != 2 {
 		t.Fatalf("round trip: %+v %v", page, err)
 	}
-	for range 20 {
+	batch := page.Generations[0]
+	first, second := uuid.MustParse(batch.Ideas[0].ID), uuid.MustParse(batch.Ideas[1].ID)
+	if first == second || result.Ideas[0].ID != "" {
+		t.Fatal("expected independent stored IDs")
+	}
+	batch.Ideas[0].ID, batch.Ideas[1].ID = "", ""
+	if !reflect.DeepEqual(batch.Result, result) {
+		t.Fatal("snapshot changed")
+	}
+	for range 2 {
+		if err := repo.DeleteIdea(ctx, batch.ID, first); err != nil {
+			t.Fatal(err)
+		}
+	}
+	page, err = repo.ListGenerations(ctx, nil)
+	if err != nil || len(page.Generations) != 1 || len(page.Generations[0].Ideas) != 1 || page.Generations[0].Ideas[0].ID != second.String() {
+		t.Fatalf("remaining sibling: %+v %v", page, err)
+	}
+	if err := repo.DeleteIdea(ctx, batch.ID, second); err != nil {
+		t.Fatal(err)
+	}
+	page, err = repo.ListGenerations(ctx, nil)
+	if err != nil || len(page.Generations) != 0 {
+		t.Fatalf("empty batch visible: %+v %v", page, err)
+	}
+	for range 21 {
 		if err := repo.SaveGeneration(ctx, result); err != nil {
 			t.Fatal(err)
 		}

@@ -3,6 +3,8 @@ package ideas
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"slices"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -18,7 +20,14 @@ func NewPostgresRepository(pool *pgxpool.Pool) *PostgresRepository {
 }
 
 func (r *PostgresRepository) SaveGeneration(ctx context.Context, result Result) error {
-	data, err := json.Marshal(result.Ideas)
+	if len(result.Ideas) == 0 {
+		return errors.New("cannot save an empty idea generation")
+	}
+	stored := slices.Clone(result.Ideas)
+	for i := range stored {
+		stored[i].ID = uuid.NewString()
+	}
+	data, err := json.Marshal(stored)
 	if err != nil {
 		return err
 	}
@@ -26,6 +35,10 @@ func (r *PostgresRepository) SaveGeneration(ctx context.Context, result Result) 
 		Ideas:            data,
 		InventoryLimited: result.InventoryLimited,
 	})
+}
+
+func (r *PostgresRepository) DeleteIdea(ctx context.Context, generationID, ideaID uuid.UUID) error {
+	return r.queries.DeleteIdea(ctx, sqlcgen.DeleteIdeaParams{GenerationID: generationID, IdeaID: ideaID})
 }
 
 func (r *PostgresRepository) ListGenerations(ctx context.Context, before *uuid.UUID) (HistoryPage, error) {

@@ -147,3 +147,34 @@ func TestIdeaHistoryHTTP(t *testing.T) {
 		t.Fatal(res.Body.String())
 	}
 }
+
+type deleteFixture struct {
+	historyFixture
+	generation, idea uuid.UUID
+}
+
+func (f *deleteFixture) DeleteIdea(_ context.Context, generation, idea uuid.UUID) error {
+	f.generation, f.idea = generation, idea
+	return f.err
+}
+
+func TestDeleteIdeaHTTP(t *testing.T) {
+	h := &deleteFixture{}
+	router := NewRouter(Dependencies{IdeasHistory: h})
+	generation, idea := uuid.New(), uuid.New()
+	remove := func(g, i string) *httptest.ResponseRecorder {
+		res := httptest.NewRecorder()
+		router.ServeHTTP(res, httptest.NewRequest("DELETE", "/api/ideas/history/"+g+"/ideas/"+i, nil))
+		return res
+	}
+	if remove("bad", idea.String()).Code != 400 || remove(generation.String(), "bad").Code != 400 || h.generation != uuid.Nil || h.idea != uuid.Nil {
+		t.Fatal("invalid IDs reached repository")
+	}
+	if res := remove(generation.String(), idea.String()); res.Code != 204 || h.generation != generation || h.idea != idea {
+		t.Fatalf("%d %s", res.Code, res.Body.String())
+	}
+	h.err = fmt.Errorf("private detail")
+	if res := remove(generation.String(), idea.String()); res.Code != 500 || strings.Contains(res.Body.String(), "private detail") || !strings.Contains(res.Body.String(), "idea_delete_failed") {
+		t.Fatal(res.Body.String())
+	}
+}
