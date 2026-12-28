@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, test, vi } from 'vitest'
-import { adjustQuantity, deleteComponent, getComponent, listCategories, updateComponent } from '@/api/client'
+import { adjustQuantity, deleteComponent, getComponent, listCategories, listComponentProjects, updateComponent } from '@/api/client'
 import { makeComponent } from '@/test/fixtures'
 import { renderWithProviders } from '@/test/renderWithProviders'
 import { EditComponentPage } from './EditComponentPage'
@@ -13,6 +13,7 @@ vi.mock('@/api/client', async (importOriginal) => ({
   listCategories: vi.fn(),
   updateComponent: vi.fn(),
   deleteComponent: vi.fn(),
+  listComponentProjects: vi.fn(),
 }))
 
 const sensor = makeComponent({ name: 'Ultrasonic distance sensor', quantity: 12 })
@@ -23,6 +24,7 @@ beforeEach(() => {
   vi.mocked(listCategories).mockReset().mockResolvedValue(['sensor', 'passive'])
   vi.mocked(updateComponent).mockReset().mockResolvedValue(sensor)
   vi.mocked(deleteComponent).mockReset().mockResolvedValue(undefined)
+  vi.mocked(listComponentProjects).mockReset().mockResolvedValue([])
 })
 
 async function renderEditPage() {
@@ -95,4 +97,29 @@ test('shows the error when deleting fails', async () => {
 
   expect(await screen.findByRole('alert')).toHaveTextContent('boom')
   expect(screen.getByRole('heading', { level: 1, name: 'Ultrasonic distance sensor' })).toBeInTheDocument()
+})
+
+test('says which projects list the component before deleting it', async () => {
+  vi.mocked(listComponentProjects).mockResolvedValue([{ id: 'p1', title: 'Parking sensor', holds_parts: false }])
+  await renderEditPage()
+  await userEvent.click(screen.getByRole('button', { name: 'Delete component' }))
+  const dialog = await screen.findByRole('alertdialog')
+  expect(dialog).toHaveTextContent('Parking sensor')
+  expect(dialog).toHaveTextContent('it will become a part to buy')
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Delete component' }))
+  await waitFor(() => expect(deleteComponent).toHaveBeenCalledWith(sensor.id))
+})
+
+test('does not offer to delete a component while a project holds its parts', async () => {
+  vi.mocked(listComponentProjects).mockResolvedValue([
+    { id: 'p1', title: 'Parking sensor', holds_parts: true },
+    { id: 'p2', title: 'Desk lamp', holds_parts: false },
+  ])
+  await renderEditPage()
+  await userEvent.click(screen.getByRole('button', { name: 'Delete component' }))
+  const dialog = await screen.findByRole('alertdialog')
+  expect(dialog).toHaveTextContent('Parking sensor holds parts from this component')
+  expect(within(dialog).getByRole('link', { name: 'Parking sensor' })).toHaveAttribute('href', '/projects/p1')
+  expect(within(dialog).queryByRole('button', { name: 'Delete component' })).not.toBeInTheDocument()
+  expect(deleteComponent).not.toHaveBeenCalled()
 })

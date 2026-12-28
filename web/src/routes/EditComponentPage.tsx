@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ApiError, deleteComponent, getComponent, listCategories, updateComponent } from '@/api/client'
+import { ApiError, deleteComponent, getComponent, listCategories, listComponentProjects, updateComponent } from '@/api/client'
 import type { Component, ComponentInput } from '@/api/types'
 import { BackToComponentsLink } from '@/components/BackToComponentsLink'
 import { ComponentForm } from '@/components/ComponentForm'
@@ -40,6 +40,11 @@ export function EditComponentPage({ componentId }: EditComponentPageProps) {
     queryFn: () => getComponent(componentId),
   })
   const categoriesQuery = useQuery({ queryKey: ['categories'], queryFn: listCategories })
+  // The delete dialog names these. The server checks again when the delete is sent.
+  const projectsQuery = useQuery({
+    queryKey: ['component', componentId, 'projects'],
+    queryFn: () => listComponentProjects(componentId),
+  })
 
   async function save(input: ComponentInput) {
     const updated = await updateComponent(componentId, input)
@@ -54,10 +59,14 @@ export function EditComponentPage({ componentId }: EditComponentPageProps) {
     try {
       await deleteComponent(componentId)
       await queryClient.invalidateQueries({ queryKey: ['components'] })
+      // Project lines that listed this component are now parts to buy.
+      void queryClient.invalidateQueries({ queryKey: ['project'] })
       await queryClient.removeQueries({ queryKey: ['component', componentId] })
       await navigate({ to: '/components' })
     } catch (error) {
       setDeleteError(error instanceof Error ? error.message : 'Unable to delete component')
+      // A refusal means a project took parts since the dialog opened: show which.
+      void projectsQuery.refetch()
     } finally {
       setDeleting(false)
     }
@@ -96,7 +105,7 @@ export function EditComponentPage({ componentId }: EditComponentPageProps) {
       <footer className="mt-5 border-t border-border pt-4">
         {deleteError && <p className="mb-3 text-[13px] text-destructive" role="alert">{deleteError}</p>}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <DeleteComponentDialog componentName={component.name} deleting={deleting} onConfirm={() => void remove()} />
+          <DeleteComponentDialog componentName={component.name} deleting={deleting} projects={projectsQuery.data ?? []} onConfirm={() => void remove()} />
           <Button type="submit" form={editFormId} disabled={saving}>
             {saving ? 'Saving…' : 'Save changes'}
           </Button>
