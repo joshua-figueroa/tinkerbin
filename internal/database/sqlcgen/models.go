@@ -32,6 +32,13 @@ type Component struct {
 	UpdatedAt    pgtype.Timestamptz
 }
 
+type IdeaGeneration struct {
+	ID               uuid.UUID
+	CreatedAt        pgtype.Timestamptz
+	Ideas            []byte
+	InventoryLimited bool
+}
+
 type Project struct {
 	ID                uuid.UUID
 	Title             string

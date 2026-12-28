@@ -60,14 +60,15 @@ func run() error {
 	server := &http.Server{
 		Addr: cfg.ListenAddress,
 		Handler: httpapi.NewRouter(httpapi.Dependencies{
-			Database:  pool,
-			Inventory: repository,
-			Ideas:     suggester,
-			Projects:  projects.NewPostgresRepository(pool),
-			Settings:  settingsRepository,
-			FakeAI:    cfg.FakeAI,
-			WebUI:     web.Handler(),
-			Vision:    visionClient,
+			Database:     pool,
+			Inventory:    repository,
+			Ideas:        suggester,
+			IdeasHistory: ideas.NewPostgresRepository(pool),
+			Projects:     projects.NewPostgresRepository(pool),
+			Settings:     settingsRepository,
+			FakeAI:       cfg.FakeAI,
+			WebUI:        web.Handler(),
+			Vision:       visionClient,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 	}

@@ -7,15 +7,52 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/url"
+	"time"
 
+	"github.com/google/uuid"
 	"github.com/joshua-figueroa/tinkerbin/internal/ideas"
 )
 
-type ideaHandlers struct{ suggester ideas.ProjectSuggester }
+type ideaHandlers struct {
+	suggester ideas.ProjectSuggester
+	history   ideas.HistoryRepository
+}
 
 func (h ideaHandlers) register(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/ideas/status", h.status)
-	mux.HandleFunc("POST /api/ideas/generate", h.generate)
+	if h.suggester != nil {
+		mux.HandleFunc("GET /api/ideas/status", h.status)
+	}
+	if h.history != nil {
+		mux.HandleFunc("GET /api/ideas/history", h.listHistory)
+	}
+	if h.suggester != nil && h.history != nil {
+		mux.HandleFunc("POST /api/ideas/generate", h.generate)
+	}
+}
+
+func (h ideaHandlers) listHistory(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	var before *uuid.UUID
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "validation_failed", "Invalid history query", nil)
+		return
+	}
+	if values, ok := query["before"]; ok {
+		id, err := uuid.Parse(values[0])
+		if err != nil || len(values) != 1 {
+			writeError(w, http.StatusBadRequest, "validation_failed", "Use a valid generation ID for before", nil)
+			return
+		}
+		before = &id
+	}
+	page, err := h.history.ListGenerations(r.Context(), before)
+	if err != nil {
+		writeIdeasError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, page)
 }
 
 func (h ideaHandlers) status(w http.ResponseWriter, r *http.Request) {
@@ -52,6 +89,16 @@ func (h ideaHandlers) generate(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeIdeasError(w, err)
 		return
+	}
+	if len(result.Ideas) > 0 {
+		// Finish storing validated ideas even if the client disconnects.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
+		defer cancel()
+		if err := h.history.SaveGeneration(ctx, result); err != nil {
+			slog.Error("idea history save failed")
+			writeError(w, http.StatusInternalServerError, "idea_history_save_failed", "Could not save generated ideas. Try again.", nil)
+			return
+		}
 	}
 	writeJSON(w, http.StatusOK, result)
 }
