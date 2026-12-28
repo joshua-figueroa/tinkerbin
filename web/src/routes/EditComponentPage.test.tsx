@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, test, vi } from 'vitest'
-import { adjustQuantity, deleteComponent, getComponent, listCategories, listComponentProjects, updateComponent } from '@/api/client'
+import { adjustQuantity, deleteComponent, getComponent, listCategories, listComponentProjects, listComponents, updateComponent } from '@/api/client'
 import { makeComponent } from '@/test/fixtures'
 import { renderWithProviders } from '@/test/renderWithProviders'
 import { EditComponentPage } from './EditComponentPage'
@@ -11,6 +11,7 @@ vi.mock('@/api/client', async (importOriginal) => ({
   adjustQuantity: vi.fn(),
   getComponent: vi.fn(),
   listCategories: vi.fn(),
+  listComponents: vi.fn(),
   updateComponent: vi.fn(),
   deleteComponent: vi.fn(),
   listComponentProjects: vi.fn(),
@@ -22,6 +23,7 @@ beforeEach(() => {
   vi.mocked(adjustQuantity).mockReset()
   vi.mocked(getComponent).mockReset().mockResolvedValue(sensor)
   vi.mocked(listCategories).mockReset().mockResolvedValue(['sensor', 'passive'])
+  vi.mocked(listComponents).mockReset().mockResolvedValue([sensor, makeComponent({ id: 'other', location: 'Main Bin' })])
   vi.mocked(updateComponent).mockReset().mockResolvedValue(sensor)
   vi.mocked(deleteComponent).mockReset().mockResolvedValue(undefined)
   vi.mocked(listComponentProjects).mockReset().mockResolvedValue([])
@@ -55,6 +57,15 @@ test('saves the details without a stock count, which may have changed since the 
     specs: sensor.specs,
     notes: sensor.notes,
   })
+})
+
+test('saves a location chosen from the ones already in use', async () => {
+  await renderEditPage()
+  await userEvent.click(screen.getByRole('combobox', { name: 'Location' }))
+  await userEvent.click(await screen.findByRole('option', { name: 'Main Bin' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+
+  await waitFor(() => expect(updateComponent).toHaveBeenCalledWith(sensor.id, expect.objectContaining({ location: 'Main Bin' })))
 })
 
 test('the stock buttons still change the count shown', async () => {

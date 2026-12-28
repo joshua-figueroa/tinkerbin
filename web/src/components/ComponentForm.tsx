@@ -8,6 +8,7 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { CategoryBand } from './CategoryBand'
+import { LocationInput } from './LocationInput'
 import { SpecsEditor } from './SpecsEditor'
 
 interface ComponentFormProps {
@@ -104,7 +105,7 @@ export function ComponentForm({
 
   const locationField = (
     <Field id="component-location" label="Location" error={fieldErrors.location}>
-      <Input id="component-location" className="font-mono text-[13px]" maxLength={120} value={input.location} aria-invalid={Boolean(fieldErrors.location)} onChange={(event) => update('location', event.currentTarget.value)} />
+      <LocationInput id="component-location" value={input.location} invalid={Boolean(fieldErrors.location)} onChange={(location) => update('location', location)} />
     </Field>
   )
 
