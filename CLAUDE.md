@@ -1,0 +1,161 @@
+# Tinkerbin
+
+A self-hosted portal for hardware tinkerers. Catalogue the electronics components you own (Arduino boards, sensors, modules, passives), get AI-suggested projects built from what's actually in your bin, plan each project with a wiring diagram, and — later — point a camera at your bench and talk to it.
+
+Open source. Self-hosted. Bring your own AI key. Nobody's inventory leaves their own machine except the requests they choose to send to their own AI provider.
+
+---
+
+## Shared values
+
+- **Self-hosted, single-tenant.** One install = one person's workshop. No accounts, no multi-tenancy, no hosted service. Don't add auth until there's a real reason.
+- **Privacy-first.** No analytics, no telemetry, no third-party crash reporting. If a dependency phones home, disable it or don't adopt it.
+- **Bring your own key.** AI calls use the user's own API key from config. Never hard-code keys, never log them, never send them to the browser.
+- **Optional features stay optional.** The vision service, camera and voice are add-ons. The core app must work with them switched off.
+- **Readable code over clever code.** Verbose names beat terse ones. Future-me is the primary audience.
+- **Test what breaks.** Unit tests for logic, integration tests against a real Postgres. Table-driven where it fits. No tests for boilerplate.
+
+---
+
+## Architecture
+
+```
+Browser (React SPA) ──HTTP/JSON + WebSocket──▶ tinkerbin (Go) ──pgx──▶ PostgreSQL
+                                                    │
+                                                    └──gRPC (Connect client)──▶ tinkerbin-vision (Python, optional)
+```
+
+| Component | Owns | Never does |
+|---|---|---|
+| **Go server** (`cmd/`, `internal/`) | Postgres, HTTP API, AI reasoning + tool calls, WebSockets, MQTT broker (later), serving the embedded web UI | ML inference |
+| **Web UI** (`web/`) | Presentation and interaction | Business rules that must hold — validate again in Go |
+| **Vision service** (`vision/`) | Camera/mic capture, detection, OCR, speech-to-text, text-to-speech | Touching Postgres, calling the LLM for reasoning, holding state |
+| **Contract** (`proto/`) | The only interface between Go and Python | — |
+
+Rules that follow from this:
+
+- **Go is the single source of truth.** Python is stateless perception: pixels/audio in, structured data out.
+- **Every swappable service sits behind a Go interface** (`VisionClient`, later `Assistant`, `ProjectSuggester`). Real, fake and "unavailable" implementations are chosen at startup from config. Tests and local dev use the fakes.
+- **The `.proto` file is the contract.** Change it first, regenerate both sides with `make generate`, then implement. Never hand-edit generated code.
+- **If the vision service is down, the app degrades, it doesn't fail.** Vision-dependent UI shows an offline state; everything else keeps working.
+
+---
+
+## Repository layout
+
+```
+tinkerbin/
+├── cmd/tinkerbin/            ← Go entry point
+├── internal/
+│   ├── config/               ← env-var config
+│   ├── database/             ← pgx pool, embedded goose migrations, sqlc queries + generated code
+│   ├── inventory/            ← components domain: types, validation, repository
+│   ├── httpapi/              ← HTTP handlers, JSON encoding, error mapping
+│   ├── vision/               ← VisionClient interface + gRPC/unavailable implementations
+│   └── gen/                  ← generated protobuf/Connect Go code (do not edit)
+├── web/                      ← React + Vite + TypeScript; web/embed.go embeds web/dist into the binary
+├── proto/vision/v1/          ← gRPC contract shared by Go and Python
+├── vision/                   ← Python vision service (uv project; generated code in vision/gen)
+├── docs/                     ← design notes and implementation plans
+├── docker-compose.yml
+└── Makefile
+```
+
+One Go module at the repo root: `github.com/joshua-figueroa/tinkerbin`.
+
+---
+
+## Tech stack
+
+**Go server** (Go 1.25)
+- HTTP: standard library `net/http` (method + path patterns). No web framework.
+- Database: PostgreSQL via `jackc/pgx/v5` (pgxpool). Queries written in SQL and generated with `sqlc`. Migrations with `goose`, embedded in the binary and run on startup.
+- RPC: `connectrpc.com/connect` client speaking the gRPC protocol to the Python service.
+- Code-gen tools (`sqlc`, `goose`, `buf`, `protoc-gen-go`, `protoc-gen-connect-go`) are pinned as `tool` directives in `go.mod` and run with `go tool <name>` — no global installs.
+- Tests: `testing` + `testcontainers-go` (Postgres module) for anything touching the database.
+
+**Web UI**
+- React + Vite + TypeScript (strict). pnpm.
+- TanStack Router (code-based routes), TanStack Query for server state, Tailwind CSS v4.
+- Tests: Vitest + Testing Library.
+- Not Next.js — there is no Node server in production. The built SPA is embedded in the Go binary with `//go:embed`.
+
+**Vision service** (Python 3.12+)
+- `uv` for environments and dependencies. `grpcio` + `grpcio-health-checking` server.
+- Tests: `pytest`. Lint/format: `ruff`.
+
+**Database**: PostgreSQL 18. Extensions as features need them: `pg_trgm` (fuzzy search, from day one), `pgvector` (semantic search, later), TimescaleDB (device telemetry, maybe later).
+
+**Deployment**: Docker Compose — `tinkerbin` + `postgres`, with `vision` behind the `vision` profile.
+
+---
+
+## Commands
+
+```bash
+make db-up          # start Postgres in Docker (dev)
+make generate       # sqlc + buf (Go and Python stubs)
+make dev-server     # run the Go server against the dev database
+make dev-web        # Vite dev server on :5173, proxies /api to :8080
+make dev-vision     # run the Python vision service locally (needs camera access on macOS, so not in Docker)
+make test           # Go + web + Python tests
+make build          # build web, then the Go binary with the UI embedded
+```
+
+---
+
+## Coding rules
+
+### Go
+- No `panic` in production paths. Return errors; wrap with `fmt.Errorf("doing x: %w", err)`.
+- `context.Context` is the first parameter of anything that does I/O.
+- Domain errors are sentinel values in the domain package (`inventory.ErrNotFound`, `inventory.ErrInsufficientQuantity`) and are mapped to HTTP status codes in `httpapi` only.
+- Handlers stay thin: decode → validate → call domain → encode.
+- Use `log/slog` for logging. Never log API keys, image bytes, or full request bodies.
+
+### Database
+- Primary keys: `uuid` with `default gen_random_uuid()`.
+- Timestamps: `timestamptz`, never `timestamp`.
+- Enforce invariants in the schema too: `check` constraints and foreign keys, not just Go validation.
+- Every schema change is a new goose migration. Never edit a migration that has been committed.
+- Write queries in `internal/database/queries/*.sql`; run `make generate`; never hand-edit sqlc output.
+
+### TypeScript
+- `strict: true`. No `any`, no non-null assertions (`!`) without a comment explaining the invariant.
+- All server calls go through `web/src/api/`. Components don't call `fetch` directly.
+- JSON field names are `snake_case` on the wire, matching the Go API.
+
+### Python
+- Type hints everywhere. `ruff check` and `ruff format` clean.
+- The service must start and pass health checks with no camera attached.
+
+---
+
+## Commit conventions
+
+Short, imperative mood, prefixed with scope:
+
+- `server: …` Go server changes
+- `web: …` web UI changes
+- `vision: …` Python vision service changes
+- `proto: …` contract changes
+- `feat: …` / `fix: …` / `ui: …` / `docs: …` / `chore: …` for cross-cutting work
+
+Examples: `server: add component quantity adjustment endpoint`, `web: inventory list with fuzzy search`, `chore: add docker compose for postgres`.
+
+Don't commit without the user's go-ahead unless they've explicitly said you can. Never add a `Co-Authored-By: Claude` trailer.
+
+---
+
+## Open decisions
+
+- **Licence: MIT or AGPL-3.0 — undecided.** Don't add a `LICENSE` file or AGPL-licensed dependencies (e.g. Ultralytics YOLO) until this is settled. Prefer Apache/MIT/BSD-licensed models and libraries in the meantime.
+- **Visual design direction** — not yet defined. Keep the UI functional and plain until a design pass.
+
+---
+
+## When in doubt
+
+- Prefer the smallest change that solves the problem.
+- Ask rather than guess if a requirement is ambiguous.
+- Implementation plans live in `docs/superpowers/plans/`. Follow the active plan; don't expand its scope.
