@@ -1,0 +1,271 @@
+package inventory
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"reflect"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/joshua-figueroa/tinkerbin/internal/database/databasetest"
+)
+
+var repositoryTestPool *pgxpool.Pool
+
+func TestMain(m *testing.M) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	pool, cleanup, err := databasetest.StartShared(ctx)
+	cancel()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "start inventory test database: %v\n", err)
+		os.Exit(1)
+	}
+	repositoryTestPool = pool
+	exitCode := m.Run()
+	if err := cleanup(); err != nil {
+		fmt.Fprintf(os.Stderr, "clean up inventory test database: %v\n", err)
+		exitCode = 1
+	}
+	os.Exit(exitCode)
+}
+
+func newTestRepository(t *testing.T) *PostgresRepository {
+	t.Helper()
+	databasetest.Truncate(t, repositoryTestPool)
+	return NewPostgresRepository(repositoryTestPool)
+}
+
+func createTestComponent(t *testing.T, repository *PostgresRepository, name string, category Category, quantity int32) Component {
+	t.Helper()
+	component, err := repository.Create(context.Background(), ComponentInput{
+		Name: name, Category: category, Quantity: quantity,
+	})
+	if err != nil {
+		t.Fatalf("Create(%q) error = %v", name, err)
+	}
+	return component
+}
+
+func TestCreateAndGet_RoundTrip(t *testing.T) {
+	repository := newTestRepository(t)
+	created, err := repository.Create(context.Background(), ComponentInput{
+		Name: " Arduino Nano ", Category: CategoryMicrocontroller, Manufacturer: " Acme ",
+		PartNumber: " A-1 ", Quantity: 4, Location: " Drawer 2 ",
+		Specs: map[string]any{"voltage": "5V", "pins": 4}, Notes: " tested ",
+	})
+	if err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+	if created.Name != "Arduino Nano" || created.Manufacturer != "Acme" || created.PartNumber != "A-1" || created.Location != "Drawer 2" || created.Notes != "tested" {
+		t.Errorf("Create() did not normalize text: %+v", created)
+	}
+	if !created.CreatedAt.Equal(created.UpdatedAt) {
+		t.Errorf("created timestamps differ: created=%s updated=%s", created.CreatedAt, created.UpdatedAt)
+	}
+	if !reflect.DeepEqual(created.Specs, map[string]any{"voltage": "5V", "pins": float64(4)}) {
+		t.Errorf("Create().Specs = %#v", created.Specs)
+	}
+
+	fetched, err := repository.Get(context.Background(), created.ID)
+	if err != nil {
+		t.Fatalf("Get() error = %v", err)
+	}
+	if !reflect.DeepEqual(fetched, created) {
+		t.Errorf("Get() = %+v, want %+v", fetched, created)
+	}
+}
+
+func TestGet_NotFound(t *testing.T) {
+	repository := newTestRepository(t)
+	if _, err := repository.Get(context.Background(), uuid.New()); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("Get() error = %v, want ErrNotFound", err)
+	}
+}
+
+func TestList_FuzzySearch(t *testing.T) {
+	repository := newTestRepository(t)
+	createTestComponent(t, repository, "HC-SR04 Ultrasonic Sensor", CategorySensor, 2)
+	createTestComponent(t, repository, "SG90 Servo", CategoryActuator, 1)
+	createTestComponent(t, repository, "Arduino Nano", CategoryMicrocontroller, 5)
+
+	for _, test := range []struct {
+		query string
+		want  string
+	}{
+		{query: "ultrasonc", want: "HC-SR04 Ultrasonic Sensor"},
+		{query: "nano", want: "Arduino Nano"},
+	} {
+		components, err := repository.List(context.Background(), ListFilter{Query: test.query})
+		if err != nil {
+			t.Fatalf("List(query=%q) error = %v", test.query, err)
+		}
+		if len(components) == 0 || components[0].Name != test.want {
+			t.Errorf("List(query=%q) first result = %#v, want %q", test.query, components, test.want)
+		}
+	}
+
+	components, err := repository.List(context.Background(), ListFilter{})
+	if err != nil {
+		t.Fatalf("List(empty query) error = %v", err)
+	}
+	var names []string
+	for _, component := range components {
+		names = append(names, component.Name)
+	}
+	if want := []string{"Arduino Nano", "HC-SR04 Ultrasonic Sensor", "SG90 Servo"}; !reflect.DeepEqual(names, want) {
+		t.Errorf("empty-query names = %#v, want %#v", names, want)
+	}
+}
+
+func TestList_SearchTreatsWildcardsLiterally(t *testing.T) {
+	repository := newTestRepository(t)
+	createTestComponentWithPartNumber(t, repository, "100% Duty Fan", CategoryActuator, "100%", 1)
+	createTestComponentWithPartNumber(t, repository, "100x Duty Fan", CategoryActuator, "100x", 1)
+	createTestComponentWithPartNumber(t, repository, "Voltage Regulator", CategoryPower, "LM_317", 1)
+	createTestComponentWithPartNumber(t, repository, "LMX317 Regulator", CategoryPower, "LMX317", 1)
+
+	for _, test := range []struct {
+		query string
+		want  string
+	}{
+		{query: "100%", want: "100% Duty Fan"},
+		{query: "LM_317", want: "Voltage Regulator"},
+		{query: "%", want: "100% Duty Fan"},
+	} {
+		components, err := repository.List(context.Background(), ListFilter{Query: test.query})
+		if err != nil {
+			t.Fatalf("List(query=%q) error = %v", test.query, err)
+		}
+		if len(components) != 1 || components[0].Name != test.want {
+			t.Errorf("List(query=%q) = %#v, want only %q", test.query, components, test.want)
+		}
+	}
+}
+
+func createTestComponentWithPartNumber(t *testing.T, repository *PostgresRepository, name string, category Category, partNumber string, quantity int32) Component {
+	t.Helper()
+	component, err := repository.Create(context.Background(), ComponentInput{
+		Name: name, Category: category, PartNumber: partNumber, Quantity: quantity,
+	})
+	if err != nil {
+		t.Fatalf("Create(%q) error = %v", name, err)
+	}
+	return component
+}
+
+func TestList_FilterByCategory(t *testing.T) {
+	repository := newTestRepository(t)
+	createTestComponent(t, repository, "Nano", CategoryMicrocontroller, 1)
+	createTestComponent(t, repository, "Sensor", CategorySensor, 1)
+	components, err := repository.List(context.Background(), ListFilter{Category: CategorySensor})
+	if err != nil {
+		t.Fatalf("List() error = %v", err)
+	}
+	if len(components) != 1 || components[0].Name != "Sensor" {
+		t.Errorf("List() = %#v, want only Sensor", components)
+	}
+}
+
+func TestUpdate_ChangesFieldsAndBumpsUpdatedAt(t *testing.T) {
+	repository := newTestRepository(t)
+	component := createTestComponent(t, repository, "Old name", CategorySensor, 1)
+	if _, err := repositoryTestPool.Exec(context.Background(), "update components set updated_at = now() - interval '1 hour' where id = $1", component.ID); err != nil {
+		t.Fatalf("set old updated_at: %v", err)
+	}
+	updated, err := repository.Update(context.Background(), component.ID, ComponentInput{
+		Name: "New name", Category: CategoryActuator, Quantity: 3, Specs: map[string]any{"type": "servo"},
+	})
+	if err != nil {
+		t.Fatalf("Update() error = %v", err)
+	}
+	if updated.Name != "New name" || updated.Category != CategoryActuator || updated.Quantity != 3 || updated.Specs["type"] != "servo" {
+		t.Errorf("Update() = %+v, fields did not change", updated)
+	}
+	if !updated.UpdatedAt.After(component.UpdatedAt) {
+		t.Errorf("updated_at = %s, want later than created_at %s", updated.UpdatedAt, component.UpdatedAt)
+	}
+}
+
+func TestDelete_ThenGetIsNotFound(t *testing.T) {
+	repository := newTestRepository(t)
+	component := createTestComponent(t, repository, "Sensor", CategorySensor, 1)
+	if err := repository.Delete(context.Background(), component.ID); err != nil {
+		t.Fatalf("Delete() error = %v", err)
+	}
+	if _, err := repository.Get(context.Background(), component.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("Get() after Delete() error = %v, want ErrNotFound", err)
+	}
+}
+
+func TestDelete_Missing(t *testing.T) {
+	repository := newTestRepository(t)
+	if err := repository.Delete(context.Background(), uuid.New()); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("Delete() error = %v, want ErrNotFound", err)
+	}
+}
+
+func TestAdjustQuantity(t *testing.T) {
+	repository := newTestRepository(t)
+	component := createTestComponent(t, repository, "Sensor", CategorySensor, 3)
+	updated, err := repository.AdjustQuantity(context.Background(), component.ID, -2)
+	if err != nil || updated.Quantity != 1 {
+		t.Fatalf("AdjustQuantity(-2) = %+v, %v; want quantity 1", updated, err)
+	}
+	if _, err := repository.AdjustQuantity(context.Background(), component.ID, -2); !errors.Is(err, ErrInsufficientQuantity) {
+		t.Fatalf("AdjustQuantity() error = %v, want ErrInsufficientQuantity", err)
+	}
+	unchanged, err := repository.Get(context.Background(), component.ID)
+	if err != nil || unchanged.Quantity != 1 {
+		t.Fatalf("Get() after rejected adjustment = %+v, %v; want quantity 1", unchanged, err)
+	}
+	if _, err := repository.AdjustQuantity(context.Background(), uuid.New(), -1); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("AdjustQuantity(missing) error = %v, want ErrNotFound", err)
+	}
+}
+
+func TestAdjustQuantity_ConcurrentDecrementsNeverGoNegative(t *testing.T) {
+	repository := newTestRepository(t)
+	component := createTestComponent(t, repository, "Resistor", CategoryPassive, 5)
+	const attempts = 10
+	var waitGroup sync.WaitGroup
+	var resultMutex sync.Mutex
+	successes := 0
+	insufficient := 0
+	otherErrors := make([]error, 0)
+	for range attempts {
+		waitGroup.Add(1)
+		go func() {
+			defer waitGroup.Done()
+			_, err := repository.AdjustQuantity(context.Background(), component.ID, -1)
+			resultMutex.Lock()
+			defer resultMutex.Unlock()
+			switch {
+			case err == nil:
+				successes++
+			case errors.Is(err, ErrInsufficientQuantity):
+				insufficient++
+			default:
+				otherErrors = append(otherErrors, err)
+			}
+		}()
+	}
+	waitGroup.Wait()
+	if len(otherErrors) != 0 {
+		t.Fatalf("unexpected adjustment errors: %v", otherErrors)
+	}
+	if successes != 5 || insufficient != 5 {
+		t.Errorf("successes=%d insufficient=%d, want 5 and 5", successes, insufficient)
+	}
+	final, err := repository.Get(context.Background(), component.ID)
+	if err != nil {
+		t.Fatalf("Get() final component error = %v", err)
+	}
+	if final.Quantity != 0 {
+		t.Errorf("final quantity = %d, want 0", final.Quantity)
+	}
+}

@@ -4,13 +4,13 @@
 
 Tinkerbin is a self-hosted portal for hardware tinkerers. Catalogue the components you own (Arduino boards, sensors, modules, passives), and let AI suggest projects built from parts you actually have. Plan each project with a parts list, wiring diagram and code, and eventually point a camera at your workbench and ask it what it sees.
 
-> **Status:** early development. Nothing here is usable yet.
+> **Status:** component inventory is available; project ideas, workspace planning and bench vision are still in development.
 
 ## Features
 
-Planned, roughly in order:
+Available and planned features:
 
-- [ ] **Inventory:** components with quantities, categories, locations, specs and fuzzy search
+- [x] **Inventory:** components with quantities, categories, locations, specs and fuzzy search
 - [ ] **Project ideas:** AI suggestions limited to your inventory, or needing only one or two extra parts
 - [ ] **Project workspace:** a parts list that deducts from inventory, a Wokwi-compatible wiring diagram, code and notes
 - [ ] **Snap to add:** photograph a part, or a pile of parts, to identify and catalogue them
@@ -43,7 +43,7 @@ Requires Docker.
 
 ```bash
 docker compose up -d                       # core app + Postgres
-docker compose --profile vision up -d      # also start the vision service
+TINKERBIN_VISION_ADDR=vision:50051 docker compose --profile vision up -d  # also start the vision service
 ```
 
 Then open <http://localhost:8080>.

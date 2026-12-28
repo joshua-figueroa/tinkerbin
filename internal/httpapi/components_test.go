@@ -1,0 +1,344 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/joshua-figueroa/tinkerbin/internal/inventory"
+	"github.com/joshua-figueroa/tinkerbin/internal/inventory/inventorytest"
+)
+
+type injectedRepository struct {
+	inventory.Repository
+	listError   error
+	getError    error
+	createError error
+	updateError error
+	deleteError error
+	adjustError error
+}
+
+func (repository injectedRepository) List(ctx context.Context, filter inventory.ListFilter) ([]inventory.Component, error) {
+	if repository.listError != nil {
+		return nil, repository.listError
+	}
+	return repository.Repository.List(ctx, filter)
+}
+
+func (repository injectedRepository) Get(ctx context.Context, id uuid.UUID) (inventory.Component, error) {
+	if repository.getError != nil {
+		return inventory.Component{}, repository.getError
+	}
+	return repository.Repository.Get(ctx, id)
+}
+
+func (repository injectedRepository) Create(ctx context.Context, input inventory.ComponentInput) (inventory.Component, error) {
+	if repository.createError != nil {
+		return inventory.Component{}, repository.createError
+	}
+	return repository.Repository.Create(ctx, input)
+}
+
+func (repository injectedRepository) Update(ctx context.Context, id uuid.UUID, input inventory.ComponentInput) (inventory.Component, error) {
+	if repository.updateError != nil {
+		return inventory.Component{}, repository.updateError
+	}
+	return repository.Repository.Update(ctx, id, input)
+}
+
+func (repository injectedRepository) Delete(ctx context.Context, id uuid.UUID) error {
+	if repository.deleteError != nil {
+		return repository.deleteError
+	}
+	return repository.Repository.Delete(ctx, id)
+}
+
+func (repository injectedRepository) AdjustQuantity(ctx context.Context, id uuid.UUID, delta int32) (inventory.Component, error) {
+	if repository.adjustError != nil {
+		return inventory.Component{}, repository.adjustError
+	}
+	return repository.Repository.AdjustQuantity(ctx, id, delta)
+}
+
+func newComponentRouter(repository inventory.Repository) http.Handler {
+	return NewRouter(Dependencies{Inventory: repository})
+}
+
+func request(t *testing.T, router http.Handler, method, target, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	recorder := httptest.NewRecorder()
+	var requestBody *strings.Reader
+	if body == "" {
+		requestBody = strings.NewReader("")
+	} else {
+		requestBody = strings.NewReader(body)
+	}
+	router.ServeHTTP(recorder, httptest.NewRequest(method, target, requestBody))
+	return recorder
+}
+
+type testErrorBody struct {
+	Error struct {
+		Code    string            `json:"code"`
+		Message string            `json:"message"`
+		Fields  map[string]string `json:"fields"`
+	} `json:"error"`
+}
+
+func assertAPIError(t *testing.T, response *httptest.ResponseRecorder, status int, code string) testErrorBody {
+	t.Helper()
+	if response.Code != status {
+		t.Fatalf("status = %d, want %d; body=%s", response.Code, status, response.Body.String())
+	}
+	if got := response.Header().Get("Content-Type"); !strings.HasPrefix(got, "application/json") {
+		t.Fatalf("Content-Type = %q, want JSON", got)
+	}
+	var body testErrorBody
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode API error body: %v", err)
+	}
+	if body.Error.Code != code {
+		t.Fatalf("error code = %q, want %q", body.Error.Code, code)
+	}
+	if body.Error.Message == "" {
+		t.Error("error message is empty")
+	}
+	return body
+}
+
+func seedComponent(t *testing.T, repository *inventorytest.FakeRepository, input inventory.ComponentInput) inventory.Component {
+	t.Helper()
+	component, err := repository.Create(context.Background(), input)
+	if err != nil {
+		t.Fatalf("seed repository: %v", err)
+	}
+	return component
+}
+
+func TestCreateComponent_Created(t *testing.T) {
+	repository := inventorytest.NewFakeRepository()
+	response := request(t, newComponentRouter(repository), http.MethodPost, "/api/components", `{"name":"  HC-SR04  ","category":"sensor","quantity":3}`)
+	if response.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want 201; body=%s", response.Code, response.Body.String())
+	}
+	var component inventory.Component
+	if err := json.Unmarshal(response.Body.Bytes(), &component); err != nil {
+		t.Fatalf("decode component: %v", err)
+	}
+	if component.Name != "HC-SR04" || component.Quantity != 3 {
+		t.Errorf("component = %+v", component)
+	}
+	if got, want := response.Header().Get("Location"), "/api/components/"+component.ID.String(); got != want {
+		t.Errorf("Location = %q, want %q", got, want)
+	}
+}
+
+func TestCreateComponent_ValidationFailed(t *testing.T) {
+	response := request(t, newComponentRouter(inventorytest.NewFakeRepository()), http.MethodPost, "/api/components", `{"name":" ","category":"sensor"}`)
+	body := assertAPIError(t, response, http.StatusUnprocessableEntity, "validation_failed")
+	if _, ok := body.Error.Fields["name"]; !ok {
+		t.Errorf("error fields = %#v, want name", body.Error.Fields)
+	}
+}
+
+func TestCreateComponent_UnknownFieldIsInvalidJSON(t *testing.T) {
+	response := request(t, newComponentRouter(inventorytest.NewFakeRepository()), http.MethodPost, "/api/components", `{"name":"x","colour":"red"}`)
+	assertAPIError(t, response, http.StatusBadRequest, "invalid_json")
+}
+
+func TestCreateComponent_BodyTooLarge(t *testing.T) {
+	body := `{"name":"Sensor","category":"sensor","notes":"` + strings.Repeat("x", maxRequestBodyBytes) + `"}`
+	response := request(t, newComponentRouter(inventorytest.NewFakeRepository()), http.MethodPost, "/api/components", body)
+	assertAPIError(t, response, http.StatusRequestEntityTooLarge, "payload_too_large")
+}
+
+func TestCreateComponent_SpecsMustBeObject(t *testing.T) {
+	response := request(t, newComponentRouter(inventorytest.NewFakeRepository()), http.MethodPost, "/api/components", `{"name":"Sensor","category":"sensor","specs":[1,2]}`)
+	body := assertAPIError(t, response, http.StatusUnprocessableEntity, "validation_failed")
+	if _, ok := body.Error.Fields["specs"]; !ok {
+		t.Errorf("error fields = %#v, want specs", body.Error.Fields)
+	}
+}
+
+func TestGetComponent_MalformedIDIsNotFound(t *testing.T) {
+	response := request(t, newComponentRouter(inventorytest.NewFakeRepository()), http.MethodGet, "/api/components/not-a-uuid", "")
+	assertAPIError(t, response, http.StatusNotFound, "not_found")
+}
+
+func TestGetComponent_Missing(t *testing.T) {
+	response := request(t, newComponentRouter(inventorytest.NewFakeRepository()), http.MethodGet, "/api/components/"+uuid.NewString(), "")
+	assertAPIError(t, response, http.StatusNotFound, "not_found")
+}
+
+func TestGetComponent_OK(t *testing.T) {
+	repository := inventorytest.NewFakeRepository()
+	component := seedComponent(t, repository, inventory.ComponentInput{Name: "Sensor", Category: inventory.CategorySensor, Quantity: 3})
+	response := request(t, newComponentRouter(repository), http.MethodGet, "/api/components/"+component.ID.String(), "")
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", response.Code, response.Body.String())
+	}
+	var fetched inventory.Component
+	if err := json.Unmarshal(response.Body.Bytes(), &fetched); err != nil {
+		t.Fatalf("decode component: %v", err)
+	}
+	if fetched.ID != component.ID || fetched.Name != component.Name || fetched.Quantity != component.Quantity {
+		t.Errorf("fetched component = %+v, want %+v", fetched, component)
+	}
+}
+
+func TestListComponents_PassesFilter(t *testing.T) {
+	repository := inventorytest.NewFakeRepository()
+	seedComponent(t, repository, inventory.ComponentInput{Name: "Arduino Nano", Category: inventory.CategorySensor})
+	seedComponent(t, repository, inventory.ComponentInput{Name: "Arduino Nano Board", Category: inventory.CategoryMicrocontroller})
+	response := request(t, newComponentRouter(repository), http.MethodGet, "/api/components?q=Nano&category=sensor", "")
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", response.Code, response.Body.String())
+	}
+	var body struct {
+		Components []inventory.Component `json:"components"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode list response: %v", err)
+	}
+	if len(body.Components) != 1 || body.Components[0].Name != "Arduino Nano" {
+		t.Errorf("components = %#v, want only the matching sensor", body.Components)
+	}
+}
+
+func TestListComponents_UnknownCategory(t *testing.T) {
+	response := request(t, newComponentRouter(inventorytest.NewFakeRepository()), http.MethodGet, "/api/components?category=widget", "")
+	body := assertAPIError(t, response, http.StatusUnprocessableEntity, "validation_failed")
+	if _, ok := body.Error.Fields["category"]; !ok {
+		t.Errorf("error fields = %#v, want category", body.Error.Fields)
+	}
+}
+
+func TestUpdateComponent_OK(t *testing.T) {
+	repository := inventorytest.NewFakeRepository()
+	component := seedComponent(t, repository, inventory.ComponentInput{Name: "Old", Category: inventory.CategorySensor, Quantity: 1})
+	response := request(t, newComponentRouter(repository), http.MethodPut, "/api/components/"+component.ID.String(), `{"name":"New","category":"actuator","quantity":2}`)
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", response.Code, response.Body.String())
+	}
+	var updated inventory.Component
+	if err := json.Unmarshal(response.Body.Bytes(), &updated); err != nil {
+		t.Fatalf("decode updated component: %v", err)
+	}
+	if updated.Name != "New" || updated.Category != inventory.CategoryActuator || updated.Quantity != 2 {
+		t.Errorf("updated component = %+v", updated)
+	}
+}
+
+func TestDeleteComponent_NoContent(t *testing.T) {
+	repository := inventorytest.NewFakeRepository()
+	component := seedComponent(t, repository, inventory.ComponentInput{Name: "Sensor", Category: inventory.CategorySensor})
+	response := request(t, newComponentRouter(repository), http.MethodDelete, "/api/components/"+component.ID.String(), "")
+	if response.Code != http.StatusNoContent || response.Body.Len() != 0 {
+		t.Fatalf("DELETE status=%d body=%q, want 204 and empty body", response.Code, response.Body.String())
+	}
+}
+
+func TestAdjustQuantity_Insufficient(t *testing.T) {
+	repository := inventorytest.NewFakeRepository()
+	component := seedComponent(t, repository, inventory.ComponentInput{Name: "Sensor", Category: inventory.CategorySensor, Quantity: 1})
+	response := request(t, newComponentRouter(repository), http.MethodPost, "/api/components/"+component.ID.String()+"/quantity-adjustments", `{"delta":-2}`)
+	assertAPIError(t, response, http.StatusConflict, "insufficient_quantity")
+}
+
+func TestAdjustQuantity_OK(t *testing.T) {
+	repository := inventorytest.NewFakeRepository()
+	component := seedComponent(t, repository, inventory.ComponentInput{Name: "Sensor", Category: inventory.CategorySensor, Quantity: 1})
+	response := request(t, newComponentRouter(repository), http.MethodPost, "/api/components/"+component.ID.String()+"/quantity-adjustments", `{"delta":2}`)
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", response.Code, response.Body.String())
+	}
+	var updated inventory.Component
+	if err := json.Unmarshal(response.Body.Bytes(), &updated); err != nil {
+		t.Fatalf("decode adjusted component: %v", err)
+	}
+	if updated.Quantity != 3 {
+		t.Errorf("quantity = %d, want 3", updated.Quantity)
+	}
+}
+
+func TestAdjustQuantity_ZeroDelta(t *testing.T) {
+	repository := inventorytest.NewFakeRepository()
+	component := seedComponent(t, repository, inventory.ComponentInput{Name: "Sensor", Category: inventory.CategorySensor, Quantity: 1})
+	response := request(t, newComponentRouter(repository), http.MethodPost, "/api/components/"+component.ID.String()+"/quantity-adjustments", `{"delta":0}`)
+	body := assertAPIError(t, response, http.StatusUnprocessableEntity, "validation_failed")
+	if _, ok := body.Error.Fields["delta"]; !ok {
+		t.Errorf("error fields = %#v, want delta", body.Error.Fields)
+	}
+}
+
+func TestListCategories(t *testing.T) {
+	response := request(t, newComponentRouter(inventorytest.NewFakeRepository()), http.MethodGet, "/api/categories", "")
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", response.Code)
+	}
+	var body struct {
+		Categories []inventory.Category `json:"categories"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode categories: %v", err)
+	}
+	if len(body.Categories) != len(inventory.AllCategories) {
+		t.Fatalf("categories = %#v, want %#v", body.Categories, inventory.AllCategories)
+	}
+	for index, category := range inventory.AllCategories {
+		if body.Categories[index] != category {
+			t.Errorf("category[%d] = %q, want %q", index, body.Categories[index], category)
+		}
+	}
+}
+
+func TestRouter_RepositoryFailuresMapToInternal(t *testing.T) {
+	tests := []struct {
+		name   string
+		method string
+		path   string
+		body   string
+		repo   injectedRepository
+	}{
+		{name: "list", method: http.MethodGet, path: "/api/components", repo: injectedRepository{listError: errors.New("list failed")}},
+		{name: "create", method: http.MethodPost, path: "/api/components", body: `{"name":"Sensor","category":"sensor"}`, repo: injectedRepository{createError: errors.New("create failed")}},
+		{name: "get", method: http.MethodGet, path: "/api/components/" + uuid.NewString(), repo: injectedRepository{getError: errors.New("get failed")}},
+		{name: "update", method: http.MethodPut, path: "/api/components/" + uuid.NewString(), body: `{"name":"Sensor","category":"sensor"}`, repo: injectedRepository{updateError: errors.New("update failed")}},
+		{name: "delete", method: http.MethodDelete, path: "/api/components/" + uuid.NewString(), repo: injectedRepository{deleteError: errors.New("delete failed")}},
+		{name: "quantity adjustment", method: http.MethodPost, path: "/api/components/" + uuid.NewString() + "/quantity-adjustments", body: `{"delta":1}`, repo: injectedRepository{adjustError: errors.New("adjust failed")}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			test.repo.Repository = inventorytest.NewFakeRepository()
+			response := request(t, newComponentRouter(test.repo), test.method, test.path, test.body)
+			assertAPIError(t, response, http.StatusInternalServerError, "internal")
+		})
+	}
+}
+
+func TestRouter_RepositoryValidationErrorMapsToValidationFailed(t *testing.T) {
+	repository := injectedRepository{Repository: inventorytest.NewFakeRepository(), createError: &inventory.ValidationError{Fields: map[string]string{"name": "invalid"}}}
+	response := request(t, newComponentRouter(repository), http.MethodPost, "/api/components", `{"name":"Sensor","category":"sensor"}`)
+	body := assertAPIError(t, response, http.StatusUnprocessableEntity, "validation_failed")
+	if body.Error.Fields["name"] != "invalid" {
+		t.Errorf("error fields = %#v", body.Error.Fields)
+	}
+}
+
+func TestRouter_RepositoryNotFoundAndInsufficientErrorsMap(t *testing.T) {
+	repository := injectedRepository{Repository: inventorytest.NewFakeRepository(), getError: inventory.ErrNotFound}
+	response := request(t, newComponentRouter(repository), http.MethodGet, "/api/components/"+uuid.NewString(), "")
+	assertAPIError(t, response, http.StatusNotFound, "not_found")
+
+	repository.getError = nil
+	repository.adjustError = fmt.Errorf("wrapped: %w", inventory.ErrInsufficientQuantity)
+	response = request(t, newComponentRouter(repository), http.MethodPost, "/api/components/"+uuid.NewString()+"/quantity-adjustments", `{"delta":-1}`)
+	assertAPIError(t, response, http.StatusConflict, "insufficient_quantity")
+}

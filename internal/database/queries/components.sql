@@ -3,9 +3,11 @@ select * from components
 where (@query::text = ''
        or name ilike @pattern::text escape '\'
        or part_number ilike @pattern::text escape '\'
-       or similarity(name, @query::text) > 0.3)
+       or (position('%' in @query::text) = 0
+           and position('_' in @query::text) = 0
+           and word_similarity(@query::text, name) > 0.3))
   and (@category::text = '' or category = @category::text)
-order by case when @query::text = '' then 0 else similarity(name, @query::text) end desc, name asc
+order by case when @query::text = '' then 0 else word_similarity(@query::text, name) end desc, name asc
 limit 500;
 
 -- name: GetComponent :one

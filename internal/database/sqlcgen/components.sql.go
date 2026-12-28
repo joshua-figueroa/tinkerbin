@@ -138,9 +138,11 @@ select id, name, category, manufacturer, part_number, quantity, location, specs,
 where ($1::text = ''
        or name ilike $2::text escape '\'
        or part_number ilike $2::text escape '\'
-       or similarity(name, $1::text) > 0.3)
+       or (position('%' in $1::text) = 0
+           and position('_' in $1::text) = 0
+           and word_similarity($1::text, name) > 0.3))
   and ($3::text = '' or category = $3::text)
-order by case when $1::text = '' then 0 else similarity(name, $1::text) end desc, name asc
+order by case when $1::text = '' then 0 else word_similarity($1::text, name) end desc, name asc
 limit 500
 `
 
