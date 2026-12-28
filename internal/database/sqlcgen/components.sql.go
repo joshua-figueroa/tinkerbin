@@ -9,6 +9,7 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const adjustComponentQuantity = `-- name: AdjustComponentQuantity :one
@@ -48,6 +49,17 @@ select exists(select 1 from components where id = $1)
 
 func (q *Queries) ComponentExists(ctx context.Context, id uuid.UUID) (bool, error) {
 	row := q.db.QueryRow(ctx, componentExists, id)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const componentIsHeldByProject = `-- name: ComponentIsHeldByProject :one
+select exists(select 1 from project_parts where component_id = $1 and quantity_taken > 0)
+`
+
+func (q *Queries) ComponentIsHeldByProject(ctx context.Context, componentID pgtype.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, componentIsHeldByProject, componentID)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
@@ -108,6 +120,19 @@ func (q *Queries) DeleteComponent(ctx context.Context, id uuid.UUID) (int64, err
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const detachComponentFromProjects = `-- name: DetachComponentFromProjects :exec
+update project_parts
+set name = components.name, component_id = null
+from components
+where components.id = $1 and project_parts.component_id = components.id
+`
+
+// Project lines that use the component become parts to buy and keep its name.
+func (q *Queries) DetachComponentFromProjects(ctx context.Context, componentID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, detachComponentFromProjects, componentID)
+	return err
 }
 
 const getComponent = `-- name: GetComponent :one
@@ -182,6 +207,16 @@ func (q *Queries) ListComponents(ctx context.Context, arg ListComponentsParams) 
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockComponent = `-- name: LockComponent :one
+select id from components where id = $1 for update
+`
+
+func (q *Queries) LockComponent(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, lockComponent, id)
+	err := row.Scan(&id)
+	return id, err
 }
 
 const updateComponent = `-- name: UpdateComponent :one

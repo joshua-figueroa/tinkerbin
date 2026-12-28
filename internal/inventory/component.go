@@ -135,6 +135,8 @@ func runeLength(value string) int { return utf8.RuneCountInString(value) }
 var (
 	ErrNotFound             = errors.New("component not found")
 	ErrInsufficientQuantity = errors.New("insufficient component quantity")
+	// ErrInUse means a project holds parts taken from the component.
+	ErrInUse = errors.New("component is held by a project")
 )
 
 type ListFilter struct {

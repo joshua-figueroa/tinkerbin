@@ -43,3 +43,16 @@ returning *;
 
 -- name: ComponentExists :one
 select exists(select 1 from components where id = @id);
+
+-- name: LockComponent :one
+select id from components where id = @id for update;
+
+-- name: ComponentIsHeldByProject :one
+select exists(select 1 from project_parts where component_id = @component_id and quantity_taken > 0);
+
+-- Project lines that use the component become parts to buy and keep its name.
+-- name: DetachComponentFromProjects :exec
+update project_parts
+set name = components.name, component_id = null
+from components
+where components.id = @component_id and project_parts.component_id = components.id;

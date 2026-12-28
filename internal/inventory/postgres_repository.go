@@ -8,16 +8,18 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/joshua-figueroa/tinkerbin/internal/database/sqlcgen"
 )
 
 type PostgresRepository struct {
+	pool    *pgxpool.Pool
 	queries *sqlcgen.Queries
 }
 
 func NewPostgresRepository(pool *pgxpool.Pool) *PostgresRepository {
-	return &PostgresRepository{queries: sqlcgen.New(pool)}
+	return &PostgresRepository{pool: pool, queries: sqlcgen.New(pool)}
 }
 
 func (repository *PostgresRepository) List(ctx context.Context, filter ListFilter) ([]Component, error) {
@@ -99,13 +101,39 @@ func (repository *PostgresRepository) Update(ctx context.Context, id uuid.UUID, 
 	return componentFromRow(row)
 }
 
+// Delete refuses with ErrInUse while a project holds parts taken from the
+// component. Otherwise project lines that list it become parts to buy.
 func (repository *PostgresRepository) Delete(ctx context.Context, id uuid.UUID) error {
-	rowsAffected, err := repository.queries.DeleteComponent(ctx, id)
+	transaction, err := repository.pool.Begin(ctx)
 	if err != nil {
+		return fmt.Errorf("begin component delete: %w", err)
+	}
+	// Rollback after a successful commit is a no-op.
+	defer func() { _ = transaction.Rollback(context.WithoutCancel(ctx)) }()
+	queries := repository.queries.WithTx(transaction)
+
+	// Lock the component first, the same order a project stock change uses.
+	if _, err := queries.LockComponent(ctx, id); errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	} else if err != nil {
+		return fmt.Errorf("lock component for delete: %w", err)
+	}
+	componentID := pgtype.UUID{Bytes: id, Valid: true}
+	held, err := queries.ComponentIsHeldByProject(ctx, componentID)
+	if err != nil {
+		return fmt.Errorf("check projects holding component: %w", err)
+	}
+	if held {
+		return ErrInUse
+	}
+	if err := queries.DetachComponentFromProjects(ctx, id); err != nil {
+		return fmt.Errorf("detach component from projects: %w", err)
+	}
+	if _, err := queries.DeleteComponent(ctx, id); err != nil {
 		return fmt.Errorf("delete component: %w", err)
 	}
-	if rowsAffected == 0 {
-		return ErrNotFound
+	if err := transaction.Commit(ctx); err != nil {
+		return fmt.Errorf("commit component delete: %w", err)
 	}
 	return nil
 }

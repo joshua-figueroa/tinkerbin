@@ -17,6 +17,8 @@ type apiError struct {
 	Code    string            `json:"code"`
 	Message string            `json:"message"`
 	Fields  map[string]string `json:"fields,omitempty"`
+	// Details carries a structured list the screen shows, such as the parts that are short.
+	Details any `json:"details,omitempty"`
 }
 
 type requestDecodeError struct {
@@ -37,6 +39,10 @@ func writeJSON(w http.ResponseWriter, status int, body any) {
 
 func writeError(w http.ResponseWriter, status int, code, message string, fields map[string]string) {
 	writeJSON(w, status, errorEnvelope{Error: apiError{Code: code, Message: message, Fields: fields}})
+}
+
+func writeErrorWithDetails(w http.ResponseWriter, status int, code, message string, details any) {
+	writeJSON(w, status, errorEnvelope{Error: apiError{Code: code, Message: message, Details: details}})
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) error {

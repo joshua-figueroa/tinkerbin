@@ -16,6 +16,7 @@ import (
 	"github.com/joshua-figueroa/tinkerbin/internal/httpapi"
 	"github.com/joshua-figueroa/tinkerbin/internal/ideas"
 	"github.com/joshua-figueroa/tinkerbin/internal/inventory"
+	"github.com/joshua-figueroa/tinkerbin/internal/projects"
 	"github.com/joshua-figueroa/tinkerbin/internal/vision"
 	"github.com/joshua-figueroa/tinkerbin/web"
 )
@@ -56,6 +57,7 @@ func run() error {
 			Database:  pool,
 			Inventory: repository,
 			Ideas:     ideas.New(cfg.Ideas, repository),
+			Projects:  projects.NewPostgresRepository(pool),
 			WebUI:     web.Handler(),
 			Vision:    visionClient,
 		}),

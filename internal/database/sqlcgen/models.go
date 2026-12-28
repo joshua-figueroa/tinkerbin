@@ -22,3 +22,25 @@ type Component struct {
 	CreatedAt    pgtype.Timestamptz
 	UpdatedAt    pgtype.Timestamptz
 }
+
+type Project struct {
+	ID          uuid.UUID
+	Title       string
+	Description string
+	Difficulty  string
+	Status      string
+	Notes       string
+	Version     int32
+	CreatedAt   pgtype.Timestamptz
+	UpdatedAt   pgtype.Timestamptz
+}
+
+type ProjectPart struct {
+	ID             uuid.UUID
+	ProjectID      uuid.UUID
+	ComponentID    pgtype.UUID
+	Name           string
+	QuantityNeeded int32
+	QuantityTaken  int32
+	CreatedAt      pgtype.Timestamptz
+}

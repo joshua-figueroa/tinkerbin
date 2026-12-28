@@ -205,6 +205,10 @@ func (handlers componentHandlers) writeRepositoryError(w http.ResponseWriter, op
 		writeError(w, http.StatusConflict, "insufficient_quantity", "Not enough components in stock", nil)
 		return
 	}
+	if errors.Is(err, inventory.ErrInUse) {
+		writeError(w, http.StatusConflict, "component_in_use", "A project holds parts from this component. Return them to stock first", nil)
+		return
+	}
 	var validationError *inventory.ValidationError
 	if errors.As(err, &validationError) {
 		writeInventoryError(w, validationError)
