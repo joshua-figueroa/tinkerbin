@@ -1,0 +1,84 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, expect, test, vi } from 'vitest'
+import { deleteComponent, getComponent, listCategories, updateComponent } from '@/api/client'
+import { makeComponent } from '@/test/fixtures'
+import { renderWithProviders } from '@/test/renderWithProviders'
+import { EditComponentPage } from './EditComponentPage'
+
+vi.mock('@/api/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/client')>()),
+  getComponent: vi.fn(),
+  listCategories: vi.fn(),
+  updateComponent: vi.fn(),
+  deleteComponent: vi.fn(),
+}))
+
+const sensor = makeComponent({ name: 'Ultrasonic distance sensor', quantity: 12 })
+
+beforeEach(() => {
+  vi.mocked(getComponent).mockReset().mockResolvedValue(sensor)
+  vi.mocked(listCategories).mockReset().mockResolvedValue(['sensor', 'passive'])
+  vi.mocked(updateComponent).mockReset().mockResolvedValue(sensor)
+  vi.mocked(deleteComponent).mockReset().mockResolvedValue(undefined)
+})
+
+async function renderEditPage() {
+  renderWithProviders(<EditComponentPage componentId={sensor.id} />)
+  return screen.findByRole('heading', { level: 1, name: 'Ultrasonic distance sensor' })
+}
+
+test('titles the page with the component name and hides the quantity field', async () => {
+  await renderEditPage()
+  expect(screen.queryByRole('spinbutton', { name: 'Quantity' })).not.toBeInTheDocument()
+  expect(screen.queryByLabelText('Quantity')).not.toBeInTheDocument()
+})
+
+test('submits the current quantity with the form', async () => {
+  await renderEditPage()
+  const nameInput = screen.getByRole('textbox', { name: 'Name' })
+  await userEvent.clear(nameInput)
+  await userEvent.type(nameInput, 'Distance sensor')
+  await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+
+  await waitFor(() => expect(updateComponent).toHaveBeenCalledTimes(1))
+  expect(updateComponent).toHaveBeenCalledWith(
+    sensor.id,
+    expect.objectContaining({ name: 'Distance sensor', quantity: 12 }),
+  )
+})
+
+test('does not delete when the dialog is dismissed', async () => {
+  await renderEditPage()
+  await userEvent.click(screen.getByRole('button', { name: 'Delete component' }))
+  const dialog = await screen.findByRole('alertdialog', { name: 'Delete Ultrasonic distance sensor?' })
+  expect(dialog).toHaveTextContent("This removes it from your inventory. You can't undo this.")
+
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Keep component' }))
+
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+  expect(deleteComponent).not.toHaveBeenCalled()
+})
+
+test('deletes after confirming', async () => {
+  await renderEditPage()
+  await userEvent.click(screen.getByRole('button', { name: 'Delete component' }))
+  const dialog = await screen.findByRole('alertdialog')
+
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Delete component' }))
+
+  await waitFor(() => expect(deleteComponent).toHaveBeenCalledTimes(1))
+  expect(deleteComponent).toHaveBeenCalledWith(sensor.id)
+})
+
+test('shows the error when deleting fails', async () => {
+  vi.mocked(deleteComponent).mockRejectedValue(new Error('boom'))
+  await renderEditPage()
+  await userEvent.click(screen.getByRole('button', { name: 'Delete component' }))
+  const dialog = await screen.findByRole('alertdialog')
+
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Delete component' }))
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('boom')
+  expect(screen.getByRole('heading', { level: 1, name: 'Ultrasonic distance sensor' })).toBeInTheDocument()
+})

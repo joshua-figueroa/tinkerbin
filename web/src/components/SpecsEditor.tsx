@@ -1,4 +1,7 @@
 import { useEffect, useState } from 'react'
+import { X } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 
 interface SpecRow {
   id: number
@@ -63,51 +66,47 @@ export function SpecsEditor({ value, onChange, onValidityChange }: SpecsEditorPr
   }
 
   return (
-    <div className="space-y-3">
-      <div className="space-y-2">
-        {rows.map((row) => (
-          <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]" key={row.id}>
-            <label className="sr-only" htmlFor={`spec-key-${row.id}`}>Specification name</label>
-            <input
-              className="rounded-md border border-slate-300 px-3 py-2 text-sm"
-              id={`spec-key-${row.id}`}
-              value={row.key}
-              placeholder="Key"
-              onChange={(event) => updateRows(rows.map((candidate) => candidate.id === row.id
-                ? { ...candidate, key: event.currentTarget.value }
-                : candidate))}
-            />
-            <label className="sr-only" htmlFor={`spec-value-${row.id}`}>Specification value</label>
-            <input
-              className="rounded-md border border-slate-300 px-3 py-2 text-sm"
-              id={`spec-value-${row.id}`}
-              value={row.value}
-              placeholder="Value"
-              onChange={(event) => updateRows(rows.map((candidate) => candidate.id === row.id
-                ? { ...candidate, value: event.currentTarget.value }
-                : candidate))}
-            />
-            <button
-              className="rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50"
-              type="button"
-              onClick={() => updateRows(rows.filter((candidate) => candidate.id !== row.id))}
-              aria-label="Remove specification"
-            >
-              Remove
-            </button>
-            {duplicates.has(row.key.trim()) && (
-              <p className="text-sm text-red-700 sm:col-span-3" role="alert">Duplicate key: {row.key.trim()}</p>
-            )}
-          </div>
-        ))}
-      </div>
-      <button
-        className="rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50"
-        type="button"
-        onClick={addRow}
-      >
+    <div>
+      {rows.map((row) => (
+        <div className="mb-1.5 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_36px] gap-1.5" key={row.id}>
+          <label className="sr-only" htmlFor={`spec-key-${row.id}`}>Specification name</label>
+          <Input
+            id={`spec-key-${row.id}`}
+            value={row.key}
+            placeholder="Key"
+            aria-invalid={duplicates.has(row.key.trim())}
+            onChange={(event) => updateRows(rows.map((candidate) => candidate.id === row.id
+              ? { ...candidate, key: event.currentTarget.value }
+              : candidate))}
+          />
+          <label className="sr-only" htmlFor={`spec-value-${row.id}`}>Specification value</label>
+          <Input
+            className="font-mono text-[13px]"
+            id={`spec-value-${row.id}`}
+            value={row.value}
+            placeholder="Value"
+            onChange={(event) => updateRows(rows.map((candidate) => candidate.id === row.id
+              ? { ...candidate, value: event.currentTarget.value }
+              : candidate))}
+          />
+          <Button
+            className="size-9 text-muted-foreground"
+            type="button"
+            variant="outline"
+            size="icon"
+            onClick={() => updateRows(rows.filter((candidate) => candidate.id !== row.id))}
+            aria-label="Remove specification"
+          >
+            <X aria-hidden="true" />
+          </Button>
+          {duplicates.has(row.key.trim()) && (
+            <p className="col-span-3 text-[13px] text-destructive" role="alert">Duplicate key: {row.key.trim()}</p>
+          )}
+        </div>
+      ))}
+      <Button className="mt-0.5" type="button" variant="outline" onClick={addRow}>
         Add specification
-      </button>
+      </Button>
     </div>
   )
 }

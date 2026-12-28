@@ -1,7 +1,13 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
-import { ApiError } from '../api/client'
-import type { Category, ComponentInput } from '../api/types'
+import { ApiError } from '@/api/client'
+import type { Category, ComponentInput } from '@/api/types'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Textarea } from '@/components/ui/textarea'
+import { CategoryBand } from './CategoryBand'
 import { SpecsEditor } from './SpecsEditor'
 
 interface ComponentFormProps {
@@ -9,6 +15,19 @@ interface ComponentFormProps {
   categories: Category[]
   onSubmit: (input: ComponentInput) => Promise<void>
   submitLabel: string
+  formId: string
+  /**
+   * `editable` shows the Quantity field (add screen). `hidden` leaves it out because the stock
+   * panel owns the count (edit screen); the form still submits the current quantity.
+   */
+  quantityField: 'editable' | 'hidden'
+  /**
+   * `inline` renders the submit button below the fields. `external` renders none: the page
+   * supplies its own `<button type="submit" form={formId}>`.
+   */
+  submitPlacement: 'inline' | 'external'
+  /** Lets a page with an external submit button show the saving state. */
+  onPendingChange?: (pending: boolean) => void
 }
 
 function emptyInput(): ComponentInput {
@@ -24,7 +43,16 @@ function emptyInput(): ComponentInput {
   }
 }
 
-export function ComponentForm({ initial, categories, onSubmit, submitLabel }: ComponentFormProps) {
+export function ComponentForm({
+  initial,
+  categories,
+  onSubmit,
+  submitLabel,
+  formId,
+  quantityField,
+  submitPlacement,
+  onPendingChange,
+}: ComponentFormProps) {
   const [input, setInput] = useState<ComponentInput>(() => initial ?? emptyInput())
   const initialQuantity = initial?.quantity
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
@@ -32,11 +60,14 @@ export function ComponentForm({ initial, categories, onSubmit, submitLabel }: Co
   const [specsValid, setSpecsValid] = useState(true)
   const [pending, setPending] = useState(false)
 
+  // Keeps the submitted quantity in step with the stock panel, which changes it outside this form.
   useEffect(() => {
     if (initialQuantity !== undefined) {
       setInput((current) => ({ ...current, quantity: initialQuantity }))
     }
   }, [initialQuantity])
+
+  useEffect(() => onPendingChange?.(pending), [pending, onPendingChange])
 
   function update<K extends keyof ComponentInput>(field: K, value: ComponentInput[K]) {
     setInput((current) => ({ ...current, [field]: value }))
@@ -75,59 +106,81 @@ export function ComponentForm({ initial, categories, onSubmit, submitLabel }: Co
     }
   }
 
+  // The current category stays selectable while the category list is loading, or if the server
+  // sent one this build does not list.
+  const categoryOptions = categories.includes(input.category) ? categories : [input.category, ...categories]
+
+  const locationField = (
+    <Field id="component-location" label="Location" error={fieldErrors.location}>
+      <Input id="component-location" className="font-mono text-[13px]" maxLength={120} value={input.location} aria-invalid={Boolean(fieldErrors.location)} onChange={(event) => update('location', event.currentTarget.value)} />
+    </Field>
+  )
+
   return (
-    <form className="max-w-3xl space-y-5" onSubmit={submit}>
+    <form className="space-y-3.5" id={formId} onSubmit={submit}>
       <Field id="component-name" label="Name" error={fieldErrors.name}>
-        <input
+        <Input
           autoComplete="off"
-          className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
           id="component-name"
           maxLength={120}
           required
           value={input.name}
+          aria-invalid={Boolean(fieldErrors.name)}
           onChange={(event) => update('name', event.currentTarget.value)}
         />
       </Field>
       <Field id="component-category" label="Category" error={fieldErrors.category}>
-        <select
-          className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
-          id="component-category"
-          value={input.category}
-          onChange={(event) => update('category', event.currentTarget.value as Category)}
-        >
-          {categories.map((category) => <option key={category} value={category}>{category}</option>)}
-        </select>
+        <Select value={input.category} onValueChange={(category) => update('category', category as Category)}>
+          <SelectTrigger
+            className="w-full overflow-hidden py-0 pl-0"
+            id="component-category"
+            aria-invalid={Boolean(fieldErrors.category)}
+          >
+            <span className="flex min-w-0 items-center gap-2.5 self-stretch">
+              <CategoryBand category={input.category} />
+              <SelectValue>{input.category}</SelectValue>
+            </span>
+          </SelectTrigger>
+          <SelectContent position="popper" align="start">
+            {categoryOptions.map((category) => (
+              <SelectItem key={category} value={category}>
+                <CategoryBand category={category} className="h-4 self-auto" />
+                {category}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </Field>
-      <div className="grid gap-5 sm:grid-cols-2">
+      <div className="grid gap-x-3 gap-y-3.5 sm:grid-cols-2">
         <Field id="component-manufacturer" label="Manufacturer" error={fieldErrors.manufacturer}>
-          <input id="component-manufacturer" className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm" maxLength={120} value={input.manufacturer} onChange={(event) => update('manufacturer', event.currentTarget.value)} />
+          <Input id="component-manufacturer" maxLength={120} value={input.manufacturer} aria-invalid={Boolean(fieldErrors.manufacturer)} onChange={(event) => update('manufacturer', event.currentTarget.value)} />
         </Field>
         <Field id="component-part-number" label="Part number" error={fieldErrors.part_number}>
-          <input id="component-part-number" className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm" maxLength={120} value={input.part_number} onChange={(event) => update('part_number', event.currentTarget.value)} />
+          <Input id="component-part-number" className="font-mono text-[13px]" maxLength={120} value={input.part_number} aria-invalid={Boolean(fieldErrors.part_number)} onChange={(event) => update('part_number', event.currentTarget.value)} />
         </Field>
       </div>
-      <div className="grid gap-5 sm:grid-cols-2">
-        <Field id="component-quantity" label="Quantity" error={fieldErrors.quantity}>
-          <input id="component-quantity" className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm" type="number" min={0} max={100000} step={1} value={input.quantity} onChange={(event) => update('quantity', Number(event.currentTarget.value))} />
-        </Field>
-        <Field id="component-location" label="Location" error={fieldErrors.location}>
-          <input id="component-location" className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm" maxLength={120} value={input.location} onChange={(event) => update('location', event.currentTarget.value)} />
-        </Field>
-      </div>
+      {quantityField === 'editable' ? (
+        <div className="grid gap-x-3 gap-y-3.5 sm:grid-cols-2">
+          <Field id="component-quantity" label="Quantity" error={fieldErrors.quantity}>
+            <Input id="component-quantity" className="font-mono text-[13px]" type="number" min={0} max={100000} step={1} value={input.quantity} aria-invalid={Boolean(fieldErrors.quantity)} onChange={(event) => update('quantity', Number(event.currentTarget.value))} />
+          </Field>
+          {locationField}
+        </div>
+      ) : locationField}
       <Field label="Specifications" error={fieldErrors.specs}>
         <SpecsEditor value={input.specs} onChange={(specs) => update('specs', specs)} onValidityChange={setSpecsValid} />
       </Field>
       <Field id="component-notes" label="Notes" error={fieldErrors.notes}>
-        <textarea id="component-notes" className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm" maxLength={2000} rows={4} value={input.notes} onChange={(event) => update('notes', event.currentTarget.value)} />
+        <Textarea id="component-notes" maxLength={2000} rows={3} value={input.notes} aria-invalid={Boolean(fieldErrors.notes)} onChange={(event) => update('notes', event.currentTarget.value)} />
       </Field>
-      {formError && <p className="text-sm text-red-700" role="alert">{formError}</p>}
-      <button
-        className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-60"
-        type="submit"
-        disabled={pending || !specsValid}
-      >
-        {pending ? 'Saving…' : submitLabel}
-      </button>
+      {formError && <p className="text-[13px] text-destructive" role="alert">{formError}</p>}
+      {submitPlacement === 'inline' && (
+        <div className="pt-1.5">
+          <Button type="submit" disabled={pending || !specsValid}>
+            {pending ? 'Saving…' : submitLabel}
+          </Button>
+        </div>
+      )}
     </form>
   )
 }
@@ -139,12 +192,16 @@ interface FieldProps {
   children: ReactNode
 }
 
+const fieldLabelClassName = 'mb-[5px] block text-[13px] leading-[1.45] font-semibold'
+
 function Field({ id, label, error, children }: FieldProps) {
   return (
-    <div className="block text-sm font-medium text-slate-700">
-      {id ? <label htmlFor={id}>{label}</label> : <p>{label}</p>}
+    <div>
+      {id
+        ? <Label className={fieldLabelClassName} htmlFor={id}>{label}</Label>
+        : <p className={fieldLabelClassName}>{label}</p>}
       {children}
-      {error && <span className="mt-1 block text-sm font-normal text-red-700" role="alert">{error}</span>}
+      {error && <p className="mt-1 text-[13px] text-destructive" role="alert">{error}</p>}
     </div>
   )
 }
