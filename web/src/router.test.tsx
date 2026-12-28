@@ -16,3 +16,17 @@ it('marks Ideas and Components active on their routes and keeps the header actio
   expect(screen.getByRole('link', { name: 'Components' })).toHaveAttribute('aria-current', 'page')
   expect(screen.getByRole('link', { name: 'Add component' })).toBeInTheDocument()
 })
+
+it('marks Projects active on the list and on a project', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => new Response(JSON.stringify(
+    url === '/api/projects' ? { projects: [] } : { error: { code: 'not_found', message: 'Project not found' } },
+  ), { status: url === '/api/projects' ? 200 : 404 })))
+  const router = createAppRouter(createMemoryHistory({ initialEntries: ['/projects'] }))
+  render(<QueryClientProvider client={new QueryClient()}><RouterProvider router={router} /></QueryClientProvider>)
+  expect(await screen.findByRole('heading', { name: 'Projects' })).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Projects' })).toHaveAttribute('aria-current', 'page')
+  expect(screen.getByRole('link', { name: 'Ideas' })).not.toHaveAttribute('aria-current')
+  await router.navigate({ to: '/projects/$projectId', params: { projectId: 'missing' } })
+  expect(await screen.findByText('Project not found')).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Projects' })).toHaveAttribute('aria-current', 'page')
+})

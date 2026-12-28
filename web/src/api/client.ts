@@ -1,10 +1,26 @@
-import type { Category, Component, ComponentInput, IdeasInput, IdeasResult, IdeasStatus } from './types'
+import type {
+  AddToInventoryInput,
+  Category,
+  Component,
+  ComponentInput,
+  ComponentProjectUse,
+  IdeasInput,
+  IdeasResult,
+  IdeasStatus,
+  NewProjectInput,
+  NewProjectPartInput,
+  Project,
+  ProjectDetailsInput,
+  ProjectSummary,
+  ShortPart,
+} from './types'
 
 interface ErrorBody {
   error?: {
     code?: unknown
     message?: unknown
     fields?: unknown
+    details?: unknown
   }
 }
 
@@ -12,13 +28,16 @@ export class ApiError extends Error {
   readonly status: number
   readonly code: string
   readonly fields: Record<string, string>
+  /** A structured list some errors carry, such as the parts that are short. */
+  readonly details: unknown
 
-  constructor(status: number, code: string, message: string, fields: Record<string, string> = {}) {
+  constructor(status: number, code: string, message: string, fields: Record<string, string> = {}, details?: unknown) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.code = code
     this.fields = fields
+    this.details = details
   }
 }
 
@@ -42,6 +61,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
       typeof error?.code === 'string' ? error.code : 'internal',
       typeof error?.message === 'string' ? error.message : 'The request failed',
       fields,
+      error?.details,
     )
   }
   if (response.status === 204) return undefined as T
@@ -98,4 +118,78 @@ export function generateIdeas(input: IdeasInput, signal?: AbortSignal): Promise<
     body: JSON.stringify(input),
     signal,
   })
+}
+
+export async function listProjects(): Promise<ProjectSummary[]> {
+  const result = await request<{ projects: ProjectSummary[] }>('/api/projects')
+  return result.projects
+}
+
+function projectPath(id: string, rest = ''): string {
+  return `/api/projects/${encodeURIComponent(id)}${rest}`
+}
+
+export function getProject(id: string): Promise<Project> {
+  return request<Project>(projectPath(id))
+}
+
+export function createProject(input: NewProjectInput): Promise<Project> {
+  return request<Project>('/api/projects', { method: 'POST', body: JSON.stringify(input) })
+}
+
+export function updateProject(id: string, version: number, input: ProjectDetailsInput): Promise<Project> {
+  return request<Project>(projectPath(id), { method: 'PUT', body: JSON.stringify({ ...input, version }) })
+}
+
+/** `returnParts` must be given for a project that holds parts; the server refuses otherwise. */
+export async function deleteProject(id: string, returnParts?: boolean): Promise<void> {
+  const query = returnParts === undefined ? '' : `?return_parts=${returnParts}`
+  await request<void>(projectPath(id, query), { method: 'DELETE' })
+}
+
+export function addProjectPart(id: string, version: number, input: NewProjectPartInput): Promise<Project> {
+  return request<Project>(projectPath(id, '/parts'), { method: 'POST', body: JSON.stringify({ ...input, version }) })
+}
+
+export function changeProjectPart(id: string, version: number, partId: string, change: { quantity: number; name?: string }): Promise<Project> {
+  return request<Project>(projectPath(id, `/parts/${encodeURIComponent(partId)}`), {
+    method: 'PUT',
+    body: JSON.stringify({ ...change, version }),
+  })
+}
+
+export function removeProjectPart(id: string, version: number, partId: string): Promise<Project> {
+  return request<Project>(projectPath(id, `/parts/${encodeURIComponent(partId)}?version=${version}`), { method: 'DELETE' })
+}
+
+export function addProjectPartToInventory(id: string, version: number, partId: string, input: AddToInventoryInput): Promise<Project> {
+  return request<Project>(projectPath(id, `/parts/${encodeURIComponent(partId)}/add-to-inventory`), {
+    method: 'POST',
+    body: JSON.stringify({ ...input, version }),
+  })
+}
+
+export function takeProjectParts(id: string, version: number): Promise<Project> {
+  return request<Project>(projectPath(id, '/take-parts'), { method: 'POST', body: JSON.stringify({ version }) })
+}
+
+export function returnProjectParts(id: string, version: number): Promise<Project> {
+  return request<Project>(projectPath(id, '/return-parts'), { method: 'POST', body: JSON.stringify({ version }) })
+}
+
+export async function listComponentProjects(componentId: string): Promise<ComponentProjectUse[]> {
+  const result = await request<{ projects: ComponentProjectUse[] }>(`/api/components/${encodeURIComponent(componentId)}/projects`)
+  return result.projects
+}
+
+/** The short parts carried by an `insufficient_stock` error, or an empty list for any other error. */
+export function shortPartsFrom(error: unknown): ShortPart[] {
+  if (!(error instanceof ApiError) || error.code !== 'insufficient_stock') return []
+  const details = error.details as { short_parts?: unknown } | null | undefined
+  return Array.isArray(details?.short_parts) ? details.short_parts as ShortPart[] : []
+}
+
+/** True when the server refused a write because the project had changed since this screen loaded it. */
+export function isProjectChanged(error: unknown): boolean {
+  return error instanceof ApiError && error.code === 'project_changed'
 }

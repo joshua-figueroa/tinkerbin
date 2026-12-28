@@ -65,3 +65,86 @@ export interface IdeasResult {
   ideas: ProjectIdea[]
   inventory_limited: boolean
 }
+
+export const projectStatusValues = ['planned', 'building', 'finished'] as const
+export type ProjectStatus = (typeof projectStatusValues)[number]
+
+/** Empty for a project that was started blank. */
+export type ProjectDifficulty = '' | 'beginner' | 'intermediate' | 'advanced'
+
+/** One line of a parts list. `component_id`, `category` and `in_stock` are null for a part to buy. */
+export interface ProjectPart {
+  id: string
+  component_id: string | null
+  name: string
+  category: Category | null
+  quantity_needed: number
+  /** How many this project currently holds from stock. */
+  quantity_taken: number
+  in_stock: number | null
+  short: number
+}
+
+export interface Project {
+  id: string
+  title: string
+  description: string
+  difficulty: ProjectDifficulty
+  status: ProjectStatus
+  notes: string
+  /** Sent back with every write. The server refuses a write that carries an older version. */
+  version: number
+  parts: ProjectPart[]
+  created_at: string
+  updated_at: string
+}
+
+export interface ProjectSummary {
+  id: string
+  title: string
+  difficulty: ProjectDifficulty
+  status: ProjectStatus
+  part_count: number
+  holds_parts: boolean
+  updated_at: string
+}
+
+export interface NewProjectInput {
+  title: string
+  description?: string
+  difficulty?: ProjectDifficulty
+  parts?: { component_id: string; quantity: number }[]
+  purchases?: { name: string; quantity: number }[]
+}
+
+export interface ProjectDetailsInput {
+  title: string
+  description: string
+  difficulty: ProjectDifficulty
+  status: ProjectStatus
+  notes: string
+}
+
+export type NewProjectPartInput =
+  | { component_id: string; quantity: number }
+  | { name: string; quantity: number }
+
+export type AddToInventoryInput =
+  | { component_id: string }
+  | { name: string; category: Category; quantity: number }
+
+/** A line that could not be taken from stock. `needed` is how many were still to be taken. */
+export interface ShortPart {
+  part_id: string
+  component_id: string
+  name: string
+  needed: number
+  in_stock: number
+  short: number
+}
+
+export interface ComponentProjectUse {
+  id: string
+  title: string
+  holds_parts: boolean
+}

@@ -38,8 +38,22 @@ export function renderWithProviders(ui: ReactElement) {
     path: '/components/$componentId',
     component: () => <p>Edit component stub</p>,
   })
+  const projectsRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/projects',
+    component: () => <p>Projects list stub</p>,
+  })
+  const projectRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/projects/$projectId',
+    component: function ProjectStub() {
+      return <p>Project stub {projectRoute.useParams().projectId}</p>
+    },
+  })
   const router = createRouter({
-    routeTree: rootRoute.addChildren([pageUnderTestRoute, componentsRoute, newComponentRoute, editComponentRoute]),
+    routeTree: rootRoute.addChildren([
+      pageUnderTestRoute, componentsRoute, newComponentRoute, editComponentRoute, projectsRoute, projectRoute,
+    ]),
     history: createMemoryHistory({ initialEntries: ['/'] }),
   })
   return render(

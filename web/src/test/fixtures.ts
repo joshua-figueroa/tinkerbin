@@ -1,4 +1,4 @@
-import type { Component } from '@/api/types'
+import type { Component, Project, ProjectPart } from '@/api/types'
 
 export function makeComponent(overrides: Partial<Component> = {}): Component {
   return {
@@ -13,6 +13,48 @@ export function makeComponent(overrides: Partial<Component> = {}): Component {
     notes: '',
     created_at: '2026-12-01T10:00:00Z',
     updated_at: '2026-12-01T10:00:00Z',
+    ...overrides,
+  }
+}
+
+export function makeProjectPart(overrides: Partial<ProjectPart> = {}): ProjectPart {
+  return {
+    id: '33333333-3333-4333-8333-333333333333',
+    component_id: '11111111-1111-4111-8111-111111111111',
+    name: 'Ultrasonic distance sensor',
+    category: 'sensor',
+    quantity_needed: 2,
+    quantity_taken: 0,
+    in_stock: 12,
+    short: 0,
+    ...overrides,
+  }
+}
+
+export function makePurchase(overrides: Partial<ProjectPart> = {}): ProjectPart {
+  return makeProjectPart({
+    id: '44444444-4444-4444-8444-444444444444',
+    component_id: null,
+    name: 'Piezo buzzer',
+    category: null,
+    quantity_needed: 1,
+    in_stock: null,
+    ...overrides,
+  })
+}
+
+export function makeProject(overrides: Partial<Project> = {}): Project {
+  return {
+    id: '22222222-2222-4222-8222-222222222222',
+    title: 'Parking sensor',
+    description: 'Beeps faster as the car gets closer.',
+    difficulty: 'beginner',
+    status: 'planned',
+    notes: '',
+    version: 3,
+    parts: [makeProjectPart(), makePurchase()],
+    created_at: '2026-12-20T10:00:00Z',
+    updated_at: '2026-12-20T10:00:00Z',
     ...overrides,
   }
 }

@@ -103,4 +103,45 @@ describe('Project ideas', () => {
     expect(screen.getByRole('button', { name: 'Generate ideas' })).toBeDisabled()
     expect(submissions()).toHaveLength(0)
   })
+
+  describe('Save as project', () => {
+    const idea = {
+      title: 'Garden base station', description: 'Read a sensor on your bench.', difficulty: 'beginner',
+      owned_parts: [{ component_id: 'component-1', category: 'microcontroller', name: 'Board', quantity: 2 }],
+      purchases: [{ name: 'LED', quantity: 1 }],
+    }
+
+    async function generate() {
+      visit()
+      fetchAPI.mockResolvedValueOnce(json({ inventory_limited: false, ideas: [idea] }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Generate ideas' }))
+      return screen.findByRole('button', { name: 'Save as project' })
+    }
+
+    it('copies the idea into a project and opens it', async () => {
+      const save = await generate()
+      let resolveSave: (response: Response) => void = () => undefined
+      fetchAPI.mockImplementationOnce(() => new Promise((resolve) => { resolveSave = resolve }))
+      fireEvent.click(save)
+      fireEvent.click(save)
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Saving…' })).toBeDisabled())
+      const saves = fetchAPI.mock.calls.filter(([url]) => url === '/api/projects')
+      expect(saves).toHaveLength(1)
+      expect(JSON.parse(String(saves[0]?.[1]?.body))).toEqual({
+        title: 'Garden base station', description: 'Read a sensor on your bench.', difficulty: 'beginner',
+        parts: [{ component_id: 'component-1', quantity: 2 }],
+        purchases: [{ name: 'LED', quantity: 1 }],
+      })
+      resolveSave(json({ id: 'saved-project', title: idea.title, parts: [] }, 201))
+      expect(await screen.findByText('Project stub saved-project')).toBeInTheDocument()
+    })
+
+    it('says when a part is no longer in the inventory', async () => {
+      const save = await generate()
+      fetchAPI.mockResolvedValueOnce(json({ error: { code: 'validation_failed', message: 'Project data is invalid', fields: { 'parts[0].component_id': 'is no longer in your inventory' } } }, 422))
+      fireEvent.click(save)
+      expect(await screen.findByRole('alert')).toHaveTextContent('Board is no longer in your inventory. Generate ideas again')
+      expect(screen.getByRole('button', { name: 'Save as project' })).toBeEnabled()
+    })
+  })
 })

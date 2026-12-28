@@ -1,8 +1,8 @@
-import { useMutation, useQuery } from '@tanstack/react-query'
-import { Link } from '@tanstack/react-router'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link, useNavigate } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { ApiError, generateIdeas, getIdeasStatus } from '@/api/client'
+import { ApiError, createProject, generateIdeas, getIdeasStatus } from '@/api/client'
 import type { IdeasInput, IdeasProvider, ProjectIdea } from '@/api/types'
 import { CategoryBand } from '@/components/CategoryBand'
 import { PageTitle } from '@/components/PageTitle'
@@ -154,7 +154,43 @@ function IdeasGenerator({ provider }: { provider: IdeasProvider }) {
   )
 }
 
+/** Names the idea's parts that the server no longer finds in the inventory. */
+function missingParts(idea: ProjectIdea, error: ApiError): string[] {
+  return idea.owned_parts.filter((_, index) => error.fields[`parts[${index}].component_id`]).map((part) => part.name)
+}
+
 function IdeaCard({ idea }: { idea: ProjectIdea }) {
+  const navigate = useNavigate()
+  const queryClient = useQueryClient()
+  const [saveError, setSaveError] = useState('')
+  // A ref, because two clicks in the same tick both see the mutation as idle.
+  const saving = useRef(false)
+  // Saving copies the idea. It does not check or change stock: that happens in the project.
+  const save = useMutation({
+    mutationFn: () => createProject({
+      title: idea.title,
+      description: idea.description,
+      difficulty: idea.difficulty,
+      parts: idea.owned_parts.map((part) => ({ component_id: part.component_id, quantity: part.quantity })),
+      purchases: idea.purchases.map((part) => ({ name: part.name, quantity: part.quantity })),
+    }),
+    retry: false,
+    onMutate: () => setSaveError(''),
+    onSuccess: async (project) => {
+      queryClient.setQueryData(['project', project.id], project)
+      void queryClient.invalidateQueries({ queryKey: ['projects'] })
+      await navigate({ to: '/projects/$projectId', params: { projectId: project.id } })
+    },
+    onError: (error) => {
+      const missing = error instanceof ApiError ? missingParts(idea, error) : []
+      if (missing.length > 0) {
+        setSaveError(`${missing.join(', ')} ${missing.length === 1 ? 'is' : 'are'} no longer in your inventory. Generate ideas again.`)
+      } else {
+        setSaveError(error instanceof ApiError ? error.message : 'Could not save the project. Check the connection to Tinkerbin and try again.')
+      }
+    },
+  })
+
   return (
     <article className={`min-w-0 space-y-3 wrap-break-word ${panelClass}`}>
       <div>
@@ -188,6 +224,21 @@ function IdeaCard({ idea }: { idea: ProjectIdea }) {
             ))}
           </ul>
         ) : <p className="text-sm text-muted-foreground">None</p>}
+      </div>
+      <div>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={save.isPending || save.isSuccess}
+          onClick={() => {
+            if (saving.current) return
+            saving.current = true
+            save.mutate(undefined, { onError: () => { saving.current = false } })
+          }}
+        >
+          {save.isPending || save.isSuccess ? 'Saving…' : 'Save as project'}
+        </Button>
+        {saveError && <p role="alert" className="mt-2 text-sm text-destructive">{saveError}</p>}
       </div>
     </article>
   )
