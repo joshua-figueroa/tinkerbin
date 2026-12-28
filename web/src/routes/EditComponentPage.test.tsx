@@ -1,13 +1,14 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, test, vi } from 'vitest'
-import { deleteComponent, getComponent, listCategories, updateComponent } from '@/api/client'
+import { adjustQuantity, deleteComponent, getComponent, listCategories, updateComponent } from '@/api/client'
 import { makeComponent } from '@/test/fixtures'
 import { renderWithProviders } from '@/test/renderWithProviders'
 import { EditComponentPage } from './EditComponentPage'
 
 vi.mock('@/api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/client')>()),
+  adjustQuantity: vi.fn(),
   getComponent: vi.fn(),
   listCategories: vi.fn(),
   updateComponent: vi.fn(),
@@ -17,6 +18,7 @@ vi.mock('@/api/client', async (importOriginal) => ({
 const sensor = makeComponent({ name: 'Ultrasonic distance sensor', quantity: 12 })
 
 beforeEach(() => {
+  vi.mocked(adjustQuantity).mockReset()
   vi.mocked(getComponent).mockReset().mockResolvedValue(sensor)
   vi.mocked(listCategories).mockReset().mockResolvedValue(['sensor', 'passive'])
   vi.mocked(updateComponent).mockReset().mockResolvedValue(sensor)
@@ -46,6 +48,18 @@ test('submits the current quantity with the form', async () => {
     sensor.id,
     expect.objectContaining({ name: 'Distance sensor', quantity: 12 }),
   )
+})
+
+test('submits the quantity the stock panel changed it to', async () => {
+  vi.mocked(adjustQuantity).mockResolvedValue({ ...sensor, quantity: 13 })
+  await renderEditPage()
+  await userEvent.click(screen.getByRole('button', { name: 'Increase quantity' }))
+  expect(await screen.findByText('13')).toBeInTheDocument()
+
+  await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+
+  await waitFor(() => expect(updateComponent).toHaveBeenCalledTimes(1))
+  expect(updateComponent).toHaveBeenCalledWith(sensor.id, expect.objectContaining({ quantity: 13 }))
 })
 
 test('does not delete when the dialog is dismissed', async () => {

@@ -14,7 +14,7 @@ function RootLayout() {
       <div className="mx-auto max-w-6xl px-4 pt-4 pb-12">
         <header className="flex items-center justify-between gap-4 border-b border-border pb-3.5">
           <Link
-            className="rounded-sm text-[19px] leading-none font-extrabold tracking-[-0.02em] font-stretch-[125%] outline-none focus-visible:ring-[3px] focus-visible:ring-primary/20"
+            className="rounded-sm text-[19px] leading-none font-extrabold tracking-[-0.02em] font-stretch-[125%] outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:ring-[3px] focus-visible:ring-primary/20"
             to="/components"
           >
             Tinkerbin
