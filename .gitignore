@@ -1,0 +1,64 @@
+# --- OS / editors ---
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+*~
+
+# --- Secrets / local config ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# --- Go ---
+/bin/
+/dist/
+*.exe
+*.test
+*.out
+coverage.*
+/tinkerbin
+
+# --- Web (Vite / pnpm) ---
+node_modules/
+web/dist/*
+!web/dist/.gitkeep
+web/coverage/
+*.tsbuildinfo
+.vite/
+npm-debug.log*
+pnpm-debug.log*
+
+# --- Python (vision service) ---
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+vision/.coverage
+
+# --- ML artefacts (download or train; don't commit) ---
+*.onnx
+*.pt
+*.hef
+vision/models/
+vision/datasets/
+vision/runs/
+
+# --- Local data ---
+/data/
+*.sqlite
+*.dump
+pgdata/
+
+# --- Agent plans / specs (local working notes) ---
+docs/superpowers/
+
+# --- graphify ---
+graphify-out/cache/

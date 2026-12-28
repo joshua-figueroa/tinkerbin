@@ -1,0 +1,83 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/joshua-figueroa/tinkerbin/internal/config"
+	"github.com/joshua-figueroa/tinkerbin/internal/database"
+	"github.com/joshua-figueroa/tinkerbin/internal/httpapi"
+	"github.com/joshua-figueroa/tinkerbin/internal/inventory"
+	"github.com/joshua-figueroa/tinkerbin/internal/vision"
+	"github.com/joshua-figueroa/tinkerbin/web"
+)
+
+func main() {
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	slog.SetDefault(logger)
+	if err := run(); err != nil {
+		logger.Error("server stopped", "error", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	cfg, err := config.Load(os.Getenv)
+	if err != nil {
+		return err
+	}
+	startupContext, cancelStartup := context.WithTimeout(context.Background(), 10*time.Second)
+	pool, err := database.Open(startupContext, cfg.DatabaseURL)
+	cancelStartup()
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	if err := database.Migrate(context.Background(), pool); err != nil {
+		return err
+	}
+	visionClient := vision.NewUnavailableClient()
+	if cfg.VisionAddress != "" {
+		visionClient = vision.NewGRPCClient(cfg.VisionAddress)
+	}
+
+	server := &http.Server{
+		Addr: cfg.ListenAddress,
+		Handler: httpapi.NewRouter(httpapi.Dependencies{
+			Database:  pool,
+			Inventory: inventory.NewPostgresRepository(pool),
+			WebUI:     web.Handler(),
+			Vision:    visionClient,
+		}),
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+	shutdownContext, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	serverErrors := make(chan error, 1)
+	go func() { serverErrors <- server.ListenAndServe() }()
+	select {
+	case err := <-serverErrors:
+		if errors.Is(err, http.ErrServerClosed) {
+			return nil
+		}
+		return fmt.Errorf("serve HTTP: %w", err)
+	case <-shutdownContext.Done():
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := server.Shutdown(ctx); err != nil {
+		return fmt.Errorf("shut down HTTP server: %w", err)
+	}
+	if err := <-serverErrors; err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return fmt.Errorf("serve HTTP: %w", err)
+	}
+	return nil
+}

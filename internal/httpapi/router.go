@@ -1,0 +1,39 @@
+package httpapi
+
+import (
+	"context"
+	"net/http"
+
+	"github.com/joshua-figueroa/tinkerbin/internal/inventory"
+	"github.com/joshua-figueroa/tinkerbin/internal/vision"
+)
+
+type Dependencies struct {
+	Database interface {
+		Ping(ctx context.Context) error
+	}
+	Inventory inventory.Repository
+	WebUI     http.Handler
+	Vision    vision.Client
+}
+
+func NewRouter(deps Dependencies) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/health", healthHandler(deps.Database))
+	if deps.Vision != nil {
+		mux.HandleFunc("GET /api/vision/status", visionStatusHandler(deps.Vision))
+	}
+	if deps.Inventory != nil {
+		(componentHandlers{repository: deps.Inventory}).register(mux)
+	}
+	mux.HandleFunc("/api", apiNotFound)
+	mux.HandleFunc("/api/", apiNotFound)
+	if deps.WebUI != nil {
+		mux.Handle("/", deps.WebUI)
+	}
+	return mux
+}
+
+func apiNotFound(w http.ResponseWriter, _ *http.Request) {
+	writeError(w, http.StatusNotFound, "not_found", "API endpoint not found", nil)
+}
