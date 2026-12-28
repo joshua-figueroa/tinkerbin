@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -209,6 +210,72 @@ func TestListComponents_PassesFilter(t *testing.T) {
 	}
 	if len(body.Components) != 1 || body.Components[0].Name != "Arduino Nano" {
 		t.Errorf("components = %#v, want only the matching sensor", body.Components)
+	}
+}
+
+func TestListComponents_ReturnsOnePageWithTotalsForEveryMatch(t *testing.T) {
+	repository := inventorytest.NewFakeRepository()
+	seedComponent(t, repository, inventory.ComponentInput{Name: "A resistor", Category: inventory.CategoryPassive, Quantity: 10})
+	seedComponent(t, repository, inventory.ComponentInput{Name: "B capacitor", Category: inventory.CategoryPassive, Quantity: 5})
+	seedComponent(t, repository, inventory.ComponentInput{Name: "C sensor", Category: inventory.CategorySensor, Quantity: 1})
+
+	for _, test := range []struct {
+		url       string
+		wantNames []string
+	}{
+		{url: "/api/components?page=1&page_size=2", wantNames: []string{"A resistor", "B capacitor"}},
+		{url: "/api/components?page=2&page_size=2", wantNames: []string{"C sensor"}},
+		{url: "/api/components?page=3&page_size=2", wantNames: []string{}},
+		{url: "/api/components", wantNames: []string{"A resistor", "B capacitor", "C sensor"}},
+	} {
+		response := request(t, newComponentRouter(repository), http.MethodGet, test.url, "")
+		if response.Code != http.StatusOK {
+			t.Fatalf("%s: status = %d, want 200; body=%s", test.url, response.Code, response.Body.String())
+		}
+		var body struct {
+			Components      []inventory.Component `json:"components"`
+			TotalKinds      int64                 `json:"total_kinds"`
+			TotalPieces     int64                 `json:"total_pieces"`
+			KindsByCategory map[string]int64      `json:"kinds_by_category"`
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+			t.Fatalf("%s: decode list response: %v", test.url, err)
+		}
+		names := []string{}
+		for _, component := range body.Components {
+			names = append(names, component.Name)
+		}
+		if !reflect.DeepEqual(names, test.wantNames) {
+			t.Errorf("%s: names = %#v, want %#v", test.url, names, test.wantNames)
+		}
+		if body.Components == nil {
+			t.Errorf("%s: components is null, want an array", test.url)
+		}
+		if body.TotalKinds != 3 || body.TotalPieces != 16 {
+			t.Errorf("%s: totals = %d kinds, %d pieces, want 3 and 16", test.url, body.TotalKinds, body.TotalPieces)
+		}
+		if want := map[string]int64{"passive": 2, "sensor": 1}; !reflect.DeepEqual(body.KindsByCategory, want) {
+			t.Errorf("%s: kinds_by_category = %#v, want %#v", test.url, body.KindsByCategory, want)
+		}
+	}
+}
+
+func TestListComponents_RejectsBadPaging(t *testing.T) {
+	for _, test := range []struct {
+		url   string
+		field string
+	}{
+		{url: "/api/components?page=0", field: "page"},
+		{url: "/api/components?page=two", field: "page"},
+		{url: "/api/components?page=1000001", field: "page"},
+		{url: "/api/components?page_size=0", field: "page_size"},
+		{url: "/api/components?page_size=101", field: "page_size"},
+	} {
+		response := request(t, newComponentRouter(inventorytest.NewFakeRepository()), http.MethodGet, test.url, "")
+		body := assertAPIError(t, response, http.StatusUnprocessableEntity, "validation_failed")
+		if _, ok := body.Error.Fields[test.field]; !ok {
+			t.Errorf("%s: error fields = %#v, want %s", test.url, body.Error.Fields, test.field)
+		}
 	}
 }
 

@@ -170,13 +170,33 @@ var (
 	ErrInUse = errors.New("component is held by a project")
 )
 
+// MaxListLimit is the most components one List call returns.
+const MaxListLimit = 500
+
 type ListFilter struct {
 	Query    string
 	Category Category
+	// Limit is how many components to return. Zero, or anything above MaxListLimit, means MaxListLimit.
+	Limit int32
+	// Offset is how many matching components to skip before the first one returned.
+	Offset int32
+}
+
+// ListTotals describes everything a ListFilter matches, not only the page that List returns.
+type ListTotals struct {
+	// Kinds is the number of components matching the query and the category.
+	Kinds int64
+	// Pieces is the summed quantity of those components.
+	Pieces int64
+	// KindsByCategory counts the components matching the query in each category, whatever
+	// filter.Category is. A category with no matches is left out.
+	KindsByCategory map[Category]int64
 }
 
 type Repository interface {
 	List(ctx context.Context, filter ListFilter) ([]Component, error)
+	// Totals ignores filter.Limit and filter.Offset.
+	Totals(ctx context.Context, filter ListFilter) (ListTotals, error)
 	Get(ctx context.Context, id uuid.UUID) (Component, error)
 	Create(ctx context.Context, input ComponentInput) (Component, error)
 	// Update ignores input.Quantity: only AdjustQuantity and projects change stock.

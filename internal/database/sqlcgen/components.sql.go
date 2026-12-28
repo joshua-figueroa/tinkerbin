@@ -65,6 +65,51 @@ func (q *Queries) ComponentIsHeldByProject(ctx context.Context, componentID pgty
 	return exists, err
 }
 
+const countComponentsByCategory = `-- name: CountComponentsByCategory :many
+select category, count(*) as kinds, coalesce(sum(quantity), 0)::bigint as pieces
+from components
+where ($1::text = ''
+       or name ilike $2::text escape '\'
+       or part_number ilike $2::text escape '\'
+       or (position('%' in $1::text) = 0
+           and position('_' in $1::text) = 0
+           and word_similarity($1::text, name) > 0.3))
+group by category
+`
+
+type CountComponentsByCategoryParams struct {
+	Query   string
+	Pattern string
+}
+
+type CountComponentsByCategoryRow struct {
+	Category string
+	Kinds    int64
+	Pieces   int64
+}
+
+// Counts what a search matches in each category. It must use the same search condition as
+// ListComponents, without the category filter, so the totals agree with the pages.
+func (q *Queries) CountComponentsByCategory(ctx context.Context, arg CountComponentsByCategoryParams) ([]CountComponentsByCategoryRow, error) {
+	rows, err := q.db.Query(ctx, countComponentsByCategory, arg.Query, arg.Pattern)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CountComponentsByCategoryRow
+	for rows.Next() {
+		var i CountComponentsByCategoryRow
+		if err := rows.Scan(&i.Category, &i.Kinds, &i.Pieces); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const createComponent = `-- name: CreateComponent :one
 insert into components (name, category, manufacturer, part_number, quantity, location, specs, notes)
 values ($1, $2, $3, $4, $5, $6, $7, $8)
@@ -167,18 +212,27 @@ where ($1::text = ''
            and position('_' in $1::text) = 0
            and word_similarity($1::text, name) > 0.3))
   and ($3::text = '' or category = $3::text)
-order by case when $1::text = '' then 0 else word_similarity($1::text, name) end desc, name asc
-limit 500
+order by case when $1::text = '' then 0 else word_similarity($1::text, name) end desc, name asc, id asc
+limit $5::int offset $4::int
 `
 
 type ListComponentsParams struct {
-	Query    string
-	Pattern  string
-	Category string
+	Query      string
+	Pattern    string
+	Category   string
+	PageOffset int32
+	PageLimit  int32
 }
 
+// The id breaks ties between equal names, so a component never appears on two pages.
 func (q *Queries) ListComponents(ctx context.Context, arg ListComponentsParams) ([]Component, error) {
-	rows, err := q.db.Query(ctx, listComponents, arg.Query, arg.Pattern, arg.Category)
+	rows, err := q.db.Query(ctx, listComponents,
+		arg.Query,
+		arg.Pattern,
+		arg.Category,
+		arg.PageOffset,
+		arg.PageLimit,
+	)
 	if err != nil {
 		return nil, err
 	}

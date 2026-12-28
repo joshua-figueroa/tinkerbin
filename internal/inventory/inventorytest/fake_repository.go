@@ -24,24 +24,57 @@ func NewFakeRepository() *FakeRepository {
 func (repository *FakeRepository) List(_ context.Context, filter inventory.ListFilter) ([]inventory.Component, error) {
 	repository.mu.RLock()
 	defer repository.mu.RUnlock()
-	query := strings.ToLower(filter.Query)
 	components := make([]inventory.Component, 0, len(repository.components))
 	for _, component := range repository.components {
 		if filter.Category != "" && component.Category != filter.Category {
 			continue
 		}
-		if query != "" && !strings.Contains(strings.ToLower(component.Name), query) && !strings.Contains(strings.ToLower(component.PartNumber), query) {
+		if !matchesQuery(component, filter.Query) {
 			continue
 		}
 		components = append(components, cloneComponent(component))
 	}
 	sort.Slice(components, func(left, right int) bool {
-		return strings.ToLower(components[left].Name) < strings.ToLower(components[right].Name)
+		leftName, rightName := strings.ToLower(components[left].Name), strings.ToLower(components[right].Name)
+		if leftName != rightName {
+			return leftName < rightName
+		}
+		return components[left].ID.String() < components[right].ID.String()
 	})
-	if len(components) > 500 {
-		components = components[:500]
+	offset := min(int(max(filter.Offset, 0)), len(components))
+	components = components[offset:]
+	limit := int(filter.Limit)
+	if limit <= 0 || limit > inventory.MaxListLimit {
+		limit = inventory.MaxListLimit
+	}
+	if len(components) > limit {
+		components = components[:limit]
 	}
 	return components, nil
+}
+
+func (repository *FakeRepository) Totals(_ context.Context, filter inventory.ListFilter) (inventory.ListTotals, error) {
+	repository.mu.RLock()
+	defer repository.mu.RUnlock()
+	totals := inventory.ListTotals{KindsByCategory: make(map[inventory.Category]int64)}
+	for _, component := range repository.components {
+		if !matchesQuery(component, filter.Query) {
+			continue
+		}
+		totals.KindsByCategory[component.Category]++
+		if filter.Category == "" || filter.Category == component.Category {
+			totals.Kinds++
+			totals.Pieces += int64(component.Quantity)
+		}
+	}
+	return totals, nil
+}
+
+func matchesQuery(component inventory.Component, query string) bool {
+	query = strings.ToLower(query)
+	return query == "" ||
+		strings.Contains(strings.ToLower(component.Name), query) ||
+		strings.Contains(strings.ToLower(component.PartNumber), query)
 }
 
 func (repository *FakeRepository) Get(_ context.Context, id uuid.UUID) (inventory.Component, error) {

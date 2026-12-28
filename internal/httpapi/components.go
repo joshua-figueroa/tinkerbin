@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strconv"
 
 	"github.com/google/uuid"
 	"github.com/joshua-figueroa/tinkerbin/internal/inventory"
@@ -68,18 +69,76 @@ func (handlers componentHandlers) listCategories(w http.ResponseWriter, _ *http.
 	writeJSON(w, http.StatusOK, map[string][]inventory.Category{"categories": inventory.AllCategories})
 }
 
+const (
+	defaultComponentPageSize = 25
+	maxComponentPageSize     = 100
+	// maxComponentPage keeps page × page_size inside an int32 offset.
+	maxComponentPage = 1_000_000
+)
+
+type componentListResponse struct {
+	Components []inventory.Component `json:"components"`
+	// The totals cover everything the filter matches, not only the components on this page.
+	TotalKinds  int64 `json:"total_kinds"`
+	TotalPieces int64 `json:"total_pieces"`
+	// KindsByCategory counts the search's matches in each category, ignoring the category filter.
+	KindsByCategory map[inventory.Category]int64 `json:"kinds_by_category"`
+}
+
+// listComponents returns one page when `page` or `page_size` is given, and otherwise every match
+// up to inventory.MaxListLimit, which is what the part pickers ask for.
 func (handlers componentHandlers) listComponents(w http.ResponseWriter, r *http.Request) {
-	category := inventory.Category(r.URL.Query().Get("category"))
-	if category != "" && !category.Valid() {
-		writeError(w, http.StatusUnprocessableEntity, "validation_failed", "Component filters are invalid", map[string]string{"category": "is not a supported category"})
+	query := r.URL.Query()
+	filter := inventory.ListFilter{Query: query.Get("q"), Category: inventory.Category(query.Get("category"))}
+	fields := map[string]string{}
+	if filter.Category != "" && !filter.Category.Valid() {
+		fields["category"] = "is not a supported category"
+	}
+	if query.Has("page") || query.Has("page_size") {
+		page, pageOK := positiveIntParam(query.Get("page"), 1, maxComponentPage)
+		if !pageOK {
+			fields["page"] = fmt.Sprintf("must be a whole number from 1 to %d", maxComponentPage)
+		}
+		pageSize, pageSizeOK := positiveIntParam(query.Get("page_size"), defaultComponentPageSize, maxComponentPageSize)
+		if !pageSizeOK {
+			fields["page_size"] = fmt.Sprintf("must be a whole number from 1 to %d", maxComponentPageSize)
+		}
+		filter.Limit = pageSize
+		filter.Offset = (page - 1) * pageSize
+	}
+	if len(fields) > 0 {
+		writeError(w, http.StatusUnprocessableEntity, "validation_failed", "Component filters are invalid", fields)
 		return
 	}
-	components, err := handlers.repository.List(r.Context(), inventory.ListFilter{Query: r.URL.Query().Get("q"), Category: category})
+	components, err := handlers.repository.List(r.Context(), filter)
 	if err != nil {
 		writeInternalError(w, "list components", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string][]inventory.Component{"components": components})
+	totals, err := handlers.repository.Totals(r.Context(), filter)
+	if err != nil {
+		writeInternalError(w, "count components", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, componentListResponse{
+		Components:      components,
+		TotalKinds:      totals.Kinds,
+		TotalPieces:     totals.Pieces,
+		KindsByCategory: totals.KindsByCategory,
+	})
+}
+
+// positiveIntParam reads a query parameter that must be between 1 and maximum. An absent
+// parameter takes the fallback.
+func positiveIntParam(raw string, fallback, maximum int32) (int32, bool) {
+	if raw == "" {
+		return fallback, true
+	}
+	value, err := strconv.ParseInt(raw, 10, 32)
+	if err != nil || value < 1 || value > int64(maximum) {
+		return 0, false
+	}
+	return int32(value), true
 }
 
 func (handlers componentHandlers) createComponent(w http.ResponseWriter, r *http.Request) {

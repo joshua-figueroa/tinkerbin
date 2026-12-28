@@ -7,8 +7,22 @@ where (@query::text = ''
            and position('_' in @query::text) = 0
            and word_similarity(@query::text, name) > 0.3))
   and (@category::text = '' or category = @category::text)
-order by case when @query::text = '' then 0 else word_similarity(@query::text, name) end desc, name asc
-limit 500;
+-- The id breaks ties between equal names, so a component never appears on two pages.
+order by case when @query::text = '' then 0 else word_similarity(@query::text, name) end desc, name asc, id asc
+limit @page_limit::int offset @page_offset::int;
+
+-- name: CountComponentsByCategory :many
+-- Counts what a search matches in each category. It must use the same search condition as
+-- ListComponents, without the category filter, so the totals agree with the pages.
+select category, count(*) as kinds, coalesce(sum(quantity), 0)::bigint as pieces
+from components
+where (@query::text = ''
+       or name ilike @pattern::text escape '\'
+       or part_number ilike @pattern::text escape '\'
+       or (position('%' in @query::text) = 0
+           and position('_' in @query::text) = 0
+           and word_similarity(@query::text, name) > 0.3))
+group by category;
 
 -- name: GetComponent :one
 select * from components where id = @id;

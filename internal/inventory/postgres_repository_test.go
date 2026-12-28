@@ -171,6 +171,74 @@ func TestList_FilterByCategory(t *testing.T) {
 	}
 }
 
+func TestList_PagesDoNotOverlapAndTotalsCoverEveryMatch(t *testing.T) {
+	repository := newTestRepository(t)
+	// Two components share a name, so only the id tiebreak keeps them on separate pages.
+	createTestComponent(t, repository, "Jumper wire", CategoryOther, 10)
+	createTestComponent(t, repository, "Jumper wire", CategoryOther, 20)
+	createTestComponent(t, repository, "Arduino Nano", CategoryMicrocontroller, 1)
+	createTestComponent(t, repository, "Arduino Uno", CategoryMicrocontroller, 2)
+	createTestComponent(t, repository, "SG90 Servo", CategoryActuator, 4)
+
+	seen := map[uuid.UUID]bool{}
+	var names []string
+	for offset := int32(0); offset < 6; offset += 2 {
+		page, err := repository.List(context.Background(), ListFilter{Limit: 2, Offset: offset})
+		if err != nil {
+			t.Fatalf("List(offset=%d) error = %v", offset, err)
+		}
+		for _, component := range page {
+			if seen[component.ID] {
+				t.Errorf("component %q appears on two pages", component.Name)
+			}
+			seen[component.ID] = true
+			names = append(names, component.Name)
+		}
+	}
+	if want := []string{"Arduino Nano", "Arduino Uno", "Jumper wire", "Jumper wire", "SG90 Servo"}; !reflect.DeepEqual(names, want) {
+		t.Errorf("paged names = %#v, want %#v", names, want)
+	}
+
+	for _, test := range []struct {
+		name   string
+		filter ListFilter
+		want   ListTotals
+	}{
+		{
+			name:   "no filter",
+			filter: ListFilter{Limit: 2},
+			want: ListTotals{Kinds: 5, Pieces: 37, KindsByCategory: map[Category]int64{
+				CategoryOther: 2, CategoryMicrocontroller: 2, CategoryActuator: 1,
+			}},
+		},
+		{
+			name:   "category narrows the totals but not the per-category counts",
+			filter: ListFilter{Category: CategoryOther},
+			want: ListTotals{Kinds: 2, Pieces: 30, KindsByCategory: map[Category]int64{
+				CategoryOther: 2, CategoryMicrocontroller: 2, CategoryActuator: 1,
+			}},
+		},
+		{
+			name:   "query narrows both",
+			filter: ListFilter{Query: "arduino"},
+			want:   ListTotals{Kinds: 2, Pieces: 3, KindsByCategory: map[Category]int64{CategoryMicrocontroller: 2}},
+		},
+		{
+			name:   "nothing matches",
+			filter: ListFilter{Query: "zzzzzz"},
+			want:   ListTotals{KindsByCategory: map[Category]int64{}},
+		},
+	} {
+		totals, err := repository.Totals(context.Background(), test.filter)
+		if err != nil {
+			t.Fatalf("%s: Totals() error = %v", test.name, err)
+		}
+		if !reflect.DeepEqual(totals, test.want) {
+			t.Errorf("%s: Totals() = %+v, want %+v", test.name, totals, test.want)
+		}
+	}
+}
+
 func TestUpdate_ChangesFieldsAndBumpsUpdatedAt(t *testing.T) {
 	repository := newTestRepository(t)
 	component := createTestComponent(t, repository, "Old name", CategorySensor, 1)

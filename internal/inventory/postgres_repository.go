@@ -24,9 +24,11 @@ func NewPostgresRepository(pool *pgxpool.Pool) *PostgresRepository {
 
 func (repository *PostgresRepository) List(ctx context.Context, filter ListFilter) ([]Component, error) {
 	rows, err := repository.queries.ListComponents(ctx, sqlcgen.ListComponentsParams{
-		Query:    filter.Query,
-		Pattern:  "%" + escapeLikePattern(filter.Query) + "%",
-		Category: string(filter.Category),
+		Query:      filter.Query,
+		Pattern:    "%" + escapeLikePattern(filter.Query) + "%",
+		Category:   string(filter.Category),
+		PageLimit:  listLimit(filter.Limit),
+		PageOffset: max(filter.Offset, 0),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list components: %w", err)
@@ -40,6 +42,33 @@ func (repository *PostgresRepository) List(ctx context.Context, filter ListFilte
 		components = append(components, component)
 	}
 	return components, nil
+}
+
+func (repository *PostgresRepository) Totals(ctx context.Context, filter ListFilter) (ListTotals, error) {
+	rows, err := repository.queries.CountComponentsByCategory(ctx, sqlcgen.CountComponentsByCategoryParams{
+		Query:   filter.Query,
+		Pattern: "%" + escapeLikePattern(filter.Query) + "%",
+	})
+	if err != nil {
+		return ListTotals{}, fmt.Errorf("count components: %w", err)
+	}
+	totals := ListTotals{KindsByCategory: make(map[Category]int64, len(rows))}
+	for _, row := range rows {
+		category := Category(row.Category)
+		totals.KindsByCategory[category] = row.Kinds
+		if filter.Category == "" || filter.Category == category {
+			totals.Kinds += row.Kinds
+			totals.Pieces += row.Pieces
+		}
+	}
+	return totals, nil
+}
+
+func listLimit(requested int32) int32 {
+	if requested <= 0 || requested > MaxListLimit {
+		return MaxListLimit
+	}
+	return requested
 }
 
 func (repository *PostgresRepository) Get(ctx context.Context, id uuid.UUID) (Component, error) {
