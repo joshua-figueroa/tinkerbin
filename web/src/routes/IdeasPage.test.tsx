@@ -5,6 +5,7 @@ import { renderWithProviders } from '@/test/renderWithProviders'
 
 const fetchAPI = vi.fn<typeof fetch>()
 const idea = {
+  id: 'garden',
   title: 'Garden base station', description: 'Read a sensor on your bench.', difficulty: 'beginner',
   owned_parts: [{ component_id: 'component-1', category: 'microcontroller', name: 'Board', quantity: 2 }],
   purchases: [{ name: 'LED', quantity: 1 }],
@@ -158,6 +159,26 @@ describe('Project ideas', () => {
     expect(screen.getByText(idea.title)).toBeInTheDocument()
     expect(screen.queryByText('Old idea')).not.toBeInTheDocument()
     expect(fetchAPI.mock.calls.some(([url]) => url === '/api/projects')).toBe(false)
+  })
+
+  it('confirms deletion, allows retry and removes only the selected idea', async () => {
+    const sibling = { ...idea, id: 'timer', title: 'Timer' }
+    historyRead.mockResolvedValueOnce(json({ generations: [{ ...batch, ideas: [idea, sibling] }] }))
+    vi.stubGlobal('confirm', vi.fn().mockReturnValueOnce(false).mockReturnValue(true))
+    visit()
+    const [remove] = await screen.findAllByRole('button', { name: 'Delete idea' })
+    fireEvent.click(remove)
+    expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining(idea.title))
+    expect(requests.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false)
+    requests.mockRejectedValueOnce(new Error('offline'))
+    fireEvent.click(remove)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not delete idea')
+    historyRead.mockResolvedValueOnce(json({ generations: [{ ...batch, ideas: [sibling] }] }))
+    requests.mockResolvedValueOnce(new Response(null, { status: 204 }))
+    fireEvent.click(remove)
+    await waitFor(() => expect(screen.queryByText(idea.title)).not.toBeInTheDocument())
+    expect(screen.getByText('Timer')).toBeInTheDocument()
+    expect(requests).toHaveBeenLastCalledWith('/api/ideas/history/batch/ideas/garden', expect.objectContaining({ method: 'DELETE' }))
   })
 
   describe('Save as project', () => {

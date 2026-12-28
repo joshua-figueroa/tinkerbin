@@ -102,7 +102,12 @@ export interface IdeasResult {
   inventory_limited: boolean
 }
 
+export interface StoredIdea extends ProjectIdea {
+  id: string
+}
+
 export interface IdeaGeneration extends IdeasResult {
+  ideas: StoredIdea[]
   id: string
   created_at: string
 }

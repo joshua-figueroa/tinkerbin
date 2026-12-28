@@ -2,8 +2,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { ApiError, createProject, generateIdeas, getIdeaHistory, getIdeasStatus } from '@/api/client'
-import type { IdeasInput, IdeasProvider, ProjectIdea } from '@/api/types'
+import { ApiError, createProject, deleteIdea, generateIdeas, getIdeaHistory, getIdeasStatus } from '@/api/client'
+import type { IdeaHistoryPage, IdeasInput, IdeasProvider, ProjectIdea, StoredIdea } from '@/api/types'
 import { CategoryBand } from '@/components/CategoryBand'
 import { PageTitle } from '@/components/PageTitle'
 import { ResistorLoader } from '@/components/ResistorLoader'
@@ -30,6 +30,12 @@ export function IdeasPage() {
     retry: false,
   })
   const next = history.data?.next_cursor
+
+  useEffect(() => {
+    if (before && history.isSuccess && !history.isFetching && history.data.generations.length === 0) {
+      setCursors((current) => current.at(-1) === before ? current.slice(0, -1) : current)
+    }
+  }, [before, history.isSuccess, history.isFetching, history.data])
 
   async function showLatest() {
     // An initial read started before generation may still be in flight.
@@ -84,7 +90,7 @@ export function IdeasPage() {
             <Button variant="outline" className="mt-3" onClick={() => void history.refetch()}>Retry history</Button>
           </div>
         )}
-        {history.isSuccess && history.data.generations.length === 0 && (
+        {!before && history.isSuccess && history.data.generations.length === 0 && (
           <p className="text-muted-foreground">No ideas yet. Generated ideas will appear here.</p>
         )}
         {history.data?.generations.map((batch) => (
@@ -96,7 +102,9 @@ export function IdeasPage() {
               <p className="text-sm text-muted-foreground">Some in-stock components were omitted. Generation uses up to 80 components within 24 KiB of inventory data.</p>
             )}
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {batch.ideas.map((idea, index) => <IdeaCard key={index} idea={idea} />)}
+              {batch.ideas.map((idea) => (
+                <IdeaCard key={idea.id} generationId={batch.id} idea={idea} />
+              ))}
             </div>
           </div>
         ))}
@@ -207,12 +215,33 @@ function missingParts(idea: ProjectIdea, error: ApiError): string[] {
   return idea.owned_parts.filter((_, index) => error.fields[`parts[${index}].component_id`]).map((part) => part.name)
 }
 
-function IdeaCard({ idea }: { idea: ProjectIdea }) {
+function IdeaCard({ generationId, idea }: { generationId: string; idea: StoredIdea }) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [saveError, setSaveError] = useState('')
   // A ref, because two clicks in the same tick both see the mutation as idle.
-  const saving = useRef(false)
+  const busy = useRef(false)
+  const removal = useMutation({
+    mutationFn: () => deleteIdea(generationId, idea.id),
+    retry: false,
+    onSuccess: async () => {
+      const filter = { queryKey: ['ideas', 'history'] }
+      await queryClient.cancelQueries(filter)
+      // Keep deleted cards out of cached pages even if the refresh fails.
+      queryClient.setQueriesData<IdeaHistoryPage>(filter, (page) => {
+        if (!page) return page
+        return {
+          ...page,
+          generations: page.generations.map((batch) => batch.id === generationId
+            ? { ...batch, ideas: batch.ideas.filter((item) => item.id !== idea.id) }
+            : batch,
+          ).filter((batch) => batch.ideas.length > 0),
+        }
+      })
+      await queryClient.invalidateQueries(filter)
+    },
+    onError: () => { busy.current = false },
+  })
   // Saving copies the idea. It does not check or change stock: that happens in the project.
   const save = useMutation({
     mutationFn: () => createProject({
@@ -277,15 +306,33 @@ function IdeaCard({ idea }: { idea: ProjectIdea }) {
         <Button
           type="button"
           variant="outline"
-          disabled={save.isPending || save.isSuccess}
+          disabled={save.isPending || save.isSuccess || removal.isPending}
           onClick={() => {
-            if (saving.current) return
-            saving.current = true
-            save.mutate(undefined, { onError: () => { saving.current = false } })
+            if (busy.current) return
+            busy.current = true
+            removal.reset()
+            save.mutate(undefined, { onError: () => { busy.current = false } })
           }}
         >
           {save.isPending || save.isSuccess ? 'Saving…' : 'Save as project'}
         </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          className="text-destructive"
+          disabled={save.isPending || save.isSuccess || removal.isPending}
+          onClick={() => {
+            if (busy.current || !window.confirm(`Delete “${idea.title}” from idea history? This cannot be undone. Saved projects and inventory will stay unchanged.`)) return
+            busy.current = true
+            setSaveError('')
+            removal.mutate()
+          }}
+        >
+          {removal.isPending ? 'Deleting…' : 'Delete idea'}
+        </Button>
+        {removal.isError && (
+          <p role="alert" className="mt-2 text-sm text-destructive">Could not delete idea. Try again.</p>
+        )}
         {saveError && <p role="alert" className="mt-2 text-sm text-destructive">{saveError}</p>}
       </div>
     </article>

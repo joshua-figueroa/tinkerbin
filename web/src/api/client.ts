@@ -134,6 +134,10 @@ export function getIdeaHistory(before?: string, signal?: AbortSignal): Promise<I
   return request<IdeaHistoryPage>(`/api/ideas/history${query}`, { signal })
 }
 
+export function deleteIdea(generationId: string, ideaId: string): Promise<void> {
+  return request<void>(`/api/ideas/history/${encodeURIComponent(generationId)}/ideas/${encodeURIComponent(ideaId)}`, { method: 'DELETE' })
+}
+
 export function generateIdeas(input: IdeasInput, signal?: AbortSignal): Promise<IdeasResult> {
   return request<IdeasResult>('/api/ideas/generate', {
     method: 'POST',
