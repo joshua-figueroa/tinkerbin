@@ -84,7 +84,11 @@ type StockReader interface {
 }
 
 type providerRequest struct {
-	data string
+	data         string
+	instructions string
+	schemaName   string
+	schema       map[string]any
+	outputTokens int
 }
 type adapter interface {
 	generate(context.Context, providerRequest) (string, error)
@@ -130,7 +134,10 @@ func (s suggester) Generate(ctx context.Context, input Input) (Result, error) {
 
 	providerCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	response, err := s.adapter.generate(providerCtx, providerRequest{data: string(data)})
+	response, err := s.adapter.generate(providerCtx, providerRequest{
+		data: string(data), instructions: instructions, schemaName: "project_ideas",
+		schema: outputSchema(), outputTokens: outputTokens,
+	})
 	if err != nil {
 		return Result{}, err
 	}

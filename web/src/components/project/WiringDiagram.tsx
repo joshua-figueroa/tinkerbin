@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { LoadingStatus } from '@/components/LoadingStatus'
 import { serialMonitorId } from '@/lib/wokwi/diagram'
 import type { Diagram, DiagramPart, DiagramWire, WireEnd } from '@/lib/wokwi/diagram'
 import { createDrawing, hasDrawingFor, loadWokwiElements, readPins } from '@/lib/wokwi/elements'
@@ -146,12 +147,12 @@ export function WiringDiagram({ diagram }: WiringDiagramProps) {
       <div
         ref={frame}
         className="overflow-hidden rounded-md border border-border bg-card"
-        role="img"
-        aria-label={summary}
+        role={library === 'loading' ? undefined : 'img'}
+        aria-label={library === 'loading' ? undefined : summary}
         style={{ height: library === 'loading' ? 120 : bounds.height * scale }}
       >
         {library === 'loading' ? (
-          <p className="p-4 text-[13.5px] text-muted-foreground">Loading part drawings…</p>
+          <LoadingStatus label="Loading part drawings…" className="p-4 text-[13.5px]" />
         ) : (
           <div
             // Parts can react to clicks and keys in a simulator. Here they are a picture.

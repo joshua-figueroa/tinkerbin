@@ -5,6 +5,7 @@ import type { ComponentInput } from '@/api/types'
 import { BackToComponentsLink } from '@/components/BackToComponentsLink'
 import { ComponentForm } from '@/components/ComponentForm'
 import { PageTitle } from '@/components/PageTitle'
+import { LoadingStatus } from '@/components/LoadingStatus'
 
 export function NewComponentPage() {
   const navigate = useNavigate()
@@ -21,6 +22,7 @@ export function NewComponentPage() {
     <section>
       <BackToComponentsLink />
       <PageTitle className="mt-2.5">Add component</PageTitle>
+      {categoriesQuery.isPending && <LoadingStatus label="Loading component categories…" className="mt-3 text-[13px]" />}
       {categoriesQuery.error && <p className="mt-3 text-destructive" role="alert">{categoriesQuery.error.message}</p>}
       <div className="mt-4 max-w-2xl">
         <ComponentForm

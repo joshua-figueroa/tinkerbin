@@ -6,7 +6,7 @@ import { ApiError, createProject, deleteIdea, generateIdeas, getIdeaHistory, get
 import type { IdeaHistoryPage, IdeasInput, IdeasProvider, ProjectIdea, StoredIdea } from '@/api/types'
 import { CategoryBand } from '@/components/CategoryBand'
 import { PageTitle } from '@/components/PageTitle'
-import { ResistorLoader } from '@/components/ResistorLoader'
+import { LoadingStatus } from '@/components/LoadingStatus'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
@@ -54,7 +54,7 @@ export function IdeasPage() {
   return (
     <div className="space-y-5 pt-6">
       <PageTitle>Project ideas</PageTitle>
-      {status.isPending && <p role="status" className="text-muted-foreground">Checking Ideas status…</p>}
+      {status.isPending && <LoadingStatus label="Checking Ideas status…" />}
       {status.isError && (
         <div className={panelClass}>
           <p role="alert">Could not check Ideas status.</p>
@@ -83,7 +83,7 @@ export function IdeasPage() {
       )}
       <section aria-labelledby="idea-history" className="space-y-4">
         <h2 id="idea-history" className="text-lg font-semibold">Idea History</h2>
-        {history.isPending && <p role="status" className="text-muted-foreground">Loading idea history…</p>}
+        {history.isPending && <LoadingStatus label="Loading idea history…" />}
         {history.isError && (
           <div className={panelClass}>
             <p role="alert">Could not load idea history.</p>
@@ -189,10 +189,7 @@ function IdeasGenerator({ provider, onGenerated }: { provider: IdeasProvider; on
         </Button>
       </form>
       {generation.isPending && (
-        <div role="status" className={`flex flex-col items-center gap-3 py-8 sm:py-10 ${panelClass}`}>
-          <ResistorLoader />
-          <p className="text-muted-foreground">Generating ideas…</p>
-        </div>
+        <LoadingStatus label="Generating ideas…" size="hero" className={`py-8 sm:py-10 ${panelClass}`} />
       )}
       {generation.isError && (
         <p role="alert" className="text-destructive">
@@ -314,7 +311,7 @@ function IdeaCard({ generationId, idea }: { generationId: string; idea: StoredId
             save.mutate(undefined, { onError: () => { busy.current = false } })
           }}
         >
-          {save.isPending || save.isSuccess ? 'Saving…' : 'Save as project'}
+          {save.isPending ? <LoadingStatus label="Saving…" size="inline" /> : save.isSuccess ? 'Saved' : 'Save as project'}
         </Button>
         <Button
           type="button"
@@ -328,7 +325,7 @@ function IdeaCard({ generationId, idea }: { generationId: string; idea: StoredId
             removal.mutate()
           }}
         >
-          {removal.isPending ? 'Deleting…' : 'Delete idea'}
+          {removal.isPending ? <LoadingStatus label="Deleting…" size="inline" /> : 'Delete idea'}
         </Button>
         {removal.isError && (
           <p role="alert" className="mt-2 text-sm text-destructive">Could not delete idea. Try again.</p>

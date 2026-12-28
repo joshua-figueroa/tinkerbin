@@ -77,6 +77,7 @@ type Part struct {
 	ComponentID    *uuid.UUID          `json:"component_id"`
 	Name           string              `json:"name"`
 	Category       *inventory.Category `json:"category"`
+	PartNumber     string              `json:"part_number"`
 	QuantityNeeded int32               `json:"quantity_needed"`
 	QuantityTaken  int32               `json:"quantity_taken"`
 	InStock        *int32              `json:"in_stock"`

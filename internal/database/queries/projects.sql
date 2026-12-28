@@ -38,7 +38,7 @@ delete from projects where id = @id;
 select project_parts.id, project_parts.component_id, project_parts.name,
        project_parts.quantity_needed, project_parts.quantity_taken,
        components.name as component_name, components.category as component_category,
-       components.quantity as component_quantity
+       components.quantity as component_quantity, components.part_number as component_part_number
 from project_parts
 left join components on components.id = project_parts.component_id
 where project_parts.project_id = @project_id

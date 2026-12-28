@@ -11,6 +11,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Link } from '@tanstack/react-router'
 import type { ComponentProjectUse } from '@/api/types'
+import { LoadingStatus } from '@/components/LoadingStatus'
 import { Button } from '@/components/ui/button'
 
 interface DeleteComponentDialogProps {
@@ -78,7 +79,7 @@ export function DeleteComponentDialog({ componentName, deleting, projects, onCon
           variant="outline"
           disabled={deleting}
         >
-          {deleting ? 'Deleting…' : 'Delete component'}
+          {deleting ? <LoadingStatus label="Deleting…" size="inline" /> : 'Delete component'}
         </Button>
       </AlertDialogTrigger>
       <AlertDialogContent className="w-[calc(100%-2rem)]">
@@ -100,7 +101,7 @@ export function DeleteComponentDialog({ componentName, deleting, projects, onCon
             disabled={deleting}
             onClick={onConfirm}
           >
-            {deleting ? 'Deleting…' : 'Delete component'}
+            {deleting ? <LoadingStatus label="Deleting…" size="inline" /> : 'Delete component'}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

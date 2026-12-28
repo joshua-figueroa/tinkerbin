@@ -176,6 +176,27 @@ export interface ProjectSummary {
   updated_at: string
 }
 
+/** The exact project fields shown before requesting an AI wiring and code draft. */
+export interface ProjectDraftPreview {
+  available: boolean
+  provider?: IdeasProvider
+  missing_setting?: 'provider' | 'api_key'
+  project: {
+    title: string
+    description: string
+    difficulty: ProjectDifficulty
+    parts: { ref: string; name: string; category: string; part_number: string; quantity: number }[]
+  }
+}
+
+export interface AIDraft {
+  diagram: string
+  code: string
+  filename: string
+  warnings: string[]
+  version: number
+}
+
 export interface NewProjectInput {
   title: string
   description?: string

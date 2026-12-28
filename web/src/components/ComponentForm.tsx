@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { ApiError } from '@/api/client'
 import type { Category, ComponentInput } from '@/api/types'
+import { LoadingStatus } from '@/components/LoadingStatus'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -170,7 +171,7 @@ export function ComponentForm({
       {submitPlacement === 'inline' && (
         <div className="pt-1.5">
           <Button type="submit" disabled={pending || !specsValid}>
-            {pending ? 'Saving…' : submitLabel}
+            {pending ? <LoadingStatus label="Saving…" size="inline" /> : submitLabel}
           </Button>
         </div>
       )}

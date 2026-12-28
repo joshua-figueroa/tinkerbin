@@ -10,6 +10,7 @@
     "build": "tsc -b && vite build",
     "test": "vitest",
     "lint": "oxlint",
+    "generate:wokwi-pins": "node scripts/generate-wokwi-pins.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

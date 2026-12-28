@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { adjustQuantity, ApiError } from '@/api/client'
 import type { Component } from '@/api/types'
+import { LoadingStatus } from '@/components/LoadingStatus'
 import { Button } from '@/components/ui/button'
 
 interface StockPanelProps {
@@ -66,6 +67,7 @@ export function StockPanel({ component }: StockPanelProps) {
           +
         </Button>
       </div>
+      {mutation.isPending && <LoadingStatus label="Updating stock…" className="mt-2.5 text-[13px]" />}
       {message && <p className="mt-2.5 text-[13px] text-destructive" role="alert">{message}</p>}
     </aside>
   )

@@ -3,6 +3,7 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { ApiError, removeAIProviderKey, saveAISettings } from '@/api/client'
 import type { AIProvider, AISettings, Settings } from '@/api/types'
+import { LoadingStatus } from '@/components/LoadingStatus'
 import { RemoveKeyDialog } from '@/components/settings/RemoveKeyDialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -146,7 +147,8 @@ export function AIProviderForm({ settings }: { settings: AISettings }) {
       )}
       {failure && <p className="text-[13px] text-destructive" role="alert">{errorMessage(failure, 'Unable to save the settings')}</p>}
       <div className="flex flex-wrap items-center gap-3">
-        <Button type="submit" disabled={busy || !hasUnsavedChanges}>{save.isPending ? 'Saving…' : 'Save'}</Button>
+        <Button type="submit" disabled={busy || !hasUnsavedChanges}>{save.isPending ? <LoadingStatus label="Saving…" size="inline" /> : 'Save'}</Button>
+        {removeKey.isPending && <LoadingStatus label="Removing API key…" className="text-sm" />}
         {save.isSuccess && <p role="status" className="text-sm text-muted-foreground">Settings saved.</p>}
         {removeKey.isSuccess && <p role="status" className="text-sm text-muted-foreground">Key removed.</p>}
       </div>

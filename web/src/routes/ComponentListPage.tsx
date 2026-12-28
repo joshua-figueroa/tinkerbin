@@ -6,6 +6,7 @@ import type { Category, Component, ComponentPage } from '@/api/types'
 import { CategoryBand } from '@/components/CategoryBand'
 import { CategoryFilter } from '@/components/CategoryFilter'
 import { PageTitle } from '@/components/PageTitle'
+import { LoadingStatus } from '@/components/LoadingStatus'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
@@ -102,7 +103,8 @@ export function ComponentListPage({
         />
       </div>
 
-      {componentsQuery.isPending && <p className="text-muted-foreground">Loading components…</p>}
+      {componentsQuery.isPending && <LoadingStatus label="Loading components…" />}
+      {categoriesQuery.isPending && <LoadingStatus label="Loading component categories…" className="text-[13px]" />}
       {componentsQuery.error && <p className="text-destructive" role="alert">{componentsQuery.error.message}</p>}
       {shown?.total_kinds === 0 && (
         filtered ? <NoMatches onClearFilter={clearFilter} /> : <EmptyBin />
@@ -118,7 +120,7 @@ export function ComponentListPage({
           />
         </>
       )}
-      {pastTheEnd && <p className="text-muted-foreground">Loading components…</p>}
+      {pastTheEnd && <LoadingStatus label="Loading components…" />}
     </section>
   )
 }

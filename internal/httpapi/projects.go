@@ -8,11 +8,13 @@ import (
 	"strconv"
 
 	"github.com/google/uuid"
+	"github.com/joshua-figueroa/tinkerbin/internal/ideas"
 	"github.com/joshua-figueroa/tinkerbin/internal/projects"
 )
 
 type projectHandlers struct {
 	repository projects.Repository
+	drafter    projects.Drafter
 }
 
 func (handlers projectHandlers) register(mux *http.ServeMux) {
@@ -29,7 +31,64 @@ func (handlers projectHandlers) register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/projects/{id}/return-parts", handlers.returnParts)
 	mux.HandleFunc("PUT /api/projects/{id}/diagram", handlers.saveDiagram)
 	mux.HandleFunc("PUT /api/projects/{id}/code", handlers.saveCode)
+	if handlers.drafter != nil {
+		mux.HandleFunc("GET /api/projects/{id}/draft-preview", handlers.draftPreview)
+		mux.HandleFunc("POST /api/projects/{id}/draft", handlers.generateDraft)
+	}
 	mux.HandleFunc("GET /api/components/{id}/projects", handlers.listComponentUses)
+}
+
+func (handlers projectHandlers) draftPreview(w http.ResponseWriter, r *http.Request) {
+	id, ok := projectPathID(w, r, "id")
+	if !ok {
+		return
+	}
+	project, err := handlers.repository.Get(r.Context(), id)
+	if err != nil {
+		handlers.writeProject(w, "get project draft preview", project, err)
+		return
+	}
+	preview, err := handlers.drafter.Preview(r.Context(), project)
+	if err != nil {
+		writeInternalError(w, "preview project draft", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, preview)
+}
+
+func (handlers projectHandlers) generateDraft(w http.ResponseWriter, r *http.Request) {
+	id, ok := projectPathID(w, r, "id")
+	if !ok {
+		return
+	}
+	project, err := handlers.repository.Get(r.Context(), id)
+	if err != nil {
+		handlers.writeProject(w, "get project for draft", project, err)
+		return
+	}
+	draft, err := handlers.drafter.Generate(r.Context(), project)
+	if err != nil {
+		switch {
+		case errors.Is(err, projects.ErrDraftNotConfigured), errors.Is(err, ideas.ErrNotConfigured):
+			writeError(w, http.StatusServiceUnavailable, "ai_not_configured", "Choose an AI provider and add its key in Settings before drafting", nil)
+		case errors.Is(err, ideas.ErrProviderChanged):
+			writeError(w, http.StatusConflict, "ai_provider_changed", "The selected AI provider changed. Reload the preview before drafting", nil)
+		case errors.Is(err, ideas.ErrKeyRejected):
+			writeError(w, http.StatusBadGateway, "ai_key_rejected", "The configured provider rejected its key", nil)
+		case errors.Is(err, ideas.ErrRateLimited):
+			writeError(w, http.StatusTooManyRequests, "ai_rate_limited", "The configured provider is rate limiting requests", nil)
+		case errors.Is(err, ideas.ErrTimeout):
+			writeError(w, http.StatusGatewayTimeout, "ai_timeout", "The draft request timed out", nil)
+		case errors.Is(err, ideas.ErrUnusableResponse), errors.Is(err, projects.ErrDraftUnusable):
+			writeError(w, http.StatusBadGateway, "ai_unusable_response", "The provider returned a draft that could not be used", nil)
+		case errors.Is(err, ideas.ErrProviderUnavailable):
+			writeError(w, http.StatusBadGateway, "ai_unavailable", "The configured provider is unavailable", nil)
+		default:
+			writeInternalError(w, "draft project wiring and code", err)
+		}
+		return
+	}
+	writeJSON(w, http.StatusOK, draft)
 }
 
 func (handlers projectHandlers) list(w http.ResponseWriter, r *http.Request) {

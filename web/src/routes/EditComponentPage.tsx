@@ -7,6 +7,7 @@ import { BackToComponentsLink } from '@/components/BackToComponentsLink'
 import { ComponentForm } from '@/components/ComponentForm'
 import { DeleteComponentDialog } from '@/components/DeleteComponentDialog'
 import { PageTitle } from '@/components/PageTitle'
+import { LoadingStatus } from '@/components/LoadingStatus'
 import { StockPanel } from '@/components/StockPanel'
 import { Button } from '@/components/ui/button'
 
@@ -74,7 +75,7 @@ export function EditComponentPage({ componentId }: EditComponentPageProps) {
     }
   }
 
-  if (componentQuery.isPending) return <p className="mt-6 text-muted-foreground">Loading component…</p>
+  if (componentQuery.isPending) return <LoadingStatus label="Loading component…" className="mt-6" />
   if (componentQuery.error instanceof ApiError && componentQuery.error.status === 404) {
     return <p className="mt-6">Component not found</p>
   }
@@ -87,6 +88,8 @@ export function EditComponentPage({ componentId }: EditComponentPageProps) {
     <section>
       <BackToComponentsLink />
       <PageTitle className="mt-2.5">{component.name}</PageTitle>
+      {categoriesQuery.isPending && <LoadingStatus label="Loading component categories…" className="mt-3 text-[13px]" />}
+      {projectsQuery.isPending && <LoadingStatus label="Checking project use…" className="mt-3 text-[13px]" />}
       {categoriesQuery.error && <p className="mt-3 text-destructive" role="alert">{categoriesQuery.error.message}</p>}
       <div className="mt-4 grid items-start gap-5 sm:grid-cols-[minmax(0,1fr)_208px]">
         <div className="order-first sm:order-last">
@@ -109,7 +112,7 @@ export function EditComponentPage({ componentId }: EditComponentPageProps) {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <DeleteComponentDialog componentName={component.name} deleting={deleting} projects={projectsQuery.data ?? []} onConfirm={() => void remove()} />
           <Button type="submit" form={editFormId} disabled={saving}>
-            {saving ? 'Saving…' : 'Save changes'}
+            {saving ? <LoadingStatus label="Saving…" size="inline" /> : 'Save changes'}
           </Button>
         </div>
       </footer>

@@ -5,6 +5,7 @@ import type { FormEvent } from 'react'
 import { ApiError, createProject, listProjects } from '@/api/client'
 import type { ProjectSummary } from '@/api/types'
 import { PageTitle } from '@/components/PageTitle'
+import { LoadingStatus } from '@/components/LoadingStatus'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { difficultyLabels, errorMessage, statusLabels } from '@/lib/projectLabels'
@@ -18,7 +19,7 @@ export function ProjectsPage() {
     <section className="space-y-4">
       <PageTitle className="mt-[22px]">Projects</PageTitle>
       <NewProjectForm />
-      {projectsQuery.isPending && <p className="text-muted-foreground" role="status">Loading projects…</p>}
+      {projectsQuery.isPending && <LoadingStatus label="Loading projects…" />}
       {projectsQuery.isError && (
         <div className={panelClass}>
           <p role="alert">Could not load projects.</p>
@@ -104,7 +105,7 @@ function NewProjectForm() {
         />
         {error && <p className="mt-1.5 text-[13px] text-destructive" role="alert">{error}</p>}
       </div>
-      <Button type="submit" disabled={creating || title.trim() === ''}>{creating ? 'Creating…' : 'Start blank project'}</Button>
+      <Button type="submit" disabled={creating || title.trim() === ''}>{creating ? <LoadingStatus label="Creating…" size="inline" /> : 'Start blank project'}</Button>
     </form>
   )
 }

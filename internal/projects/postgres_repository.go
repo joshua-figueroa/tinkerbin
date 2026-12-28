@@ -489,6 +489,7 @@ func loadProject(ctx context.Context, queries *sqlcgen.Queries, id uuid.UUID) (P
 			part.ComponentID, part.Category, part.InStock = &componentID, &category, &inStock
 			// Show the component's current name, in case it was renamed.
 			part.Name = partRow.ComponentName.String
+			part.PartNumber = partRow.ComponentPartNumber.String
 			part.Short = max(0, part.QuantityNeeded-part.QuantityTaken-inStock)
 		}
 		parts = append(parts, part)

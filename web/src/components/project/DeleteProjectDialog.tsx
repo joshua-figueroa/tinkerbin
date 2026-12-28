@@ -10,6 +10,7 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import { LoadingStatus } from '@/components/LoadingStatus'
 
 interface DeleteProjectDialogProps {
   projectTitle: string
@@ -30,7 +31,7 @@ export function DeleteProjectDialog({ projectTitle, holdsParts, deleting, onConf
           variant="outline"
           disabled={deleting}
         >
-          {deleting ? 'Deleting…' : 'Delete project'}
+          {deleting ? <LoadingStatus label="Deleting…" size="inline" /> : 'Delete project'}
         </Button>
       </AlertDialogTrigger>
       <AlertDialogContent className="w-[calc(100%-2rem)]">

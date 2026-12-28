@@ -57,18 +57,29 @@ func run() error {
 	if cfg.FakeAI {
 		suggester = ideas.NewFake(repository)
 	}
+	projectDrafter, err := projects.NewDrafter(ideas.NewStructuredGenerator(settingsRepository))
+	if err != nil {
+		return err
+	}
+	if cfg.FakeAI {
+		projectDrafter, err = projects.NewFakeDrafter()
+		if err != nil {
+			return err
+		}
+	}
 	server := &http.Server{
 		Addr: cfg.ListenAddress,
 		Handler: httpapi.NewRouter(httpapi.Dependencies{
-			Database:     pool,
-			Inventory:    repository,
-			Ideas:        suggester,
-			IdeasHistory: ideas.NewPostgresRepository(pool),
-			Projects:     projects.NewPostgresRepository(pool),
-			Settings:     settingsRepository,
-			FakeAI:       cfg.FakeAI,
-			WebUI:        web.Handler(),
-			Vision:       visionClient,
+			Database:      pool,
+			Inventory:     repository,
+			Ideas:         suggester,
+			IdeasHistory:  ideas.NewPostgresRepository(pool),
+			Projects:      projects.NewPostgresRepository(pool),
+			ProjectDrafts: projectDrafter,
+			Settings:      settingsRepository,
+			FakeAI:        cfg.FakeAI,
+			WebUI:         web.Handler(),
+			Vision:        visionClient,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 	}

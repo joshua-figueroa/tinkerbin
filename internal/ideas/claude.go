@@ -29,11 +29,11 @@ func (a claudeAdapter) generate(ctx context.Context, request providerRequest) (s
 	var response *http.Response
 	message, err := a.messages.New(ctx, anthropic.MessageNewParams{
 		Model:     a.model,
-		MaxTokens: outputTokens,
-		System:    []anthropic.TextBlockParam{{Text: instructions}},
+		MaxTokens: int64(request.outputTokens),
+		System:    []anthropic.TextBlockParam{{Text: request.instructions}},
 		Messages:  []anthropic.MessageParam{anthropic.NewUserMessage(anthropic.NewTextBlock(request.data))},
 		OutputConfig: anthropic.OutputConfigParam{
-			Format: anthropic.JSONOutputFormatParam{Schema: outputSchema()},
+			Format: anthropic.JSONOutputFormatParam{Schema: request.schema},
 		},
 	}, option.WithResponseInto(&response))
 	status := responseStatus(response)

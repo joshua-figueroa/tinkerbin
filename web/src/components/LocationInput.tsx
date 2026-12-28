@@ -5,6 +5,7 @@ import { cn } from 'cn'
 import { CheckIcon, ChevronDownIcon } from 'lucide-react'
 import { listComponents } from '@/api/client'
 import type { Component } from '@/api/types'
+import { LoadingStatus } from '@/components/LoadingStatus'
 import { Input } from '@/components/ui/input'
 
 interface LocationInputProps {
@@ -103,6 +104,11 @@ export function LocationInput({ id, value, onChange, invalid = false }: Location
         onKeyDown={handleKeyDown}
         onBlur={() => setOpen(false)}
       />
+      {open && componentsQuery.isPending && (
+        <div className="absolute inset-x-0 top-full z-50 mt-1 rounded-lg border border-border bg-popover text-popover-foreground">
+          <LoadingStatus label="Loading locations…" className="px-2.5 py-1 text-[13px]" />
+        </div>
+      )}
       {locations.length > 0 && (
         <ChevronDownIcon aria-hidden className="pointer-events-none absolute top-1/2 right-2 size-4 -translate-y-1/2 text-muted-foreground" />
       )}

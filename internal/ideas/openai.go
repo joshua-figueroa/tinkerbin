@@ -31,15 +31,15 @@ func (a openAIAdapter) generate(ctx context.Context, request providerRequest) (s
 	var httpResponse *http.Response
 	response, err := a.responses.New(ctx, responses.ResponseNewParams{
 		Model:           a.model,
-		Instructions:    openai.String(instructions),
+		Instructions:    openai.String(request.instructions),
 		Input:           responses.ResponseNewParamsInputUnion{OfString: openai.String(request.data)},
-		MaxOutputTokens: openai.Int(outputTokens),
+		MaxOutputTokens: openai.Int(int64(request.outputTokens)),
 		Store:           openai.Bool(false),
 		Text: responses.ResponseTextConfigParam{
 			Format: responses.ResponseFormatTextConfigUnionParam{
 				OfJSONSchema: &responses.ResponseFormatTextJSONSchemaConfigParam{
-					Name:   "project_ideas",
-					Schema: outputSchema(),
+					Name:   request.schemaName,
+					Schema: request.schema,
 					Strict: openai.Bool(true),
 				},
 			},

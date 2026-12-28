@@ -20,6 +20,68 @@ type ProviderSource interface {
 	ActiveProvider(context.Context) (settings.ActiveProvider, error)
 }
 
+// StructuredRequest supplies an operation-specific prompt and strict output schema.
+type StructuredRequest struct {
+	Instructions     string
+	Data             string
+	SchemaName       string
+	Schema           map[string]any
+	OutputTokens     int
+	ExpectedProvider string
+}
+
+// StructuredGenerator lets another domain reuse the configured provider adapters.
+type StructuredGenerator interface {
+	Status(context.Context) (Status, error)
+	Generate(context.Context, StructuredRequest) (string, error)
+}
+
+type configuredGenerator struct{ source ProviderSource }
+
+// NewStructuredGenerator returns a generator that reads the active provider for each request.
+func NewStructuredGenerator(source ProviderSource) StructuredGenerator {
+	return configuredGenerator{source: source}
+}
+
+func (generator configuredGenerator) Status(ctx context.Context) (Status, error) {
+	active, err := generator.source.ActiveProvider(ctx)
+	if err != nil {
+		return Status{}, err
+	}
+	if active.Provider == "" {
+		return Status{MissingSetting: MissingProvider}, nil
+	}
+	if active.APIKey == "" {
+		return Status{Provider: string(active.Provider), MissingSetting: MissingAPIKey}, nil
+	}
+	return Status{Available: true, Provider: string(active.Provider)}, nil
+}
+
+func (generator configuredGenerator) Generate(ctx context.Context, input StructuredRequest) (string, error) {
+	active, err := generator.source.ActiveProvider(ctx)
+	if err != nil {
+		return "", err
+	}
+	if active.Provider == "" || active.APIKey == "" {
+		return "", ErrNotConfigured
+	}
+	if input.ExpectedProvider != "" && string(active.Provider) != input.ExpectedProvider {
+		return "", ErrProviderChanged
+	}
+	selected, err := newAdapter(active)
+	if err != nil {
+		return "", err
+	}
+	response, err := selected.generate(ctx, providerRequest{
+		data: input.Data, instructions: input.Instructions, schemaName: input.SchemaName,
+		schema: input.Schema, outputTokens: input.OutputTokens,
+	})
+	return response, err
+}
+
+// ErrProviderChanged means the selected provider changed after its preflight display.
+var ErrProviderChanged = errors.New("configured AI provider changed")
+
 // configuredSuggester reads the settings on every call, so a change applies without a restart.
 type configuredSuggester struct {
 	source ProviderSource

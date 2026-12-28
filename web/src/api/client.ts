@@ -2,6 +2,7 @@ import type {
   AIProvider,
   AISettingsInput,
   AddToInventoryInput,
+  AIDraft,
   Category,
   Component,
   ComponentDetails,
@@ -15,6 +16,7 @@ import type {
   NewProjectInput,
   NewProjectPartInput,
   Project,
+  ProjectDraftPreview,
   ProjectDetailsInput,
   ProjectSummary,
   Settings,
@@ -172,6 +174,14 @@ function projectPath(id: string, rest = ''): string {
 
 export function getProject(id: string): Promise<Project> {
   return request<Project>(projectPath(id))
+}
+
+export function getProjectDraftPreview(id: string, signal?: AbortSignal): Promise<ProjectDraftPreview> {
+  return request<ProjectDraftPreview>(projectPath(id, '/draft-preview'), { signal })
+}
+
+export function generateProjectDraft(id: string, signal?: AbortSignal): Promise<AIDraft> {
+  return request<AIDraft>(projectPath(id, '/draft'), { method: 'POST', signal })
 }
 
 export function createProject(input: NewProjectInput): Promise<Project> {

@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -304,6 +305,9 @@ func writeInventoryError(w http.ResponseWriter, err error) {
 }
 
 func writeInternalError(w http.ResponseWriter, operation string, err error) {
+	if errors.Is(err, context.Canceled) {
+		return
+	}
 	slog.Error(operation, "error", err)
 	writeError(w, http.StatusInternalServerError, "internal", "An unexpected error occurred", nil)
 }

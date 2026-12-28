@@ -39,10 +39,10 @@ func (a geminiAdapter) generate(ctx context.Context, request providerRequest) (s
 	}
 	contents := []*genai.Content{genai.NewContentFromText(request.data, genai.RoleUser)}
 	response, err := a.models.GenerateContent(ctx, a.model, contents, &genai.GenerateContentConfig{
-		SystemInstruction:     genai.NewContentFromText(instructions, ""),
-		MaxOutputTokens:       outputTokens,
+		SystemInstruction:     genai.NewContentFromText(request.instructions, ""),
+		MaxOutputTokens:       int32(request.outputTokens),
 		ResponseMIMEType:      "application/json",
-		ResponseJsonSchema:    outputSchema(),
+		ResponseJsonSchema:    request.schema,
 		AutomaticContinuation: genai.Ptr(false),
 	})
 	if err != nil {

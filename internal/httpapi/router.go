@@ -15,13 +15,14 @@ type Dependencies struct {
 	Database interface {
 		Ping(ctx context.Context) error
 	}
-	Inventory    inventory.Repository
-	WebUI        http.Handler
-	Vision       vision.Client
-	Ideas        ideas.ProjectSuggester
-	IdeasHistory ideas.HistoryRepository
-	Projects     projects.Repository
-	Settings     settings.Repository
+	Inventory     inventory.Repository
+	WebUI         http.Handler
+	Vision        vision.Client
+	Ideas         ideas.ProjectSuggester
+	IdeasHistory  ideas.HistoryRepository
+	Projects      projects.Repository
+	ProjectDrafts projects.Drafter
+	Settings      settings.Repository
 	// FakeAI tells the settings page that AI responses are samples.
 	FakeAI bool
 }
@@ -37,7 +38,7 @@ func NewRouter(deps Dependencies) http.Handler {
 	}
 	(ideaHandlers{suggester: deps.Ideas, history: deps.IdeasHistory}).register(mux)
 	if deps.Projects != nil {
-		(projectHandlers{repository: deps.Projects}).register(mux)
+		(projectHandlers{repository: deps.Projects, drafter: deps.ProjectDrafts}).register(mux)
 	}
 	if deps.Settings != nil {
 		(settingsHandlers{repository: deps.Settings, fakeAI: deps.FakeAI}).register(mux)

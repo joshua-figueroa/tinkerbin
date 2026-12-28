@@ -14,6 +14,7 @@ import {
   takeProjectParts,
 } from '@/api/client'
 import type { Category, Component, Project, ProjectPart, ShortPart } from '@/api/types'
+import { LoadingStatus } from '@/components/LoadingStatus'
 import { CategoryBand } from '@/components/CategoryBand'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -294,6 +295,7 @@ function AddPartForm({ busy, components, componentsLoading, componentsFailed, on
           <div className="flex min-w-0 flex-[1_1_14rem] flex-col gap-1.5">
             <Label htmlFor="new-part-component">Component</Label>
             <ComponentSelect id="new-part-component" components={components} value={componentId} onChange={setComponentId} />
+            {componentsLoading && <LoadingStatus label="Loading inventory…" className="text-[13px]" />}
             {componentsFailed && <p className="text-[13px] text-destructive">Could not load your inventory.</p>}
             {!componentsLoading && !componentsFailed && components.length === 0 && (
               <p className="text-[13px] text-muted-foreground">Every component in your inventory is already on this list.</p>
@@ -418,6 +420,7 @@ function AddToInventoryForm({ part, busy, components, onCancel, onSubmit }: AddT
                 ))}
               </SelectContent>
             </Select>
+            {categoriesQuery.isPending && <LoadingStatus label="Loading categories…" className="text-[13px]" />}
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={`${prefix}-quantity`}>Quantity bought</Label>

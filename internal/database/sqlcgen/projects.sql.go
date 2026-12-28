@@ -165,7 +165,7 @@ const listProjectParts = `-- name: ListProjectParts :many
 select project_parts.id, project_parts.component_id, project_parts.name,
        project_parts.quantity_needed, project_parts.quantity_taken,
        components.name as component_name, components.category as component_category,
-       components.quantity as component_quantity
+       components.quantity as component_quantity, components.part_number as component_part_number
 from project_parts
 left join components on components.id = project_parts.component_id
 where project_parts.project_id = $1
@@ -173,14 +173,15 @@ order by project_parts.created_at, project_parts.id
 `
 
 type ListProjectPartsRow struct {
-	ID                uuid.UUID
-	ComponentID       pgtype.UUID
-	Name              string
-	QuantityNeeded    int32
-	QuantityTaken     int32
-	ComponentName     pgtype.Text
-	ComponentCategory pgtype.Text
-	ComponentQuantity pgtype.Int4
+	ID                  uuid.UUID
+	ComponentID         pgtype.UUID
+	Name                string
+	QuantityNeeded      int32
+	QuantityTaken       int32
+	ComponentName       pgtype.Text
+	ComponentCategory   pgtype.Text
+	ComponentQuantity   pgtype.Int4
+	ComponentPartNumber pgtype.Text
 }
 
 func (q *Queries) ListProjectParts(ctx context.Context, projectID uuid.UUID) ([]ListProjectPartsRow, error) {
@@ -201,6 +202,7 @@ func (q *Queries) ListProjectParts(ctx context.Context, projectID uuid.UUID) ([]
 			&i.ComponentName,
 			&i.ComponentCategory,
 			&i.ComponentQuantity,
+			&i.ComponentPartNumber,
 		); err != nil {
 			return nil, err
 		}

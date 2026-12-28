@@ -3,6 +3,7 @@ import { getSettings } from '@/api/client'
 import { AIProviderForm } from '@/components/settings/AIProviderForm'
 import { PageTitle } from '@/components/PageTitle'
 import { Button } from '@/components/ui/button'
+import { LoadingStatus } from '@/components/LoadingStatus'
 
 const panelClass = 'rounded-md border border-border bg-card p-4 sm:p-5'
 
@@ -12,7 +13,7 @@ export function SettingsPage() {
   return (
     <div className="max-w-2xl space-y-5 pt-6">
       <PageTitle>Settings</PageTitle>
-      {settings.isPending && <p role="status" className="text-muted-foreground">Loading settings…</p>}
+      {settings.isPending && <LoadingStatus label="Loading settings…" />}
       {settings.isError && !settings.data && (
         <div className={panelClass}>
           <p role="alert">Could not load settings.</p>

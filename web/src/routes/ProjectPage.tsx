@@ -1,11 +1,13 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useCallback, useRef, useState } from 'react'
-import { ApiError, deleteProject, getProject, isProjectChanged, saveProjectCode, saveProjectDiagram, updateProject } from '@/api/client'
+import { ApiError, deleteProject, generateProjectDraft, getProject, getProjectDraftPreview, isProjectChanged, saveProjectCode, saveProjectDiagram, updateProject } from '@/api/client'
 import { projectStatusValues } from '@/api/types'
-import type { Project, ProjectDetailsInput, ProjectStatus } from '@/api/types'
+import type { AIDraft, Project, ProjectDetailsInput, ProjectStatus } from '@/api/types'
 import { PageTitle } from '@/components/PageTitle'
+import { LoadingStatus } from '@/components/LoadingStatus'
 import { ProjectCodePanel } from '@/components/project/ProjectCodePanel'
+import { ProjectDraftPanel } from '@/components/project/ProjectDraftPanel'
 import { DeleteProjectDialog } from '@/components/project/DeleteProjectDialog'
 import { ProjectDetailsForm } from '@/components/project/ProjectDetailsForm'
 import { ProjectNotesPanel } from '@/components/project/ProjectNotesPanel'
@@ -54,7 +56,7 @@ export function ProjectPage({ projectId }: ProjectPageProps) {
     retry: false,
   })
 
-  if (projectQuery.isPending) return <p className="mt-6 text-muted-foreground" role="status">Loading project…</p>
+  if (projectQuery.isPending) return <LoadingStatus label="Loading project…" className="mt-6" />
   if (projectQuery.error instanceof ApiError && projectQuery.error.status === 404) {
     return (
       <section>
@@ -94,6 +96,7 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
   const writing = useRef(false)
   const [saveRefused, setSaveRefused] = useState(false)
   const [reloadFailed, setReloadFailed] = useState(false)
+  const [loadingLatest, setLoadingLatest] = useState(false)
   const [editingDetails, setEditingDetails] = useState(false)
   const [headerError, setHeaderError] = useState('')
   const [deleting, setDeleting] = useState(false)
@@ -103,6 +106,16 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
   const [diagramDraft, setDiagramDraft] = useState<string | null>(null)
   const [codeDraft, setCodeDraft] = useState<string | null>(null)
   const [filenameDraft, setFilenameDraft] = useState<string | null>(null)
+  const [diagramDraftFromAI, setDiagramDraftFromAI] = useState<boolean | null>(null)
+  const [codeDraftFromAI, setCodeDraftFromAI] = useState<boolean | null>(null)
+  const [aiDraft, setAIDraft] = useState<AIDraft | null>(null)
+  const [drafting, setDrafting] = useState(false)
+  const [draftError, setDraftError] = useState<unknown>(null)
+  const draftPreviewQuery = useQuery({
+    queryKey: ['project-draft-preview', project.id],
+    queryFn: ({ signal }) => getProjectDraftPreview(project.id, signal),
+    retry: false,
+  })
 
   const busy = writesInFlight > 0
   const notesChanged = notesDraft !== null && notesDraft !== project.notes
@@ -123,7 +136,7 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
    * Runs one write with the version this screen last saw. A stale version is not an error to show
    * next to the control: it raises the "changed elsewhere" banner and resolves to nothing.
    */
-  const write = useCallback(async (request: (version: number) => Promise<Project>): Promise<Project | undefined> => {
+  const write = useCallback(async (request: (version: number) => Promise<Project>, versionOverride?: number): Promise<Project | undefined> => {
     // One write at a time: a second one would carry a version the first is about to replace.
     // A ref, because two clicks in the same tick both see `busy` as false.
     if (writing.current) return undefined
@@ -131,7 +144,8 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
     setWritesInFlight((count) => count + 1)
     try {
       // The lower of the two, in case a slow refresh put an older copy back on screen.
-      const updated = await request(Math.min(baseVersion, project.version))
+      const currentVersion = versionOverride ?? Math.min(baseVersion, project.version)
+      const updated = await request(currentVersion)
       queryClient.setQueryData(['project', project.id], updated)
       setBaseVersion(updated.version)
       setSaveRefused(false)
@@ -158,11 +172,17 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
 
   /** The user takes on the newer version. Unsaved text stays, and may now replace it. */
   async function loadLatestVersion() {
-    const latest = await onReload()
-    setReloadFailed(latest === undefined)
-    if (latest === undefined) return
-    setBaseVersion(latest.version)
-    setSaveRefused(false)
+    if (loadingLatest) return
+    setLoadingLatest(true)
+    try {
+      const latest = await onReload()
+      setReloadFailed(latest === undefined)
+      if (latest === undefined) return
+      setBaseVersion(latest.version)
+      setSaveRefused(false)
+    } finally {
+      setLoadingLatest(false)
+    }
   }
 
   function details(overrides: Partial<ProjectDetailsInput>): ProjectDetailsInput {
@@ -195,16 +215,83 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
     if (diagramDraft === null) return
     // Blank text removes the diagram. Anything else is saved exactly as typed.
     const diagram = diagramDraft.trim() === '' ? null : diagramDraft
-    const saved = await write((version) => saveProjectDiagram(project.id, version, diagram, diagram !== null && project.wiring_from_ai_draft))
-    if (saved) setDiagramDraft(null)
+    const saved = await write((version) => saveProjectDiagram(project.id, version, diagram, diagram !== null && (diagramDraftFromAI ?? project.wiring_from_ai_draft)))
+    if (saved) {
+      setDiagramDraft(null)
+      setDiagramDraftFromAI(null)
+    }
   }
 
   async function saveCode() {
     const file = { filename: filenameDraft ?? project.code_filename, code: codeDraft ?? project.code }
-    const saved = await write((version) => saveProjectCode(project.id, version, file, file.code !== '' && project.code_from_ai_draft))
+    const saved = await write((version) => saveProjectCode(project.id, version, file, file.code !== '' && (codeDraftFromAI ?? project.code_from_ai_draft)))
     if (saved) {
       setCodeDraft(null)
       setFilenameDraft(null)
+      setCodeDraftFromAI(null)
+    }
+  }
+
+  async function requestDraft() {
+    setDraftError(null)
+    setDrafting(true)
+    try {
+      const generated = await generateProjectDraft(project.id)
+      setAIDraft(generated)
+    } catch (error) {
+      setDraftError(error)
+    } finally {
+      setDrafting(false)
+    }
+  }
+
+  async function useDraft(part: 'wiring' | 'code' | 'both') {
+    if (!aiDraft) return
+    if (aiDraft.version !== baseVersion || aiDraft.version !== project.version) {
+      setSaveRefused(true)
+      return
+    }
+    const useWiring = part === 'wiring' || part === 'both'
+    const useCode = part === 'code' || part === 'both'
+    const replacesWiring = useWiring && (diagramChanged || savedDiagram !== '')
+    const replacesCode = useCode && (codeChanged || project.code !== '')
+    if ((replacesWiring || replacesCode) && !window.confirm('Replace the current wiring or code with this AI-generated draft?')) return
+    setDraftError(null)
+    let version = aiDraft.version
+    let savedWiring = false
+    try {
+      if (useWiring) {
+        const saved = await write((currentVersion) => saveProjectDiagram(project.id, currentVersion, aiDraft.diagram, true), version)
+        if (!saved) return
+        version = saved.version
+        savedWiring = true
+        setDiagramDraft(null)
+        setDiagramDraftFromAI(null)
+      }
+      if (useCode) {
+        const saved = await write((currentVersion) => saveProjectCode(project.id, currentVersion, { filename: aiDraft.filename, code: aiDraft.code }, true), version)
+        if (!saved) {
+          if (savedWiring) {
+            setCodeDraft(aiDraft.code)
+            setFilenameDraft(aiDraft.filename)
+            setCodeDraftFromAI(true)
+            setAIDraft(null)
+          }
+          return
+        }
+        setCodeDraft(null)
+        setFilenameDraft(null)
+        setCodeDraftFromAI(null)
+      }
+      setAIDraft(null)
+    } catch (error) {
+      if (savedWiring && useCode) {
+        setCodeDraft(aiDraft.code)
+        setFilenameDraft(aiDraft.filename)
+        setCodeDraftFromAI(true)
+        setAIDraft(null)
+      }
+      setDraftError(error)
     }
   }
 
@@ -231,6 +318,8 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
       <PageTitle className="mt-2.5">{project.title}</PageTitle>
       {project.description && <p className="mt-2 max-w-prose wrap-break-word text-[15px]">{project.description}</p>}
       {project.difficulty && <p className="mt-1 text-[13px] text-muted-foreground">{difficultyLabels[project.difficulty]}</p>}
+      {busy && <LoadingStatus label="Saving project changes…" className="mt-3 text-[13px]" />}
+      {deleting && <LoadingStatus label="Deleting project…" className="mt-3 text-[13px]" />}
 
       <div className="mt-3.5 flex flex-wrap items-center justify-between gap-3">
         <ToggleGroup
@@ -277,13 +366,29 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
             type="button"
             variant="outline"
             className="mt-2.5 bg-card"
+            disabled={loadingLatest}
             onClick={() => void loadLatestVersion()}
           >
-            Load latest version
+            {loadingLatest ? <LoadingStatus label="Loading latest version…" size="inline" /> : 'Load latest version'}
           </Button>
           {reloadFailed && <p className="mt-2 text-[13.5px] text-destructive">Could not load the latest version. Try again.</p>}
         </div>
       )}
+
+      <ProjectDraftPanel
+        preview={draftPreviewQuery.data}
+        previewLoading={draftPreviewQuery.isPending}
+        previewError={draftPreviewQuery.error}
+        drafting={drafting || busy}
+        draft={aiDraft}
+        draftError={draftError}
+        currentDiagram={diagramDraft ?? savedDiagram}
+        currentCode={codeDraft ?? project.code}
+        onRetryPreview={() => { setDraftError(null); void draftPreviewQuery.refetch() }}
+        onDraft={() => void requestDraft()}
+        onUse={useDraft}
+        onDiscard={() => { setAIDraft(null); setDraftError(null) }}
+      />
 
       <Tabs defaultValue="parts" className="mt-5 gap-4">
         <div className="-mx-4 overflow-x-auto border-b border-border px-4">
@@ -302,10 +407,10 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
             value={diagramDraft ?? savedDiagram}
             hasSavedDiagram={project.diagram !== null}
             hasUnsavedChanges={diagramChanged}
-            fromAiDraft={project.wiring_from_ai_draft}
+            fromAiDraft={diagramDraftFromAI ?? project.wiring_from_ai_draft}
             disabled={busy}
             onChange={setDiagramDraft}
-            onDiscard={() => setDiagramDraft(null)}
+            onDiscard={() => { setDiagramDraft(null); setDiagramDraftFromAI(null) }}
             onSave={saveDiagram}
           />
         </TabsContent>
@@ -314,11 +419,11 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
             filename={filenameDraft ?? project.code_filename}
             code={codeDraft ?? project.code}
             hasUnsavedChanges={codeChanged}
-            fromAiDraft={project.code_from_ai_draft}
+            fromAiDraft={codeDraftFromAI ?? project.code_from_ai_draft}
             disabled={busy}
             onFilenameChange={setFilenameDraft}
             onCodeChange={setCodeDraft}
-            onDiscard={() => { setCodeDraft(null); setFilenameDraft(null) }}
+            onDiscard={() => { setCodeDraft(null); setFilenameDraft(null); setCodeDraftFromAI(null) }}
             onSave={saveCode}
           />
         </TabsContent>
