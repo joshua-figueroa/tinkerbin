@@ -1,4 +1,6 @@
 import type {
+  AIProvider,
+  AISettingsInput,
   AddToInventoryInput,
   Category,
   Component,
@@ -12,6 +14,7 @@ import type {
   Project,
   ProjectDetailsInput,
   ProjectSummary,
+  Settings,
   ShortPart,
 } from './types'
 
@@ -106,6 +109,18 @@ export function adjustQuantity(id: string, delta: number): Promise<Component> {
 export async function listCategories(): Promise<Category[]> {
   const result = await request<{ categories: Category[] }>('/api/categories')
   return result.categories
+}
+
+export function getSettings(): Promise<Settings> {
+  return request<Settings>('/api/settings')
+}
+
+export function saveAISettings(input: AISettingsInput): Promise<Settings> {
+  return request<Settings>('/api/settings/ai', { method: 'PUT', body: JSON.stringify(input) })
+}
+
+export function removeAIProviderKey(provider: AIProvider): Promise<Settings> {
+  return request<Settings>(`/api/settings/ai/providers/${encodeURIComponent(provider)}/key`, { method: 'DELETE' })
 }
 
 export function getIdeasStatus(signal?: AbortSignal): Promise<IdeasStatus> {

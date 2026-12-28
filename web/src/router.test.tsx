@@ -5,7 +5,7 @@ import { expect, it, vi } from 'vitest'
 import { createAppRouter } from './router'
 
 it('marks Ideas and Components active on their routes and keeps the header action on inventory routes', async () => {
-  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ available: false, missing_setting: 'TINKERBIN_IDEAS_PROVIDER' }))))
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ available: false, missing_setting: 'provider' }))))
   const router = createAppRouter(createMemoryHistory({ initialEntries: ['/ideas'] }))
   render(<QueryClientProvider client={new QueryClient()}><RouterProvider router={router} /></QueryClientProvider>)
   expect(await screen.findByRole('heading', { name: 'Project ideas' })).toBeInTheDocument()
@@ -29,4 +29,12 @@ it('marks Projects active on the list and on a project', async () => {
   await router.navigate({ to: '/projects/$projectId', params: { projectId: 'missing' } })
   expect(await screen.findByText('Project not found')).toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Projects' })).toHaveAttribute('aria-current', 'page')
+})
+
+it('opens Settings from the main navigation', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: { code: 'internal', message: 'Broken' } }), { status: 500 })))
+  const router = createAppRouter(createMemoryHistory({ initialEntries: ['/settings'] }))
+  render(<QueryClientProvider client={new QueryClient()}><RouterProvider router={router} /></QueryClientProvider>)
+  expect(await screen.findByRole('heading', { name: 'Settings' })).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'page')
 })

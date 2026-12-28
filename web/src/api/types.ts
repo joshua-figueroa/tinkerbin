@@ -42,10 +42,42 @@ export function isCategory(value: unknown): value is Category {
   return typeof value === 'string' && categoryValues.some((category) => category === value)
 }
 
-export type IdeasProvider = 'anthropic' | 'openai' | 'gemini' | 'fake'
+export type AIProvider = 'anthropic' | 'openai' | 'gemini'
+
+/** The saved AI settings. The server says whether a key is saved but never sends the key. */
+export interface AISettings {
+  /** Empty while AI features are off. */
+  provider: AIProvider | ''
+  providers: AIProviderSettings[]
+}
+
+export interface AIProviderSettings {
+  id: AIProvider
+  has_key: boolean
+  /** Empty when the default model is used. */
+  model: string
+  default_model: string
+}
+
+export interface Settings {
+  ai: AISettings
+  /** True when the server was started with sample AI responses, which ignore `ai`. */
+  fake_ai: boolean
+  about: { version: string; copyright: string }
+}
+
+/** An empty `api_key` keeps the saved one. */
+export interface AISettingsInput {
+  provider: AIProvider | ''
+  api_key: string
+  model: string
+}
+
+export type IdeasProvider = AIProvider | 'fake'
 
 export type IdeasStatus =
-  | { available: false; provider?: IdeasProvider; missing_setting: string }
+  | { available: false; missing_setting: 'provider' }
+  | { available: false; missing_setting: 'api_key'; provider: AIProvider }
   | { available: true; provider: IdeasProvider; has_stock: boolean }
 
 export interface IdeasInput {

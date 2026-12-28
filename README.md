@@ -75,13 +75,17 @@ Code-generation tools (`sqlc`, `goose`, `buf`) are pinned in `go.mod` and run wi
 
 ## Project ideas
 
-Set `TINKERBIN_IDEAS_PROVIDER` and the matching API key in the server environment or your local `.env`, then restart Tinkerbin. Leave the model setting blank to use the default. Select `fake` for deterministic local sample ideas with no key or provider traffic. Leave the provider blank to disable Ideas.
+Open **Settings**, choose an AI provider and paste its API key. Changes apply straight away. Leave the model blank to use the default, or choose **Off** to disable Ideas.
 
-| Provider | API key | Model override | Default model | Live verification |
-| --- | --- | --- | --- | --- |
-| `anthropic` | `ANTHROPIC_API_KEY` | `ANTHROPIC_MODEL` | `claude-sonnet-5-6` | Untested |
-| `openai` | `OPENAI_API_KEY` | `OPENAI_MODEL` | `gpt-6.1-terra` | Untested |
-| `gemini` | `GEMINI_API_KEY` | `GEMINI_MODEL` | `gemini-4-neon` | Untested |
+| Provider | Default model | Live verification |
+| --- | --- | --- |
+| Anthropic Claude | `claude-sonnet-5-6` | Untested |
+| OpenAI | `gpt-6.1-terra` | Untested |
+| Google Gemini | `gemini-4-neon` | Untested |
+
+Keys are stored unencrypted in the Tinkerbin database, so treat database backups as secrets. The server never sends a saved key back to the browser. Tinkerbin has no login, so anyone who can reach it on your network can use, replace or remove the key.
+
+For development, set `TINKERBIN_FAKE_AI=true` and restart the server to get deterministic sample ideas with no key or provider traffic.
 
 Open **Ideas**, optionally add a mood, and choose a purchase allowance of zero, one or two units. Generation sends the mood, allowance and a category-balanced selection of in-stock component names, categories, part numbers and quantities to the selected provider. The selection uses temporary references and is capped at 80 rows and 24 KiB of inventory. Results are valid against the stock at submission. Each card describes an alternative project and does not reserve stock.
 

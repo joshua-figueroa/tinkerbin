@@ -50,9 +50,14 @@ export function renderWithProviders(ui: ReactElement) {
       return <p>Project stub {projectRoute.useParams().projectId}</p>
     },
   })
+  const settingsRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/settings',
+    component: () => <p>Settings stub</p>,
+  })
   const router = createRouter({
     routeTree: rootRoute.addChildren([
-      pageUnderTestRoute, componentsRoute, newComponentRoute, editComponentRoute, projectsRoute, projectRoute,
+      pageUnderTestRoute, componentsRoute, newComponentRoute, editComponentRoute, projectsRoute, projectRoute, settingsRoute,
     ]),
     history: createMemoryHistory({ initialEntries: ['/'] }),
   })

@@ -25,9 +25,14 @@ beforeEach(() => {
 })
 
 describe('Project ideas', () => {
-  it.each(['TINKERBIN_IDEAS_PROVIDER', 'ANTHROPIC_API_KEY'])('shows setup for %s', async (setting) => {
-    visit({ available: false, missing_setting: setting })
-    expect(await screen.findByText(setting)).toBeInTheDocument()
+  it.each([
+    [{ missing_setting: 'provider' }, 'Choose an AI provider and add its API key in Settings.'],
+    [{ missing_setting: 'api_key', provider: 'openai' }, 'Add your OpenAI API key in Settings.'],
+  ])('points to Settings for %o', async (status, message) => {
+    visit({ available: false, ...status })
+    const link = await screen.findByRole('link', { name: 'Settings' })
+    expect(link).toHaveAttribute('href', '/settings')
+    expect(link.closest('p')).toHaveTextContent(message)
     expect(screen.queryByRole('button', { name: 'Generate ideas' })).not.toBeInTheDocument()
     expect(submissions()).toHaveLength(0)
   })
@@ -86,11 +91,11 @@ describe('Project ideas', () => {
 
   it('defaults to owned parts, gives a safe error and allows explicit retry', async () => {
     visit()
-    fetchAPI.mockResolvedValueOnce(json({ error: { code: 'provider_key_rejected', message: 'Check the selected provider’s API key and restart Tinkerbin' } }, 502))
+    fetchAPI.mockResolvedValueOnce(json({ error: { code: 'provider_key_rejected', message: 'The provider rejected the API key. Check it in Settings' } }, 502))
     const button = await screen.findByRole('button', { name: 'Generate ideas' })
     expect(screen.getByRole('radio', { name: 'Only parts I own' })).toBeChecked()
     fireEvent.click(button)
-    expect(await screen.findByRole('alert')).toHaveTextContent('Check the selected provider’s API key')
+    expect(await screen.findByRole('alert')).toHaveTextContent('The provider rejected the API key')
     expect(submissions()[0]?.[1]?.body).toBe(JSON.stringify({ max_extra_parts: 0 }))
     expect(screen.getByRole('button', { name: 'Generate again' })).toBeEnabled()
   })

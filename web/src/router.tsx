@@ -10,6 +10,7 @@ import { NewComponentPage } from './routes/NewComponentPage'
 import { IdeasPage } from './routes/IdeasPage'
 import { ProjectPage } from './routes/ProjectPage'
 import { ProjectsPage } from './routes/ProjectsPage'
+import { SettingsPage } from './routes/SettingsPage'
 
 const navClass = 'rounded-sm px-2.5 py-2 text-sm font-medium outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring aria-[current=page]:bg-muted aria-[current=page]:font-semibold'
 
@@ -29,6 +30,7 @@ function RootLayout() {
             <Link className={navClass} to="/components">Components</Link>
             <Link className={navClass} to="/ideas">Ideas</Link>
             <Link className={navClass} to="/projects" activeOptions={{ exact: false }}>Projects</Link>
+            <Link className={navClass} to="/settings">Settings</Link>
           </nav>
           {isInventory && (
             <Button asChild className="col-start-2 row-start-1 sm:col-start-3">
@@ -118,8 +120,14 @@ const projectRoute = createRoute({
   },
 })
 
+const settingsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/settings',
+  component: SettingsPage,
+})
+
 const routeTree = rootRoute.addChildren([
-  indexRoute, componentsRoute, newComponentRoute, editComponentRoute, ideasRoute, projectsRoute, projectRoute,
+  indexRoute, componentsRoute, newComponentRoute, editComponentRoute, ideasRoute, projectsRoute, projectRoute, settingsRoute,
 ])
 
 export function createAppRouter(history?: RouterHistory) {

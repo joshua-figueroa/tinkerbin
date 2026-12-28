@@ -9,13 +9,7 @@ import { PageTitle } from '@/components/PageTitle'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-
-const providerNames: Record<IdeasProvider, string> = {
-  anthropic: 'Anthropic Claude',
-  openai: 'OpenAI',
-  gemini: 'Google Gemini',
-  fake: 'Local fake provider',
-}
+import { aiProviderNames } from '@/lib/aiProviders'
 
 const allowances = [
   { value: 0, label: 'Only parts I own' },
@@ -46,7 +40,12 @@ export function IdeasPage() {
       {status.isSuccess && !status.data.available && (
         <section className={panelClass}>
           <h2 className="font-semibold">Set up Ideas</h2>
-          <p className="mt-1 text-muted-foreground">Set <code className="font-mono break-all">{status.data.missing_setting}</code> on the server and restart Tinkerbin.</p>
+          <p className="mt-1 text-muted-foreground">
+            {status.data.missing_setting === 'api_key'
+              ? `Add your ${aiProviderNames[status.data.provider]} API key in `
+              : 'Choose an AI provider and add its API key in '}
+            <Link className="font-semibold text-foreground underline underline-offset-4" to="/settings">Settings</Link>.
+          </p>
         </section>
       )}
       {status.isSuccess && status.data.available && (
@@ -91,7 +90,7 @@ function IdeasGenerator({ provider }: { provider: IdeasProvider }) {
       <form className={`space-y-4 ${panelClass}`} onSubmit={submit}>
         <p className="text-sm text-muted-foreground">
           {provider === 'fake' ? 'The local fake provider uses sample responses.' : (
-            <>Generation sends your mood, purchase allowance, and up to 80 in-stock component names, categories, part numbers and quantities to <strong>{providerNames[provider]}</strong>, with temporary references and a 24 KiB inventory limit.</>
+            <>Generation sends your mood, purchase allowance, and up to 80 in-stock component names, categories, part numbers and quantities to <strong>{aiProviderNames[provider]}</strong>, with temporary references and a 24 KiB inventory limit.</>
           )}
         </p>
         <div className="space-y-1.5">
