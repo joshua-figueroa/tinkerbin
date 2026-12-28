@@ -1,0 +1,29 @@
+[project]
+name = "tinkerbin-vision"
+version = "0.1.0"
+description = "Stateless vision service for Tinkerbin"
+requires-python = ">=3.12"
+dependencies = [
+  "grpcio>=1.76.0,<2",
+  "protobuf>=7.36.2,<8",
+]
+
+[dependency-groups]
+dev = [
+  "grpcio-tools>=1.76.0,<2",
+  "pytest>=8.3,<10",
+  "ruff>=0.14,<1",
+]
+
+[build-system]
+requires = ["uv_build>=0.9.0,<0.10.0"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+pythonpath = ["src", "gen"]
+
+[tool.ruff]
+exclude = ["gen"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
