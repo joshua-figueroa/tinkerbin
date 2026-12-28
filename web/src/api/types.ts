@@ -13,6 +13,15 @@ export const categoryValues = [
 
 export type Category = (typeof categoryValues)[number]
 
+/** One page of the inventory list, with totals that cover every match rather than just this page. */
+export interface ComponentPage {
+  components: Component[]
+  total_kinds: number
+  total_pieces: number
+  /** How many of the search's matches are in each category, whichever category is selected. */
+  kinds_by_category: Partial<Record<Category, number>>
+}
+
 export interface Component {
   id: string
   name: string

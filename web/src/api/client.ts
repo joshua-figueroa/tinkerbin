@@ -6,6 +6,7 @@ import type {
   Component,
   ComponentDetails,
   ComponentInput,
+  ComponentPage,
   ComponentProjectUse,
   IdeaHistoryPage,
   IdeasInput,
@@ -80,6 +81,20 @@ export async function listComponents(filter: { q?: string; category?: Category }
   const query = params.toString()
   const result = await request<{ components: Component[] }>(`/api/components${query ? `?${query}` : ''}`)
   return result.components
+}
+
+export function listComponentPage(filter: {
+  q?: string
+  category?: Category
+  page: number
+  pageSize: number
+}): Promise<ComponentPage> {
+  const params = new URLSearchParams()
+  if (filter.q) params.set('q', filter.q)
+  if (filter.category) params.set('category', filter.category)
+  params.set('page', String(filter.page))
+  params.set('page_size', String(filter.pageSize))
+  return request<ComponentPage>(`/api/components?${params.toString()}`)
 }
 
 export function getComponent(id: string): Promise<Component> {

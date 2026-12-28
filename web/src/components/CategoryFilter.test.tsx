@@ -33,3 +33,10 @@ test('returns to All when the active category is chosen again', async () => {
   expect(onChange).toHaveBeenLastCalledWith(undefined)
   expect(onChange).toHaveBeenCalledTimes(2)
 })
+
+test('shows how many kinds each chip holds and totals them on All', () => {
+  render(<CategoryFilter categories={categories} value={undefined} onChange={() => {}} counts={{ sensor: 3 }} />)
+  expect(screen.getByRole('radio', { name: 'All, 3 kinds' })).toBeInTheDocument()
+  expect(screen.getByRole('radio', { name: 'sensor, 3 kinds' })).toBeInTheDocument()
+  expect(screen.getByRole('radio', { name: 'passive, 0 kinds' })).toBeInTheDocument()
+})

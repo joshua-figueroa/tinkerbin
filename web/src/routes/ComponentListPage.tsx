@@ -1,33 +1,44 @@
-import { useEffect, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useEffect, useRef, useState } from 'react'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { listCategories, listComponents } from '@/api/client'
-import type { Category, Component } from '@/api/types'
+import { listCategories, listComponentPage } from '@/api/client'
+import type { Category, Component, ComponentPage } from '@/api/types'
 import { CategoryBand } from '@/components/CategoryBand'
 import { CategoryFilter } from '@/components/CategoryFilter'
 import { PageTitle } from '@/components/PageTitle'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { inventorySummaryText, summarizeInventory } from '@/lib/inventorySummary'
+import { inventorySummaryText } from '@/lib/inventorySummary'
+
+/** How many components one page of the list shows. The server allows up to 100. */
+export const componentsPerPage = 25
 
 interface ComponentListPageProps {
   q: string
   category?: Category
+  /** The page being shown, counting from 1. */
+  page: number
   onSearchChange: (query: string) => void
   onCategoryChange: (category: Category | undefined) => void
+  onPageChange: (page: number) => void
 }
 
 export function ComponentListPage({
   q,
   category,
+  page,
   onSearchChange,
   onCategoryChange,
+  onPageChange,
 }: ComponentListPageProps) {
   const [draftQuery, setDraftQuery] = useState(q)
+  const listTopRef = useRef<HTMLDivElement>(null)
   const componentsQuery = useQuery({
-    queryKey: ['components', q, category],
-    queryFn: () => listComponents({ q, category }),
+    queryKey: ['components', 'page', q, category, page],
+    queryFn: () => listComponentPage({ q, category, page, pageSize: componentsPerPage }),
+    // Keeps the previous page on screen while the next one loads, so the table does not blink.
+    placeholderData: keepPreviousData,
   })
   const categoriesQuery = useQuery({
     queryKey: ['categories'],
@@ -42,20 +53,36 @@ export function ComponentListPage({
     return () => window.clearTimeout(timeout)
   }, [draftQuery, onSearchChange, q])
 
+  const componentPage = componentsQuery.isPlaceholderData ? undefined : componentsQuery.data
+  const lastPage = componentPage ? pageCount(componentPage.total_kinds) : undefined
+  // A page past the end, from an old link or after deleting the last part on it, falls back to
+  // the last page that has anything on it.
+  useEffect(() => {
+    if (lastPage !== undefined && page > lastPage) onPageChange(lastPage)
+  }, [lastPage, onPageChange, page])
+
   function clearFilter() {
     setDraftQuery('')
     onSearchChange('')
     onCategoryChange(undefined)
   }
 
-  const components = componentsQuery.data
+  function turnToPage(nextPage: number) {
+    onPageChange(nextPage)
+    // The controls sit under the table, so bring the top of the new page back into view.
+    listTopRef.current?.scrollIntoView({ block: 'start' })
+  }
+
+  // Unlike `componentPage`, this may be the previous page, still shown while the next one loads.
+  const shown = componentsQuery.data
+  const pastTheEnd = shown !== undefined && shown.components.length === 0 && shown.total_kinds > 0
 
   return (
     <section>
       <PageTitle className="mt-[22px]">Components</PageTitle>
       {/* The summary keeps its line while loading so the controls below do not jump. */}
       <div className="mt-1 mb-4 min-h-5">
-        {components && <InventorySummaryLine components={components} filtered={filtered} />}
+        {shown && <InventorySummaryLine componentPage={shown} filtered={filtered} />}
       </div>
 
       <label className="sr-only" htmlFor="component-search">Search components</label>
@@ -66,22 +93,45 @@ export function ComponentListPage({
         onChange={(event) => setDraftQuery(event.currentTarget.value)}
         placeholder="Search by name or part number"
       />
-      <div className="mt-3 mb-4">
-        <CategoryFilter categories={categoriesQuery.data ?? []} value={category} onChange={onCategoryChange} />
+      <div className="mt-3 mb-4 scroll-mt-3" ref={listTopRef}>
+        <CategoryFilter
+          categories={categoriesQuery.data ?? []}
+          value={category}
+          onChange={onCategoryChange}
+          counts={shown?.kinds_by_category}
+        />
       </div>
 
       {componentsQuery.isPending && <p className="text-muted-foreground">Loading components…</p>}
       {componentsQuery.error && <p className="text-destructive" role="alert">{componentsQuery.error.message}</p>}
-      {components?.length === 0 && (
+      {shown?.total_kinds === 0 && (
         filtered ? <NoMatches onClearFilter={clearFilter} /> : <EmptyBin />
       )}
-      {components && components.length > 0 && <ComponentTable components={components} />}
+      {shown && shown.components.length > 0 && (
+        <>
+          <ComponentTable components={shown.components} />
+          <ListPagination
+            page={page}
+            shownCount={shown.components.length}
+            totalKinds={shown.total_kinds}
+            onPageChange={turnToPage}
+          />
+        </>
+      )}
+      {pastTheEnd && <p className="text-muted-foreground">Loading components…</p>}
     </section>
   )
 }
 
-function InventorySummaryLine({ components, filtered }: { components: Component[]; filtered: boolean }) {
-  const sentence = inventorySummaryText(summarizeInventory(components), filtered)
+function pageCount(totalKinds: number): number {
+  return Math.max(1, Math.ceil(totalKinds / componentsPerPage))
+}
+
+function InventorySummaryLine({ componentPage, filtered }: { componentPage: ComponentPage; filtered: boolean }) {
+  const sentence = inventorySummaryText(
+    { kinds: componentPage.total_kinds, pieces: componentPage.total_pieces },
+    filtered,
+  )
   // Splitting on a capture group keeps the numbers, at the odd indexes, so they can be emphasised.
   const parts = sentence.split(/(\d+)/)
   return (
@@ -114,30 +164,30 @@ function NoMatches({ onClearFilter }: { onClearFilter: () => void }) {
   )
 }
 
-const detailHeadClassName = 'hidden h-[34px] px-1.5 font-medium text-muted-foreground sm:table-cell'
-const detailCellClassName = 'hidden truncate px-1.5 py-0 sm:table-cell'
+const headClassName = 'h-[34px] font-medium text-muted-foreground'
 const monoClassName = 'font-mono text-[12.5px] tracking-[-0.01em]'
 
+/**
+ * The parts list. Quantity leads, as on a bill of materials, so it sits beside the name it belongs
+ * to. Category and part number share a second line under the name rather than taking columns:
+ * the band already carries the category, and most parts have no part number.
+ */
 function ComponentTable({ components }: { components: Component[] }) {
   return (
     <div className="overflow-hidden rounded-lg border border-border bg-card">
       <Table className="table-fixed text-sm">
         <colgroup>
           <col className="w-1.5" />
+          <col className="w-[54px]" />
           <col />
-          <col className="hidden w-[24%] sm:table-column" />
-          <col className="hidden w-[19%] sm:table-column" />
-          <col className="hidden w-[15%] sm:table-column" />
-          <col className="w-[62px] sm:w-[66px]" />
+          <col className="hidden w-[26%] sm:table-column" />
         </colgroup>
         <TableHeader className="[&_tr]:border-row">
           <TableRow className="bg-header text-[12.5px] hover:bg-header">
             <TableHead className="h-[34px] p-0"><span className="sr-only">Category colour</span></TableHead>
-            <TableHead className="h-[34px] pr-1.5 pl-3 font-medium text-muted-foreground">Name</TableHead>
-            <TableHead className={detailHeadClassName}>Part number</TableHead>
-            <TableHead className={detailHeadClassName}>Category</TableHead>
-            <TableHead className={detailHeadClassName}>Location</TableHead>
-            <TableHead className="h-[34px] pr-3 pl-1.5 text-right font-medium text-muted-foreground sm:pr-3.5">Qty</TableHead>
+            <TableHead className={`${headClassName} pr-2 pl-1.5 text-right`}>Qty</TableHead>
+            <TableHead className={`${headClassName} pr-1.5 pl-2`}>Name</TableHead>
+            <TableHead className={`${headClassName} hidden pr-3.5 pl-1.5 sm:table-cell`}>Location</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -149,17 +199,20 @@ function ComponentTable({ components }: { components: Component[] }) {
 }
 
 function ComponentRow({ component }: { component: Component }) {
-  const phoneDetails: string[] = []
-  if (component.part_number) phoneDetails.push(component.part_number)
-  if (component.location) phoneDetails.push(`drawer ${component.location}`)
-
   return (
     // `relative` makes the row the box that the name link's overlay stretches across.
-    <TableRow className="relative h-[54px] border-row hover:bg-muted/60 sm:h-[42px]">
+    <TableRow className="relative h-[52px] border-row hover:bg-muted/60">
       <TableCell className="relative p-0">
         <CategoryBand category={component.category} className="absolute inset-y-0 left-0" />
       </TableCell>
-      <TableCell className="py-0 pr-1.5 pl-3">
+      <TableCell className="py-0 pr-2 pl-1.5 text-right font-mono text-sm font-medium">
+        {component.quantity === 0 ? (
+          <span className="-mr-1.5 inline-block rounded-[2px] border-b-2 border-warning bg-warning-surface px-1.5 pt-px">
+            0<span className="sr-only">, out of stock</span>
+          </span>
+        ) : component.quantity}
+      </TableCell>
+      <TableCell className="py-0 pr-1.5 pl-2">
         <Link
           className="block truncate font-semibold outline-none after:absolute after:inset-0 focus-visible:after:rounded-[3px] focus-visible:after:border focus-visible:after:border-primary focus-visible:after:ring-[3px] focus-visible:after:ring-primary/20 focus-visible:after:ring-inset"
           to="/components/$componentId"
@@ -168,28 +221,55 @@ function ComponentRow({ component }: { component: Component }) {
         >
           {component.name}
         </Link>
-        {phoneDetails.length > 0 && (
-          <span className="block truncate text-[12.5px] text-muted-foreground sm:hidden">
-            {component.part_number && <span className={monoClassName}>{component.part_number}</span>}
-            {component.part_number && component.location && ', '}
-            {component.location && <>drawer <span className={monoClassName}>{component.location}</span></>}
-          </span>
-        )}
+        <span className="block truncate text-[12.5px] text-muted-foreground">
+          {component.category}
+          {component.part_number && <> · <span className={monoClassName}>{component.part_number}</span></>}
+          {/* The location has its own column from the `sm` breakpoint up. */}
+          {component.location && (
+            <span className="sm:hidden"> · drawer <span className={monoClassName}>{component.location}</span></span>
+          )}
+        </span>
       </TableCell>
-      <TableCell className={`${detailCellClassName} ${monoClassName}`}>
-        {component.part_number || <span className="text-muted-foreground">—</span>}
-      </TableCell>
-      <TableCell className={`${detailCellClassName} text-muted-foreground`}>{component.category}</TableCell>
-      <TableCell className={`${detailCellClassName} ${monoClassName}`}>
+      <TableCell className={`hidden truncate py-0 pr-3.5 pl-1.5 sm:table-cell ${monoClassName}`}>
         {component.location || <span className="text-muted-foreground">—</span>}
       </TableCell>
-      <TableCell className="py-0 pr-3 pl-1.5 text-right font-mono text-sm font-medium sm:pr-3.5">
-        {component.quantity === 0 ? (
-          <span className="-mr-1.5 inline-block rounded-[2px] border-b-2 border-warning bg-warning-surface px-1.5 pt-px">
-            0<span className="sr-only">, out of stock</span>
-          </span>
-        ) : component.quantity}
-      </TableCell>
     </TableRow>
+  )
+}
+
+interface ListPaginationProps {
+  page: number
+  /** How many components are on the page being shown. */
+  shownCount: number
+  totalKinds: number
+  onPageChange: (page: number) => void
+}
+
+/** The range being shown and the Previous/Next controls. Nothing at all when one page holds everything. */
+function ListPagination({ page, shownCount, totalKinds, onPageChange }: ListPaginationProps) {
+  const lastPage = pageCount(totalKinds)
+  if (lastPage === 1) return null
+  const firstShown = (page - 1) * componentsPerPage + 1
+  const lastShown = firstShown + shownCount - 1
+
+  return (
+    <nav aria-label="Pages of components" className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+      <p className="text-[13px] text-muted-foreground" data-testid="page-range">
+        Showing <span className={`${monoClassName} text-foreground`}>{firstShown}–{lastShown}</span> of{' '}
+        <span className={`${monoClassName} text-foreground`}>{totalKinds}</span>
+      </p>
+      <div className="flex items-center gap-2.5">
+        <Button type="button" variant="outline" size="sm" disabled={page <= 1} onClick={() => onPageChange(page - 1)}>
+          Previous
+        </Button>
+        <span className="text-[13px] text-muted-foreground" aria-current="page">
+          Page <span className={`${monoClassName} text-foreground`}>{page}</span> of{' '}
+          <span className={`${monoClassName} text-foreground`}>{lastPage}</span>
+        </span>
+        <Button type="button" variant="outline" size="sm" disabled={page >= lastPage} onClick={() => onPageChange(page + 1)}>
+          Next
+        </Button>
+      </div>
+    </nav>
   )
 }

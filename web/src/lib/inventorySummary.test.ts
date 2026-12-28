@@ -1,10 +1,5 @@
 import { expect, test } from 'vitest'
-import { inventorySummaryText, summarizeInventory } from './inventorySummary'
-
-test('counts kinds and pieces', () => {
-  expect(summarizeInventory([{ quantity: 4 }, { quantity: 0 }, { quantity: 200 }]))
-    .toEqual({ kinds: 3, pieces: 204 })
-})
+import { inventorySummaryText } from './inventorySummary'
 
 test.each([
   [{ kinds: 42, pieces: 613 }, false, '42 kinds of part, 613 pieces in the bin'],

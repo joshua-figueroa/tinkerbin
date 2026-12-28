@@ -1,14 +1,6 @@
-import type { Component } from '@/api/types'
-
 export interface InventorySummary {
   kinds: number
   pieces: number
-}
-
-export function summarizeInventory(components: Pick<Component, 'quantity'>[]): InventorySummary {
-  let pieces = 0
-  for (const component of components) pieces += component.quantity
-  return { kinds: components.length, pieces }
 }
 
 export function inventorySummaryText(summary: InventorySummary, filtered: boolean): string {

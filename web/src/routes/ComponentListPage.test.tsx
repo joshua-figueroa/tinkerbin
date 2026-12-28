@@ -1,14 +1,15 @@
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, test, vi } from 'vitest'
-import { listCategories, listComponents } from '@/api/client'
+import { listCategories, listComponentPage } from '@/api/client'
+import type { Component, ComponentPage } from '@/api/types'
 import { makeComponent } from '@/test/fixtures'
 import { renderWithProviders } from '@/test/renderWithProviders'
 import { ComponentListPage } from './ComponentListPage'
 
 vi.mock('@/api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/client')>()),
-  listComponents: vi.fn(),
+  listComponentPage: vi.fn(),
   listCategories: vi.fn(),
 }))
 
@@ -16,21 +17,40 @@ const nano = makeComponent({ id: 'a', name: 'Arduino Nano', category: 'microcont
 const holder = makeComponent({ id: 'b', name: '18650 battery holder', category: 'power', quantity: 0 })
 
 beforeEach(() => {
-  vi.mocked(listComponents).mockReset()
+  vi.mocked(listComponentPage).mockReset()
   vi.mocked(listCategories).mockReset().mockResolvedValue(['microcontroller', 'power'])
 })
+
+/** A server reply holding `components`, with totals that default to just those components. */
+function pageOf(components: Component[], totals: Partial<ComponentPage> = {}): ComponentPage {
+  const kindsByCategory: ComponentPage['kinds_by_category'] = {}
+  let pieces = 0
+  for (const component of components) {
+    kindsByCategory[component.category] = (kindsByCategory[component.category] ?? 0) + 1
+    pieces += component.quantity
+  }
+  return { components, total_kinds: components.length, total_pieces: pieces, kinds_by_category: kindsByCategory, ...totals }
+}
 
 function renderList(props: Partial<Parameters<typeof ComponentListPage>[0]> = {}) {
   const onSearchChange = vi.fn()
   const onCategoryChange = vi.fn()
+  const onPageChange = vi.fn()
   renderWithProviders(
-    <ComponentListPage q="" onSearchChange={onSearchChange} onCategoryChange={onCategoryChange} {...props} />,
+    <ComponentListPage
+      q=""
+      page={1}
+      onSearchChange={onSearchChange}
+      onCategoryChange={onCategoryChange}
+      onPageChange={onPageChange}
+      {...props}
+    />,
   )
-  return { onSearchChange, onCategoryChange }
+  return { onSearchChange, onCategoryChange, onPageChange }
 }
 
 test('lists components with a summary', async () => {
-  vi.mocked(listComponents).mockResolvedValue([nano, holder])
+  vi.mocked(listComponentPage).mockResolvedValue(pageOf([nano, holder]))
   renderList()
   expect(await screen.findByRole('link', { name: 'Arduino Nano' })).toBeInTheDocument()
   expect(screen.getByRole('link', { name: '18650 battery holder' })).toBeInTheDocument()
@@ -38,7 +58,7 @@ test('lists components with a summary', async () => {
 })
 
 test('marks zero stock', async () => {
-  vi.mocked(listComponents).mockResolvedValue([nano, holder])
+  vi.mocked(listComponentPage).mockResolvedValue(pageOf([nano, holder]))
   renderList()
   const emptyRow = (await screen.findByRole('link', { name: '18650 battery holder' })).closest('tr')
   if (!emptyRow) throw new Error('the component link is not inside a table row')
@@ -49,14 +69,14 @@ test('marks zero stock', async () => {
 })
 
 test('shows the empty-bin state', async () => {
-  vi.mocked(listComponents).mockResolvedValue([])
+  vi.mocked(listComponentPage).mockResolvedValue(pageOf([]))
   renderList()
   expect(await screen.findByRole('heading', { name: 'Your bin is empty' })).toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Add component' })).toBeInTheDocument()
 })
 
 test('shows the no-matches state when a filter is active', async () => {
-  vi.mocked(listComponents).mockResolvedValue([])
+  vi.mocked(listComponentPage).mockResolvedValue(pageOf([]))
   const { onSearchChange, onCategoryChange } = renderList({ q: 'zzz' })
   expect(await screen.findByRole('heading', { name: 'No components match' })).toBeInTheDocument()
   expect(screen.queryByText('Your bin is empty')).not.toBeInTheDocument()
@@ -66,8 +86,67 @@ test('shows the no-matches state when a filter is active', async () => {
 })
 
 test('shows the request error', async () => {
-  vi.mocked(listComponents).mockRejectedValue(new Error('The bench is on fire'))
+  vi.mocked(listComponentPage).mockRejectedValue(new Error('The bench is on fire'))
   renderList()
   expect(await screen.findByRole('alert')).toHaveTextContent('The bench is on fire')
   expect(screen.queryByTestId('inventory-summary')).not.toBeInTheDocument()
+})
+
+test('puts the category and part number under the name', async () => {
+  const sensor = makeComponent({ id: 'c', name: 'Ultrasonic sensor', category: 'power', part_number: 'HC-SR04' })
+  vi.mocked(listComponentPage).mockResolvedValue(pageOf([nano, sensor]))
+  renderList()
+  const row = (await screen.findByRole('link', { name: 'Ultrasonic sensor' })).closest('tr')
+  if (!row) throw new Error('the component link is not inside a table row')
+  expect(within(row).getByText(/power/)).toBeInTheDocument()
+  expect(within(row).getByText('HC-SR04')).toBeInTheDocument()
+  expect(screen.queryByRole('columnheader', { name: 'Category' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('columnheader', { name: 'Part number' })).not.toBeInTheDocument()
+})
+
+test('counts the whole bin on the chips and in the summary, not just the page', async () => {
+  vi.mocked(listComponentPage).mockResolvedValue(pageOf([nano, holder], {
+    total_kinds: 60,
+    total_pieces: 310,
+    kinds_by_category: { microcontroller: 48, power: 12 },
+  }))
+  renderList()
+  expect(await screen.findByTestId('inventory-summary')).toHaveTextContent('60 kinds of part, 310 pieces in the bin')
+  expect(screen.getByRole('radio', { name: 'All, 60 kinds' })).toBeChecked()
+  expect(screen.getByRole('radio', { name: 'microcontroller, 48 kinds' })).toBeInTheDocument()
+  expect(screen.getByRole('radio', { name: 'power, 12 kinds' })).toBeInTheDocument()
+})
+
+test('asks the server for the page in the address and turns pages', async () => {
+  vi.mocked(listComponentPage).mockResolvedValue(pageOf([nano, holder], { total_kinds: 52 }))
+  const { onPageChange } = renderList({ page: 2, q: 'ar', category: 'power' })
+  expect(await screen.findByTestId('page-range')).toHaveTextContent('Showing 26–27 of 52')
+  expect(listComponentPage).toHaveBeenCalledWith({ q: 'ar', category: 'power', page: 2, pageSize: 25 })
+  expect(screen.getByText(/^Page/)).toHaveTextContent('Page 2 of 3')
+
+  await userEvent.click(screen.getByRole('button', { name: 'Next' }))
+  expect(onPageChange).toHaveBeenLastCalledWith(3)
+  await userEvent.click(screen.getByRole('button', { name: 'Previous' }))
+  expect(onPageChange).toHaveBeenLastCalledWith(1)
+})
+
+test('disables Previous on the first page and Next on the last', async () => {
+  vi.mocked(listComponentPage).mockResolvedValue(pageOf([nano, holder], { total_kinds: 27 }))
+  renderList({ page: 1 })
+  expect(await screen.findByRole('button', { name: 'Previous' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled()
+})
+
+test('shows no page controls when everything fits on one page', async () => {
+  vi.mocked(listComponentPage).mockResolvedValue(pageOf([nano, holder]))
+  renderList()
+  expect(await screen.findByRole('link', { name: 'Arduino Nano' })).toBeInTheDocument()
+  expect(screen.queryByRole('navigation', { name: 'Pages of components' })).not.toBeInTheDocument()
+})
+
+test('falls back to the last page when the address points past the end', async () => {
+  vi.mocked(listComponentPage).mockResolvedValue(pageOf([], { total_kinds: 30, total_pieces: 30 }))
+  const { onPageChange } = renderList({ page: 9 })
+  await vi.waitFor(() => expect(onPageChange).toHaveBeenCalledWith(2))
+  expect(screen.queryByText('Your bin is empty')).not.toBeInTheDocument()
 })

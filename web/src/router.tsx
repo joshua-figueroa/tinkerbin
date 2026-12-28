@@ -60,25 +60,33 @@ const indexRoute = createRoute({
 const componentsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/components',
-  validateSearch: (search: { q?: string; category?: Category } & SearchSchemaInput) => ({
-    q: typeof search.q === 'string' ? search.q : '',
+  // Defaults are left out of the result so they stay out of the address bar: no `?q=` or `?page=1`.
+  validateSearch: (search: { q?: string; category?: Category; page?: number } & SearchSchemaInput) => ({
+    q: typeof search.q === 'string' && search.q !== '' ? search.q : undefined,
     category: isCategory(search.category) ? search.category : undefined,
+    page: typeof search.page === 'number' && Number.isInteger(search.page) && search.page > 1 ? search.page : undefined,
   }),
   component: function InventoryListRoute() {
     const search = componentsRoute.useSearch()
     const navigate = useNavigate({ from: '/components' })
+    // A new search or category starts again from the first page.
     const onSearchChange = useCallback((q: string) => {
-      void navigate({ search: (current) => ({ ...current, q }) })
+      void navigate({ search: (current) => ({ ...current, q: q === '' ? undefined : q, page: undefined }) })
     }, [navigate])
     const onCategoryChange = useCallback((category: Category | undefined) => {
-      void navigate({ search: (current) => ({ ...current, category }) })
+      void navigate({ search: (current) => ({ ...current, category, page: undefined }) })
+    }, [navigate])
+    const onPageChange = useCallback((page: number) => {
+      void navigate({ search: (current) => ({ ...current, page: page > 1 ? page : undefined }) })
     }, [navigate])
     return (
       <ComponentListPage
-        q={search.q}
+        q={search.q ?? ''}
         category={search.category}
+        page={search.page ?? 1}
         onSearchChange={onSearchChange}
         onCategoryChange={onCategoryChange}
+        onPageChange={onPageChange}
       />
     )
   },
