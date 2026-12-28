@@ -102,6 +102,16 @@ export interface IdeasResult {
   inventory_limited: boolean
 }
 
+export interface IdeaGeneration extends IdeasResult {
+  id: string
+  created_at: string
+}
+
+export interface IdeaHistoryPage {
+  generations: IdeaGeneration[]
+  next_cursor?: string
+}
+
 export const projectStatusValues = ['planned', 'building', 'finished'] as const
 export type ProjectStatus = (typeof projectStatusValues)[number]
 

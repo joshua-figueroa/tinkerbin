@@ -7,6 +7,7 @@ import type {
   ComponentDetails,
   ComponentInput,
   ComponentProjectUse,
+  IdeaHistoryPage,
   IdeasInput,
   IdeasResult,
   IdeasStatus,
@@ -126,6 +127,11 @@ export function removeAIProviderKey(provider: AIProvider): Promise<Settings> {
 
 export function getIdeasStatus(signal?: AbortSignal): Promise<IdeasStatus> {
   return request<IdeasStatus>('/api/ideas/status', { signal })
+}
+
+export function getIdeaHistory(before?: string, signal?: AbortSignal): Promise<IdeaHistoryPage> {
+  const query = before === undefined ? '' : `?before=${encodeURIComponent(before)}`
+  return request<IdeaHistoryPage>(`/api/ideas/history${query}`, { signal })
 }
 
 export function generateIdeas(input: IdeasInput, signal?: AbortSignal): Promise<IdeasResult> {

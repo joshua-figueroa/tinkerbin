@@ -4,6 +4,15 @@ import { IdeasPage } from './IdeasPage'
 import { renderWithProviders } from '@/test/renderWithProviders'
 
 const fetchAPI = vi.fn<typeof fetch>()
+const idea = {
+  title: 'Garden base station', description: 'Read a sensor on your bench.', difficulty: 'beginner',
+  owned_parts: [{ component_id: 'component-1', category: 'microcontroller', name: 'Board', quantity: 2 }],
+  purchases: [{ name: 'LED', quantity: 1 }],
+}
+
+const requests = vi.fn<typeof fetch>()
+const historyRead = vi.fn<typeof fetch>()
+const batch = { id: 'batch', created_at: '2026-12-28T00:00:00Z', inventory_limited: false, ideas: [idea] }
 const ready = { available: true, provider: 'anthropic', has_stock: true }
 
 function json(body: unknown, status = 200) {
@@ -11,16 +20,24 @@ function json(body: unknown, status = 200) {
 }
 
 function visit(status: unknown = ready) {
-  fetchAPI.mockResolvedValueOnce(json(status))
+  requests.mockResolvedValueOnce(json(status))
   renderWithProviders(<IdeasPage />)
 }
 
 function submissions() {
-  return fetchAPI.mock.calls.filter(([url]) => url === '/api/ideas/generate')
+  return requests.mock.calls.filter(([url]) => url === '/api/ideas/generate')
 }
 
 beforeEach(() => {
   fetchAPI.mockReset()
+  requests.mockReset()
+  historyRead.mockReset().mockImplementation(async () => json({ generations: [batch] }))
+  fetchAPI.mockImplementation((url, init) => {
+    if (String(url).startsWith('/api/ideas/history') && (!init?.method || init.method === 'GET')) {
+      return historyRead(url, init)
+    }
+    return requests(url, init)
+  })
   vi.stubGlobal('fetch', fetchAPI)
 })
 
@@ -34,28 +51,32 @@ describe('Project ideas', () => {
     expect(link).toHaveAttribute('href', '/settings')
     expect(link.closest('p')).toHaveTextContent(message)
     expect(screen.queryByRole('button', { name: 'Generate ideas' })).not.toBeInTheDocument()
+    expect(await screen.findByText(idea.title)).toBeInTheDocument()
     expect(submissions()).toHaveLength(0)
   })
 
   it('links to adding a component when stock is empty', async () => {
     visit({ ...ready, has_stock: false })
     expect(await screen.findByRole('link', { name: 'Add component' })).toHaveAttribute('href', '/components/new')
+    expect(await screen.findByText(idea.title)).toBeInTheDocument()
     expect(submissions()).toHaveLength(0)
   })
 
   it('allows retrying a failed status read without generating', async () => {
-    fetchAPI.mockRejectedValueOnce(new Error('synthetic internal detail')).mockResolvedValueOnce(json(ready))
+    requests.mockRejectedValueOnce(new Error('synthetic internal detail')).mockResolvedValueOnce(json(ready))
     renderWithProviders(<IdeasPage />)
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not check Ideas status')
     fireEvent.click(screen.getByRole('button', { name: 'Retry status' }))
     expect(await screen.findByRole('button', { name: 'Generate ideas' })).toBeEnabled()
+    expect(await screen.findByText(idea.title)).toBeInTheDocument()
     expect(submissions()).toHaveLength(0)
   })
 
   it('prevents duplicate submissions, renders cards and requires a click to regenerate', async () => {
+    historyRead.mockResolvedValueOnce(json({ generations: [] }))
     visit()
     let resolveResponse: (response: Response) => void = () => undefined
-    fetchAPI.mockImplementationOnce(() => new Promise((resolve) => { resolveResponse = resolve }))
+    requests.mockImplementationOnce(() => new Promise((resolve) => { resolveResponse = resolve }))
     const button = await screen.findByRole('button', { name: 'Generate ideas' })
     expect(screen.getByText('Anthropic Claude').closest('p')).toHaveTextContent(/part numbers/)
     expect(submissions()).toHaveLength(0)
@@ -69,11 +90,12 @@ describe('Project ideas', () => {
     expect(submissions()[0]?.[1]?.body).toBe(JSON.stringify({ mood: 'garden', max_extra_parts: 2 }))
     expect(await screen.findByRole('status')).toHaveTextContent('Generating ideas')
     expect(screen.getByRole('button', { name: 'Generating ideas' })).toBeDisabled()
-    resolveResponse(json({ inventory_limited: true, ideas: [{
-      title: 'Garden base station', description: 'Read a sensor on your bench.', difficulty: 'beginner',
-      owned_parts: [{ component_id: 'fixture', category: 'microcontroller', name: 'Board', quantity: 1 }],
-      purchases: [{ name: 'LED', quantity: 2 }],
-    }] }))
+    const generated = {
+      ...batch, inventory_limited: true,
+      ideas: [{ ...idea, owned_parts: [{ ...idea.owned_parts[0], quantity: 1 }], purchases: [{ name: 'LED', quantity: 2 }] }],
+    }
+    historyRead.mockImplementation(async () => json({ generations: [generated] }))
+    resolveResponse(json(generated))
     expect(await screen.findByRole('heading', { name: 'Garden base station' })).toBeInTheDocument()
     expect(screen.getByText('Read a sensor on your bench.')).toBeInTheDocument()
     expect(screen.getByText('Beginner')).toBeInTheDocument()
@@ -82,20 +104,22 @@ describe('Project ideas', () => {
     expect(screen.getByText('×2')).toBeInTheDocument()
     expect(screen.getByText(/80 components/)).toHaveTextContent('24 KiB')
     expect(submissions()).toHaveLength(1)
-    fetchAPI.mockResolvedValueOnce(json({ inventory_limited: false, ideas: [] }))
+    requests.mockResolvedValueOnce(json({ inventory_limited: false, ideas: [] }))
     fireEvent.click(screen.getByRole('radio', { name: 'Allow 1 extra part' }))
     fireEvent.click(screen.getByRole('button', { name: 'Generate again' }))
     expect(await screen.findByText(/No usable ideas/)).toBeInTheDocument()
+    expect(screen.getByText(idea.title)).toBeInTheDocument()
     expect(submissions()[1]?.[1]?.body).toBe(JSON.stringify({ mood: 'garden', max_extra_parts: 1 }))
   })
 
   it('defaults to owned parts, gives a safe error and allows explicit retry', async () => {
     visit()
-    fetchAPI.mockResolvedValueOnce(json({ error: { code: 'provider_key_rejected', message: 'The provider rejected the API key. Check it in Settings' } }, 502))
+    requests.mockResolvedValueOnce(json({ error: { code: 'provider_key_rejected', message: 'The provider rejected the API key. Check it in Settings' } }, 502))
     const button = await screen.findByRole('button', { name: 'Generate ideas' })
     expect(screen.getByRole('radio', { name: 'Only parts I own' })).toBeChecked()
     fireEvent.click(button)
     expect(await screen.findByRole('alert')).toHaveTextContent('The provider rejected the API key')
+    expect(screen.getByText(idea.title)).toBeInTheDocument()
     expect(submissions()[0]?.[1]?.body).toBe(JSON.stringify({ max_extra_parts: 0 }))
     expect(screen.getByRole('button', { name: 'Generate again' })).toBeEnabled()
   })
@@ -109,28 +133,47 @@ describe('Project ideas', () => {
     expect(submissions()).toHaveLength(0)
   })
 
-  describe('Save as project', () => {
-    const idea = {
-      title: 'Garden base station', description: 'Read a sensor on your bench.', difficulty: 'beginner',
-      owned_parts: [{ component_id: 'component-1', category: 'microcontroller', name: 'Board', quantity: 2 }],
-      purchases: [{ name: 'LED', quantity: 1 }],
-    }
+  it('retries history and returns from older batches to the latest after generation', async () => {
+    const older = { ...batch, id: 'older', ideas: [{ ...idea, title: 'Old idea' }] }
+    const latest = { ...batch, id: 'new', ideas: [{ ...idea, title: 'New idea' }] }
+    let generated = false
+    historyRead.mockRejectedValueOnce(new Error('offline')).mockImplementation(async (url) =>
+      String(url).includes('before=batch')
+        ? json({ generations: [older] })
+        : json({ generations: generated ? [latest, batch] : [batch], next_cursor: 'batch' }))
+    visit()
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry history' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Older' }))
+    expect(await screen.findByText('Old idea')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Newer' }))
+    expect(await screen.findByText(idea.title)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Older' }))
+    expect(await screen.findByText('Old idea')).toBeInTheDocument()
+    requests.mockImplementationOnce(async () => {
+      generated = true
+      return json(latest)
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Generate ideas' }))
+    expect(await screen.findByText('New idea')).toBeInTheDocument()
+    expect(screen.getByText(idea.title)).toBeInTheDocument()
+    expect(screen.queryByText('Old idea')).not.toBeInTheDocument()
+    expect(fetchAPI.mock.calls.some(([url]) => url === '/api/projects')).toBe(false)
+  })
 
-    async function generate() {
+  describe('Save as project', () => {
+    async function historicalSave() {
       visit()
-      fetchAPI.mockResolvedValueOnce(json({ inventory_limited: false, ideas: [idea] }))
-      fireEvent.click(await screen.findByRole('button', { name: 'Generate ideas' }))
       return screen.findByRole('button', { name: 'Save as project' })
     }
 
     it('copies the idea into a project and opens it', async () => {
-      const save = await generate()
+      const save = await historicalSave()
       let resolveSave: (response: Response) => void = () => undefined
-      fetchAPI.mockImplementationOnce(() => new Promise((resolve) => { resolveSave = resolve }))
+      requests.mockImplementationOnce(() => new Promise((resolve) => { resolveSave = resolve }))
       fireEvent.click(save)
       fireEvent.click(save)
       await waitFor(() => expect(screen.getByRole('button', { name: 'Saving…' })).toBeDisabled())
-      const saves = fetchAPI.mock.calls.filter(([url]) => url === '/api/projects')
+      const saves = requests.mock.calls.filter(([url]) => url === '/api/projects')
       expect(saves).toHaveLength(1)
       expect(JSON.parse(String(saves[0]?.[1]?.body))).toEqual({
         title: 'Garden base station', description: 'Read a sensor on your bench.', difficulty: 'beginner',
@@ -142,8 +185,8 @@ describe('Project ideas', () => {
     })
 
     it('says when a part is no longer in the inventory', async () => {
-      const save = await generate()
-      fetchAPI.mockResolvedValueOnce(json({ error: { code: 'validation_failed', message: 'Project data is invalid', fields: { 'parts[0].component_id': 'is no longer in your inventory' } } }, 422))
+      const save = await historicalSave()
+      requests.mockResolvedValueOnce(json({ error: { code: 'validation_failed', message: 'Project data is invalid', fields: { 'parts[0].component_id': 'is no longer in your inventory' } } }, 422))
       fireEvent.click(save)
       expect(await screen.findByRole('alert')).toHaveTextContent('Board is no longer in your inventory. Generate ideas again')
       expect(screen.getByRole('button', { name: 'Save as project' })).toBeEnabled()

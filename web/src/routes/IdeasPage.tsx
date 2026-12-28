@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { ApiError, createProject, generateIdeas, getIdeasStatus } from '@/api/client'
+import { ApiError, createProject, generateIdeas, getIdeaHistory, getIdeasStatus } from '@/api/client'
 import type { IdeasInput, IdeasProvider, ProjectIdea } from '@/api/types'
 import { CategoryBand } from '@/components/CategoryBand'
 import { PageTitle } from '@/components/PageTitle'
@@ -21,6 +21,23 @@ const allowances = [
 const panelClass = 'rounded-md border border-border bg-card p-4 sm:p-5'
 
 export function IdeasPage() {
+  const queryClient = useQueryClient()
+  const [cursors, setCursors] = useState<string[]>([])
+  const before = cursors.at(-1)
+  const history = useQuery({
+    queryKey: ['ideas', 'history', before ?? null],
+    queryFn: ({ signal }) => getIdeaHistory(before, signal),
+    retry: false,
+  })
+  const next = history.data?.next_cursor
+
+  async function showLatest() {
+    // An initial read started before generation may still be in flight.
+    await queryClient.cancelQueries({ queryKey: ['ideas', 'history'] })
+    setCursors([])
+    void queryClient.invalidateQueries({ queryKey: ['ideas', 'history'] })
+  }
+
   const status = useQuery({
     queryKey: ['ideas', 'status'],
     queryFn: ({ signal }) => getIdeasStatus(signal),
@@ -50,7 +67,7 @@ export function IdeasPage() {
         </section>
       )}
       {status.isSuccess && status.data.available && (
-        status.data.has_stock ? <IdeasGenerator provider={status.data.provider} /> : (
+        status.data.has_stock ? <IdeasGenerator provider={status.data.provider} onGenerated={showLatest} /> : (
           <section className={panelClass}>
             <h2 className="font-semibold">No components in stock</h2>
             <p className="mt-1 text-muted-foreground">Add a component with stock to get project ideas.</p>
@@ -58,17 +75,52 @@ export function IdeasPage() {
           </section>
         )
       )}
+      <section aria-labelledby="idea-history" className="space-y-4">
+        <h2 id="idea-history" className="text-lg font-semibold">Idea History</h2>
+        {history.isPending && <p role="status" className="text-muted-foreground">Loading idea history…</p>}
+        {history.isError && (
+          <div className={panelClass}>
+            <p role="alert">Could not load idea history.</p>
+            <Button variant="outline" className="mt-3" onClick={() => void history.refetch()}>Retry history</Button>
+          </div>
+        )}
+        {history.isSuccess && history.data.generations.length === 0 && (
+          <p className="text-muted-foreground">No ideas yet. Generated ideas will appear here.</p>
+        )}
+        {history.data?.generations.map((batch) => (
+          <div key={batch.id} className="space-y-2">
+            <time dateTime={batch.created_at} className="block text-sm font-medium">
+              {new Date(batch.created_at).toLocaleString()}
+            </time>
+            {batch.inventory_limited && (
+              <p className="text-sm text-muted-foreground">Some in-stock components were omitted. Generation uses up to 80 components within 24 KiB of inventory data.</p>
+            )}
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {batch.ideas.map((idea, index) => <IdeaCard key={index} idea={idea} />)}
+            </div>
+          </div>
+        ))}
+        {(before || next) && (
+          <nav aria-label="Idea history pages" className="flex gap-2">
+            {before && <Button variant="outline" onClick={() => setCursors(cursors.slice(0, -1))}>Newer</Button>}
+            {next && <Button variant="outline" onClick={() => setCursors([...cursors, next])}>Older</Button>}
+          </nav>
+        )}
+      </section>
     </div>
   )
 }
 
-function IdeasGenerator({ provider }: { provider: IdeasProvider }) {
+function IdeasGenerator({ provider, onGenerated }: { provider: IdeasProvider; onGenerated: () => Promise<void> }) {
   const [mood, setMood] = useState('')
   const [allowance, setAllowance] = useState<IdeasInput['max_extra_parts']>(0)
   const request = useRef<AbortController | null>(null)
   const generation = useMutation({
     mutationFn: ({ input, signal }: { input: IdeasInput; signal: AbortSignal }) => generateIdeas(input, signal),
     retry: false,
+    onSuccess: async (result) => {
+      if (result.ideas.length) await onGenerated()
+    },
   })
   const trimmedMood = mood.trim()
   const moodTooLong = Array.from(trimmedMood).length > 200
@@ -140,20 +192,11 @@ function IdeasGenerator({ provider }: { provider: IdeasProvider }) {
         </p>
       )}
       {generation.isSuccess && (
-        <section aria-labelledby="ideas-results">
-          <h2 id="ideas-results" className="mb-2 text-lg font-semibold">Suggestions</h2>
-          <p role="status" className={generation.data.ideas.length ? 'sr-only' : 'text-muted-foreground'}>
-            {generation.data.ideas.length
-              ? `${generation.data.ideas.length} ${generation.data.ideas.length === 1 ? 'idea' : 'ideas'} ready.`
-              : 'No usable ideas this time. Try a different mood or purchase allowance.'}
-          </p>
-          {generation.data.inventory_limited && (
-            <p className="mb-3 text-sm text-muted-foreground">Some in-stock components were omitted. Generation uses up to 80 components within 24 KiB of inventory data.</p>
-          )}
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {generation.data.ideas.map((idea, index) => <IdeaCard key={index} idea={idea} />)}
-          </div>
-        </section>
+        <p role="status" className={generation.data.ideas.length ? 'sr-only' : 'text-muted-foreground'}>
+          {generation.data.ideas.length
+            ? `${generation.data.ideas.length} ${generation.data.ideas.length === 1 ? 'idea' : 'ideas'} ready.`
+            : 'No usable ideas this time. Try a different mood or purchase allowance.'}
+        </p>
       )}
     </>
   )
