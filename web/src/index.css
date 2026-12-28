@@ -105,3 +105,13 @@
     font-stretch: 100%;
   }
 }
+
+/* With "reduce motion" on, the select, dialog and hover states change without animating. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

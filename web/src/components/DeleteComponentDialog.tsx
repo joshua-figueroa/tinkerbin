@@ -31,8 +31,8 @@ export function DeleteComponentDialog({ componentName, deleting, onConfirm }: De
           {deleting ? 'Deleting…' : 'Delete component'}
         </Button>
       </AlertDialogTrigger>
-      <AlertDialogContent>
-        <AlertDialogHeader>
+      <AlertDialogContent className="w-[calc(100%-2rem)]">
+        <AlertDialogHeader className="place-items-start text-left">
           <AlertDialogTitle className="font-bold wrap-anywhere font-stretch-[108%]">Delete {componentName}?</AlertDialogTitle>
           <AlertDialogDescription>
             This removes it from your inventory. You can't undo this.
@@ -41,7 +41,7 @@ export function DeleteComponentDialog({ componentName, deleting, onConfirm }: De
         <AlertDialogFooter className="bg-transparent">
           <AlertDialogCancel>Keep component</AlertDialogCancel>
           <AlertDialogAction
-            className="bg-destructive text-white hover:bg-destructive/90 focus-visible:border-destructive focus-visible:ring-destructive/20"
+            variant="destructive"
             disabled={deleting}
             onClick={onConfirm}
           >

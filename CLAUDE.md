@@ -77,6 +77,8 @@ One Go module at the repo root: `github.com/joshua-figueroa/tinkerbin`.
 **Web UI**
 - React + Vite + TypeScript (strict). pnpm.
 - TanStack Router (code-based routes), TanStack Query for server state, Tailwind CSS v4.
+- shadcn components live in `web/src/components/ui/`. Add them with the shadcn CLI (`pnpm dlx shadcn@latest add <name>` from `web/`), never by hand; theme them through the CSS variables in `web/src/index.css`.
+- Fonts (Archivo, Azeret Mono) are bundled from `@fontsource-variable` packages. Nothing loads from a third party at runtime.
 - Tests: Vitest + Testing Library.
 - Not Next.js — there is no Node server in production. The built SPA is embedded in the Go binary with `//go:embed`.
 
@@ -131,6 +133,14 @@ make build          # build web, then the Go binary with the UI embedded
 
 ---
 
+## Visual design
+
+The UI follows the "parts drawer" direction: a light bench-mat background, label-paper surfaces, resistor colour bands as the category system, Archivo for text and Azeret Mono for part numbers, locations, quantities and specification values. Light theme only, sentence case, 4px corners, borders instead of shadows.
+
+The exact colours, type, copy and breakpoints are in `docs/superpowers/specs/2026-12-28-ui-design-pass-design.md` (a local working note, not committed). The tokens themselves are in `web/src/index.css`, and the category-to-band mapping is in `web/src/lib/categoryBands.ts`. New screens reuse those rather than introducing new colours.
+
+---
+
 ## Commit conventions
 
 Short, imperative mood, prefixed with scope:
@@ -150,7 +160,6 @@ Don't commit without the user's go-ahead unless they've explicitly said you can.
 ## Open decisions
 
 - **Licence: MIT or AGPL-3.0 — undecided.** Don't add a `LICENSE` file or AGPL-licensed dependencies (e.g. Ultralytics YOLO) until this is settled. Prefer Apache/MIT/BSD-licensed models and libraries in the meantime.
-- **Visual design direction** — not yet defined. Keep the UI functional and plain until a design pass.
 
 ---
 

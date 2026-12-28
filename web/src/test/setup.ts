@@ -19,3 +19,6 @@ Element.prototype.scrollIntoView ??= () => {}
 Element.prototype.hasPointerCapture ??= () => false
 Element.prototype.setPointerCapture ??= () => {}
 Element.prototype.releasePointerCapture ??= () => {}
+
+// TanStack Router restores scroll position after navigating; jsdom only logs "not implemented".
+window.scrollTo = () => {}
