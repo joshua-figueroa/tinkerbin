@@ -1,24 +1,107 @@
 @import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+/* Fonts are bundled by Vite from these packages; nothing loads from a third party. */
+@import "@fontsource-variable/archivo/wdth.css";
+@import "@fontsource-variable/azeret-mono";
+
+/*
+ * Light theme only. This keeps the `dark:` classes that ship inside shadcn components tied to a
+ * `.dark` class nobody sets, so they never follow the operating system's dark mode by accident.
+ */
+@custom-variant dark (&:is(.dark *));
 
 :root {
-  font-family: ui-sans-serif, system-ui, sans-serif;
+  /* The parts drawer palette: docs/superpowers/specs/2026-12-28-ui-design-pass-design.md */
+  --bench-mat: #E6EBE8;
+  --label-paper: #FBFCFA;
+  --ink: #16201C;
+  --soft-ink: #56645E;
+  --solder-mask: #1F6B4A;
+  --rule: #C5CEC9;
+  --row-rule: #DDE3DF;
+  --header-tint: #F1F4F2;
+  --kapton-amber: #E0A106;
+  --kapton-amber-surface: #FBEFC9;
+  --red: #B3261E;
+
+  /* shadcn variables, mapped onto the palette */
+  --background: var(--bench-mat);
+  --foreground: var(--ink);
+  --card: var(--label-paper);
+  --card-foreground: var(--ink);
+  --popover: var(--label-paper);
+  --popover-foreground: var(--ink);
+  --primary: var(--solder-mask);
+  --primary-foreground: #FFFFFF;
+  --secondary: var(--header-tint);
+  --secondary-foreground: var(--ink);
+  --muted: var(--header-tint);
+  --muted-foreground: var(--soft-ink);
+  --accent: var(--header-tint);
+  --accent-foreground: var(--ink);
+  --destructive: var(--red);
+  --border: var(--rule);
+  --input: var(--rule);
+  --ring: var(--solder-mask);
+  --radius: 0.25rem;
+
+  /* Tinkerbin's own tokens */
+  --warning: var(--kapton-amber);
+  --warning-surface: var(--kapton-amber-surface);
+  --row: var(--row-rule);
+  --header: var(--header-tint);
+
   font-synthesis: none;
   text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  color: #0f172a;
-  background: #f8fafc;
 }
 
-body {
-  min-width: 320px;
-  min-height: 100vh;
-  margin: 0;
+@theme inline {
+  --font-sans: "Archivo Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Azeret Mono Variable", ui-monospace, monospace;
+  --font-heading: var(--font-sans);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-warning: var(--warning);
+  --color-warning-surface: var(--warning-surface);
+  --color-row: var(--row);
+  --color-header: var(--header);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
 }
 
-button,
-input,
-select,
-textarea {
-  font: inherit;
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    @apply font-sans;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+    min-width: 320px;
+    min-height: 100vh;
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.45;
+    font-stretch: 100%;
+  }
 }
