@@ -50,13 +50,26 @@ func (a geminiAdapter) generate(ctx context.Context, request providerRequest) (s
 	}
 	if response.PromptFeedback != nil && response.PromptFeedback.BlockReason != "" &&
 		response.PromptFeedback.BlockReason != genai.BlockedReasonUnspecified {
-		return "", ErrUnusableResponse
+		return "", ErrRefusedResponse
 	}
 	if len(response.Candidates) != 1 {
 		return "", ErrUnusableResponse
 	}
 	candidate := response.Candidates[0]
-	if candidate == nil || candidate.FinishReason != genai.FinishReasonStop || candidate.Content == nil {
+	if candidate == nil {
+		return "", ErrUnusableResponse
+	}
+	switch candidate.FinishReason {
+	case genai.FinishReasonMaxTokens:
+		return "", ErrIncompleteResponse
+	case genai.FinishReasonSafety, genai.FinishReasonRecitation, genai.FinishReasonBlocklist,
+		genai.FinishReasonProhibitedContent, genai.FinishReasonSPII, genai.FinishReasonImageSafety:
+		return "", ErrRefusedResponse
+	case genai.FinishReasonStop:
+	default:
+		return "", ErrUnusableResponse
+	}
+	if candidate.Content == nil {
 		return "", ErrUnusableResponse
 	}
 	var text strings.Builder

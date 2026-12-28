@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strconv"
 
@@ -69,6 +70,8 @@ func (handlers projectHandlers) generateDraft(w http.ResponseWriter, r *http.Req
 	draft, err := handlers.drafter.Generate(r.Context(), project)
 	if err != nil {
 		switch {
+		case errors.Is(err, context.Canceled):
+			return
 		case errors.Is(err, projects.ErrDraftNotConfigured), errors.Is(err, ideas.ErrNotConfigured):
 			writeError(w, http.StatusServiceUnavailable, "ai_not_configured", "Choose an AI provider and add its key in Settings before drafting", nil)
 		case errors.Is(err, ideas.ErrProviderChanged):
@@ -77,18 +80,30 @@ func (handlers projectHandlers) generateDraft(w http.ResponseWriter, r *http.Req
 			writeError(w, http.StatusBadGateway, "ai_key_rejected", "The configured provider rejected its key", nil)
 		case errors.Is(err, ideas.ErrRateLimited):
 			writeError(w, http.StatusTooManyRequests, "ai_rate_limited", "The configured provider is rate limiting requests", nil)
-		case errors.Is(err, ideas.ErrTimeout):
-			writeError(w, http.StatusGatewayTimeout, "ai_timeout", "The draft request timed out", nil)
+		case errors.Is(err, ideas.ErrTimeout), errors.Is(err, context.DeadlineExceeded):
+			writeError(w, http.StatusGatewayTimeout, "ai_timeout", "The draft request timed out. Try again or simplify the project description", nil)
+		case errors.Is(err, ideas.ErrIncompleteResponse):
+			writeDraftResponseError(w, r, "ai_incomplete_response", "The provider stopped before finishing the draft. Try again or request a simpler build in the project description")
+		case errors.Is(err, ideas.ErrRefusedResponse):
+			writeDraftResponseError(w, r, "ai_refused_response", "The provider declined to generate this draft. Review the project description and try again")
+		case errors.Is(err, projects.ErrDraftValidation):
+			writeDraftResponseError(w, r, "ai_invalid_draft", "The generated draft failed wiring or code validation. Check that the project parts list includes exact board and component models, then try again")
 		case errors.Is(err, ideas.ErrUnusableResponse), errors.Is(err, projects.ErrDraftUnusable):
-			writeError(w, http.StatusBadGateway, "ai_unusable_response", "The provider returned a draft that could not be used", nil)
+			writeDraftResponseError(w, r, "ai_unreadable_response", "The provider returned a draft in an unreadable format. Try again or choose a different model in Settings")
 		case errors.Is(err, ideas.ErrProviderUnavailable):
 			writeError(w, http.StatusBadGateway, "ai_unavailable", "The configured provider is unavailable", nil)
 		default:
-			writeInternalError(w, "draft project wiring and code", err)
+			slog.ErrorContext(r.Context(), "project draft request failed")
+			writeError(w, http.StatusInternalServerError, "internal_error", "Could not draft wiring and code. Try again", nil)
 		}
 		return
 	}
 	writeJSON(w, http.StatusOK, draft)
+}
+
+func writeDraftResponseError(w http.ResponseWriter, r *http.Request, code, message string) {
+	slog.WarnContext(r.Context(), "project draft request failed", "code", code)
+	writeError(w, http.StatusBadGateway, code, message, nil)
 }
 
 func (handlers projectHandlers) list(w http.ResponseWriter, r *http.Request) {

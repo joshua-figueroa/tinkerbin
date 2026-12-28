@@ -40,7 +40,13 @@ func (a claudeAdapter) generate(ctx context.Context, request providerRequest) (s
 	if err != nil || status < 200 || status >= 300 {
 		return "", classifyFailure(ctx, err, status)
 	}
-	if message.StopReason != "end_turn" {
+	switch message.StopReason {
+	case anthropic.StopReasonRefusal:
+		return "", ErrRefusedResponse
+	case anthropic.StopReasonMaxTokens, anthropic.StopReasonPauseTurn, anthropic.StopReasonModelContextWindowExceeded:
+		return "", ErrIncompleteResponse
+	case anthropic.StopReasonEndTurn:
+	default:
 		return "", ErrUnusableResponse
 	}
 	var text strings.Builder

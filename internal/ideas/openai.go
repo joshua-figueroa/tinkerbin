@@ -55,7 +55,16 @@ func (a openAIAdapter) generate(ctx context.Context, request providerRequest) (s
 		}
 		return "", ErrProviderUnavailable
 	}
-	if response.Status != "completed" {
+	switch response.Status {
+	case "incomplete":
+		if response.IncompleteDetails.Reason == "content_filter" {
+			return "", ErrRefusedResponse
+		}
+		return "", ErrIncompleteResponse
+	case "queued", "in_progress", "cancelled":
+		return "", ErrIncompleteResponse
+	case "completed":
+	default:
 		return "", ErrUnusableResponse
 	}
 
@@ -64,13 +73,16 @@ func (a openAIAdapter) generate(ctx context.Context, request providerRequest) (s
 		if item.Type != "message" {
 			continue
 		}
-		if item.Status != "completed" || item.Role != "assistant" {
+		if item.Role != "assistant" {
 			return "", ErrUnusableResponse
+		}
+		if item.Status != "completed" {
+			return "", ErrIncompleteResponse
 		}
 		for _, content := range item.Content {
 			switch content.Type {
 			case "refusal":
-				return "", ErrUnusableResponse
+				return "", ErrRefusedResponse
 			case "output_text":
 				text.WriteString(content.Text)
 			}

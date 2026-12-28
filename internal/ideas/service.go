@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -27,6 +28,8 @@ var (
 	ErrRateLimited         = errors.New("provider rate limited the request")
 	ErrTimeout             = errors.New("provider request timed out")
 	ErrUnusableResponse    = errors.New("provider response is unusable")
+	ErrIncompleteResponse  = fmt.Errorf("%w: incomplete", ErrUnusableResponse)
+	ErrRefusedResponse     = fmt.Errorf("%w: refused", ErrUnusableResponse)
 	ErrProviderUnavailable = errors.New("provider is unavailable")
 )
 

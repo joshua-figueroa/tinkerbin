@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useCallback, useRef, useState } from 'react'
+import { Dialog } from 'radix-ui'
 import { ApiError, deleteProject, generateProjectDraft, getProject, getProjectDraftPreview, isProjectChanged, saveProjectCode, saveProjectDiagram, updateProject } from '@/api/client'
 import { projectStatusValues } from '@/api/types'
 import type { AIDraft, Project, ProjectDetailsInput, ProjectStatus } from '@/api/types'
@@ -77,7 +78,7 @@ export function ProjectPage({ projectId }: ProjectPageProps) {
       </section>
     )
   }
-  return <ProjectWorkspace project={projectQuery.data} onReload={async () => {
+  return <ProjectWorkspace key={projectId} project={projectQuery.data} onReload={async () => {
     const { data, isSuccess } = await projectQuery.refetch()
     return isSuccess ? data : undefined
   }} />
@@ -108,12 +109,16 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
   const [filenameDraft, setFilenameDraft] = useState<string | null>(null)
   const [diagramDraftFromAI, setDiagramDraftFromAI] = useState<boolean | null>(null)
   const [codeDraftFromAI, setCodeDraftFromAI] = useState<boolean | null>(null)
+  const [draftOpen, setDraftOpen] = useState(false)
   const [aiDraft, setAIDraft] = useState<AIDraft | null>(null)
   const [drafting, setDrafting] = useState(false)
+  const [applyingDraft, setApplyingDraft] = useState(false)
   const [draftError, setDraftError] = useState<unknown>(null)
+  const [draftSaveNotice, setDraftSaveNotice] = useState('')
   const draftPreviewQuery = useQuery({
-    queryKey: ['project-draft-preview', project.id],
+    queryKey: ['project-draft-preview', project.id, project.version],
     queryFn: ({ signal }) => getProjectDraftPreview(project.id, signal),
+    enabled: draftOpen && !aiDraft,
     retry: false,
   })
 
@@ -131,6 +136,7 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
   const hasUnsavedText = notesChanged || diagramChanged || codeChanged || editingDetails
   if (!hasUnsavedText && project.version > baseVersion) setBaseVersion(project.version)
   const changedElsewhere = saveRefused || (hasUnsavedText && project.version > baseVersion)
+  const draftStale = aiDraft !== null && (saveRefused || aiDraft.version !== baseVersion || aiDraft.version !== project.version)
 
   /**
    * Runs one write with the version this screen last saw. A stale version is not an error to show
@@ -229,6 +235,7 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
       setCodeDraft(null)
       setFilenameDraft(null)
       setCodeDraftFromAI(null)
+      setDraftSaveNotice('')
     }
   }
 
@@ -246,19 +253,18 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
   }
 
   async function useDraft(part: 'wiring' | 'code' | 'both') {
-    if (!aiDraft) return
-    if (aiDraft.version !== baseVersion || aiDraft.version !== project.version) {
-      setSaveRefused(true)
-      return
-    }
+    if (!aiDraft || draftStale || applyingDraft || writing.current) return
     const useWiring = part === 'wiring' || part === 'both'
     const useCode = part === 'code' || part === 'both'
     const replacesWiring = useWiring && (diagramChanged || savedDiagram !== '')
     const replacesCode = useCode && (codeChanged || project.code !== '')
     if ((replacesWiring || replacesCode) && !window.confirm('Replace the current wiring or code with this AI-generated draft?')) return
     setDraftError(null)
+    setApplyingDraft(true)
     let version = aiDraft.version
     let savedWiring = false
+    let savedCode = false
+    let saveError: unknown = null
     try {
       if (useWiring) {
         const saved = await write((currentVersion) => saveProjectDiagram(project.id, currentVersion, aiDraft.diagram, true), version)
@@ -270,28 +276,29 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
       }
       if (useCode) {
         const saved = await write((currentVersion) => saveProjectCode(project.id, currentVersion, { filename: aiDraft.filename, code: aiDraft.code }, true), version)
-        if (!saved) {
-          if (savedWiring) {
-            setCodeDraft(aiDraft.code)
-            setFilenameDraft(aiDraft.filename)
-            setCodeDraftFromAI(true)
-            setAIDraft(null)
-          }
-          return
-        }
+        if (!saved) return
+        savedCode = true
         setCodeDraft(null)
         setFilenameDraft(null)
         setCodeDraftFromAI(null)
+        setDraftSaveNotice('')
       }
       setAIDraft(null)
+      setDraftOpen(false)
     } catch (error) {
-      if (savedWiring && useCode) {
+      saveError = error
+      setDraftError(error)
+    } finally {
+      if (savedWiring && useCode && !savedCode) {
         setCodeDraft(aiDraft.code)
         setFilenameDraft(aiDraft.filename)
         setCodeDraftFromAI(true)
         setAIDraft(null)
+        setDraftError(null)
+        const reason = saveError ? ` ${errorMessage(saveError, 'The code save failed.')}` : ''
+        setDraftSaveNotice(`Wiring was saved. The code is still unsaved in the Code tab.${reason}`)
       }
-      setDraftError(error)
+      setApplyingDraft(false)
     }
   }
 
@@ -337,11 +344,35 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
           ))}
         </ToggleGroup>
         <div className="flex flex-wrap gap-2">
+          <Dialog.Root open={draftOpen} onOpenChange={(open) => { if (!applyingDraft) setDraftOpen(open) }}>
+            <Dialog.Trigger asChild>
+              <Button type="button" variant="outline">AI wiring and code draft</Button>
+            </Dialog.Trigger>
+            <ProjectDraftPanel
+              preview={draftPreviewQuery.data}
+              previewLoading={!aiDraft && (draftPreviewQuery.isPending || draftPreviewQuery.isFetching)}
+              previewError={draftPreviewQuery.error}
+              drafting={drafting}
+              applying={applyingDraft}
+              busy={busy}
+              draft={aiDraft}
+              stale={draftStale}
+              draftError={draftError}
+              saveNotice={draftSaveNotice}
+              currentDiagram={diagramDraft ?? savedDiagram}
+              currentCode={codeDraft ?? project.code}
+              onRetryPreview={() => { setDraftError(null); void draftPreviewQuery.refetch() }}
+              onDraft={() => void requestDraft()}
+              onUse={useDraft}
+              onDiscard={() => { setAIDraft(null); setDraftError(null) }}
+            />
+          </Dialog.Root>
           {!editingDetails && <Button type="button" variant="outline" onClick={() => setEditingDetails(true)}>Edit details</Button>}
           <DeleteProjectDialog projectTitle={project.title} holdsParts={holdsParts} deleting={deleting} onConfirm={(returnParts) => void remove(returnParts)} />
         </div>
       </div>
       {headerError && <p className="mt-3 text-[13px] text-destructive" role="alert">{headerError}</p>}
+      {!draftOpen && draftSaveNotice && <p className="mt-3 text-[13px] text-destructive" role="alert">{draftSaveNotice}</p>}
 
       {editingDetails && (
         <ProjectDetailsForm
@@ -374,21 +405,6 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
           {reloadFailed && <p className="mt-2 text-[13.5px] text-destructive">Could not load the latest version. Try again.</p>}
         </div>
       )}
-
-      <ProjectDraftPanel
-        preview={draftPreviewQuery.data}
-        previewLoading={draftPreviewQuery.isPending}
-        previewError={draftPreviewQuery.error}
-        drafting={drafting || busy}
-        draft={aiDraft}
-        draftError={draftError}
-        currentDiagram={diagramDraft ?? savedDiagram}
-        currentCode={codeDraft ?? project.code}
-        onRetryPreview={() => { setDraftError(null); void draftPreviewQuery.refetch() }}
-        onDraft={() => void requestDraft()}
-        onUse={useDraft}
-        onDiscard={() => { setAIDraft(null); setDraftError(null) }}
-      />
 
       <Tabs defaultValue="parts" className="mt-5 gap-4">
         <div className="-mx-4 overflow-x-auto border-b border-border px-4">
@@ -423,7 +439,7 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
             disabled={busy}
             onFilenameChange={setFilenameDraft}
             onCodeChange={setCodeDraft}
-            onDiscard={() => { setCodeDraft(null); setFilenameDraft(null); setCodeDraftFromAI(null) }}
+            onDiscard={() => { setCodeDraft(null); setFilenameDraft(null); setCodeDraftFromAI(null); setDraftSaveNotice('') }}
             onSave={saveCode}
           />
         </TabsContent>
