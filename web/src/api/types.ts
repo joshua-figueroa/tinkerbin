@@ -92,6 +92,13 @@ export interface Project {
   difficulty: ProjectDifficulty
   status: ProjectStatus
   notes: string
+  /** The wiring diagram as Wokwi diagram.json text, exactly as it was saved. Null when there is none. */
+  diagram: string | null
+  code: string
+  code_filename: string
+  /** True while the saved wiring or code came from an AI draft. */
+  wiring_from_ai_draft: boolean
+  code_from_ai_draft: boolean
   /** Sent back with every write. The server refuses a write that carries an older version. */
   version: number
   parts: ProjectPart[]

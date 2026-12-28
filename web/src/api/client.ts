@@ -169,6 +169,41 @@ export function addProjectPartToInventory(id: string, version: number, partId: s
   })
 }
 
+/** Saves the wiring diagram as diagram.json text. Null removes the diagram. */
+export function saveProjectDiagram(id: string, version: number, diagram: string | null, fromAiDraft: boolean): Promise<Project> {
+  return request<Project>(projectPath(id, '/diagram'), {
+    method: 'PUT',
+    body: JSON.stringify({ diagram, from_ai_draft: fromAiDraft, version }),
+  })
+}
+
+export function saveProjectCode(id: string, version: number, file: { filename: string; code: string }, fromAiDraft: boolean): Promise<Project> {
+  return request<Project>(projectPath(id, '/code'), {
+    method: 'PUT',
+    body: JSON.stringify({ ...file, from_ai_draft: fromAiDraft, version }),
+  })
+}
+
+export interface DiagramProblem {
+  /** Where in the diagram, such as `parts[2].id`. Empty for the diagram as a whole. */
+  path: string
+  message: string
+}
+
+/** The problems the server found in a diagram it refused to save. */
+export function diagramProblemsFrom(error: unknown): DiagramProblem[] {
+  if (!(error instanceof ApiError) || error.code !== 'invalid_diagram') return []
+  const details = error.details
+  if (typeof details !== 'object' || details === null || !('problems' in details) || !Array.isArray(details.problems)) return []
+  const problems: DiagramProblem[] = []
+  for (const problem of details.problems as unknown[]) {
+    if (typeof problem !== 'object' || problem === null) continue
+    const { path, message } = problem as { path?: unknown; message?: unknown }
+    if (typeof message === 'string') problems.push({ path: typeof path === 'string' ? path : '', message })
+  }
+  return problems
+}
+
 export function takeProjectParts(id: string, version: number): Promise<Project> {
   return request<Project>(projectPath(id, '/take-parts'), { method: 'POST', body: JSON.stringify({ version }) })
 }

@@ -1,0 +1,95 @@
+import { describe, expect, it } from 'vitest'
+import { boundsOf, placeholderLayout, rotateAround, wireColour, wirePoints } from './geometry'
+
+describe('wirePoints', () => {
+  const from = { x: 0, y: 0 }
+  const to = { x: 100, y: 50 }
+
+  it('draws a straight line when there are no instructions', () => {
+    expect(wirePoints(from, to, [])).toEqual([from, to])
+  })
+
+  it('applies steps in order from the source, then joins the target with a corner', () => {
+    expect(wirePoints(from, to, ['v10', 'h20'])).toEqual([
+      { x: 0, y: 0 }, { x: 0, y: 10 }, { x: 20, y: 10 }, { x: 100, y: 10 }, { x: 100, y: 50 },
+    ])
+  })
+
+  it('applies steps after * from the target, in reverse order', () => {
+    // From the target: h-30 first (it is last in the list), then v-5.
+    expect(wirePoints(from, to, ['v10', '*', 'v-5', 'h-30'])).toEqual([
+      { x: 0, y: 0 }, { x: 0, y: 10 }, { x: 70, y: 10 }, { x: 70, y: 45 }, { x: 70, y: 50 }, { x: 100, y: 50 },
+    ])
+  })
+
+  it('leaves out the corner when the two ends already line up', () => {
+    expect(wirePoints(from, { x: 100, y: 10 }, ['v10'])).toEqual([{ x: 0, y: 0 }, { x: 0, y: 10 }, { x: 100, y: 10 }])
+    expect(wirePoints(from, { x: 0, y: 40 }, ['v10'])).toEqual([{ x: 0, y: 0 }, { x: 0, y: 10 }, { x: 0, y: 40 }])
+  })
+
+  it('ignores steps it does not understand and any second *', () => {
+    expect(wirePoints(from, to, ['x9', 'v', 'h1e3', 'v10', '*', '*', 'diagonal'])).toEqual([
+      { x: 0, y: 0 }, { x: 0, y: 10 }, { x: 100, y: 10 }, { x: 100, y: 50 },
+    ])
+  })
+
+  it('accepts decimals', () => {
+    expect(wirePoints(from, { x: 0, y: 9 }, ['v-2.5'])).toEqual([{ x: 0, y: 0 }, { x: 0, y: -2.5 }, { x: 0, y: 9 }])
+  })
+})
+
+describe('rotateAround', () => {
+  it.each([
+    [0, { x: 10, y: 0 }],
+    [90, { x: 0, y: 10 }],
+    [180, { x: -10, y: 0 }],
+    [270, { x: 0, y: -10 }],
+    [-90, { x: 0, y: -10 }],
+  ])('turns a point %i degrees clockwise on screen', (degrees, expected) => {
+    const turned = rotateAround({ x: 10, y: 0 }, { x: 0, y: 0 }, degrees)
+    expect(turned.x).toBeCloseTo(expected.x)
+    expect(turned.y).toBeCloseTo(expected.y)
+  })
+
+  it('turns around the given centre', () => {
+    const turned = rotateAround({ x: 30, y: 20 }, { x: 20, y: 20 }, 90)
+    expect(turned.x).toBeCloseTo(20)
+    expect(turned.y).toBeCloseTo(30)
+  })
+})
+
+describe('placeholderLayout', () => {
+  it('lists each pin once down the left edge and grows with the pin count', () => {
+    const none = placeholderLayout([])
+    const three = placeholderLayout(['VCC', 'GND', 'VCC', 'OUT'])
+    expect(three.pins.map((pin) => pin.name)).toEqual(['VCC', 'GND', 'OUT'])
+    expect(three.pins.every((pin) => pin.x === 0)).toBe(true)
+    expect(three.pins[1].y).toBeGreaterThan(three.pins[0].y)
+    expect(three.height).toBeGreaterThan(none.height)
+    expect(three.pins[2].y).toBeLessThan(three.height)
+  })
+})
+
+describe('boundsOf', () => {
+  it('covers every point and box with a margin', () => {
+    expect(boundsOf([{ x: -5, y: 10 }, { x: 40, y: 2 }], [{ left: 0, top: 0, width: 20, height: 100 }], 10)).toEqual({
+      left: -15, top: -10, width: 65, height: 120,
+    })
+  })
+
+  it('gives an empty diagram a small area rather than none', () => {
+    expect(boundsOf([], [], 10)).toEqual({ left: -10, top: -10, width: 20, height: 20 })
+  })
+})
+
+describe('wireColour', () => {
+  it.each([
+    ['red', 'red'],
+    ['#00ff00', '#00ff00'],
+    ['', 'green'],
+    ['url(http://example.com/x)', 'green'],
+    ['red; background: blue', 'green'],
+  ])('%j draws as %s', (colour, expected) => {
+    expect(wireColour(colour)).toBe(expected)
+  })
+})

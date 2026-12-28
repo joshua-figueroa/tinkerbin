@@ -1,14 +1,16 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useCallback, useRef, useState } from 'react'
-import { ApiError, deleteProject, getProject, isProjectChanged, updateProject } from '@/api/client'
+import { ApiError, deleteProject, getProject, isProjectChanged, saveProjectCode, saveProjectDiagram, updateProject } from '@/api/client'
 import { projectStatusValues } from '@/api/types'
 import type { Project, ProjectDetailsInput, ProjectStatus } from '@/api/types'
 import { PageTitle } from '@/components/PageTitle'
+import { ProjectCodePanel } from '@/components/project/ProjectCodePanel'
 import { DeleteProjectDialog } from '@/components/project/DeleteProjectDialog'
 import { ProjectDetailsForm } from '@/components/project/ProjectDetailsForm'
 import { ProjectNotesPanel } from '@/components/project/ProjectNotesPanel'
 import { ProjectPartsPanel } from '@/components/project/ProjectPartsPanel'
+import { ProjectWiringPanel } from '@/components/project/ProjectWiringPanel'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
@@ -29,6 +31,16 @@ const tabClass = 'h-9 flex-none px-3 text-[14px]'
 
 function isStatus(value: string): value is ProjectStatus {
   return projectStatusValues.some((status) => status === value)
+}
+
+/** Marks a tab that holds changes not yet saved. */
+function UnsavedMark() {
+  return (
+    <>
+      <span className="ml-1 text-warning" aria-hidden="true">●</span>
+      <span className="sr-only"> (unsaved changes)</span>
+    </>
+  )
 }
 
 function BackToProjectsLink() {
@@ -81,10 +93,17 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
   const [deleting, setDeleting] = useState(false)
   // Null until the notes are edited, so a reload shows the saved notes rather than a stale copy.
   const [notesDraft, setNotesDraft] = useState<string | null>(null)
+  // The same for the wiring and the code. An empty diagram draft means "no diagram".
+  const [diagramDraft, setDiagramDraft] = useState<string | null>(null)
+  const [codeDraft, setCodeDraft] = useState<string | null>(null)
+  const [filenameDraft, setFilenameDraft] = useState<string | null>(null)
 
   const busy = writesInFlight > 0
   const notesChanged = notesDraft !== null && notesDraft !== project.notes
-  const allowLeaving = useUnsavedChangesWarning(notesChanged)
+  const savedDiagram = project.diagram ?? ''
+  const diagramChanged = diagramDraft !== null && diagramDraft !== savedDiagram
+  const codeChanged = (codeDraft !== null && codeDraft !== project.code) || (filenameDraft !== null && filenameDraft !== project.code_filename)
+  const allowLeaving = useUnsavedChangesWarning(notesChanged || diagramChanged || codeChanged)
   const holdsParts = project.parts.some((part) => part.quantity_taken > 0)
 
   /**
@@ -146,6 +165,23 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
     if (notesDraft === null) return
     const saved = await write((version) => updateProject(project.id, version, details({ notes: notesDraft })))
     if (saved) setNotesDraft(null)
+  }
+
+  async function saveDiagram() {
+    if (diagramDraft === null) return
+    // Blank text removes the diagram. Anything else is saved exactly as typed.
+    const diagram = diagramDraft.trim() === '' ? null : diagramDraft
+    const saved = await write((version) => saveProjectDiagram(project.id, version, diagram, diagram !== null && project.wiring_from_ai_draft))
+    if (saved) setDiagramDraft(null)
+  }
+
+  async function saveCode() {
+    const file = { filename: filenameDraft ?? project.code_filename, code: codeDraft ?? project.code }
+    const saved = await write((version) => saveProjectCode(project.id, version, file, file.code !== '' && project.code_from_ai_draft))
+    if (saved) {
+      setCodeDraft(null)
+      setFilenameDraft(null)
+    }
   }
 
   async function remove(returnParts?: boolean) {
@@ -225,11 +261,38 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
         <div className="-mx-4 overflow-x-auto border-b border-border px-4">
           <TabsList variant="line" className="h-10 justify-start gap-1 p-0">
             <TabsTrigger className={tabClass} value="parts">Parts</TabsTrigger>
-            <TabsTrigger className={tabClass} value="notes">Notes{notesChanged && <span className="sr-only"> (unsaved changes)</span>}</TabsTrigger>
+            <TabsTrigger className={tabClass} value="wiring">Wiring{diagramChanged && <UnsavedMark />}</TabsTrigger>
+            <TabsTrigger className={tabClass} value="code">Code{codeChanged && <UnsavedMark />}</TabsTrigger>
+            <TabsTrigger className={tabClass} value="notes">Notes{notesChanged && <UnsavedMark />}</TabsTrigger>
           </TabsList>
         </div>
         <TabsContent value="parts">
           <ProjectPartsPanel project={project} busy={busy} write={write} />
+        </TabsContent>
+        <TabsContent value="wiring">
+          <ProjectWiringPanel
+            value={diagramDraft ?? savedDiagram}
+            hasSavedDiagram={project.diagram !== null}
+            hasUnsavedChanges={diagramChanged}
+            fromAiDraft={project.wiring_from_ai_draft}
+            disabled={busy}
+            onChange={setDiagramDraft}
+            onDiscard={() => setDiagramDraft(null)}
+            onSave={saveDiagram}
+          />
+        </TabsContent>
+        <TabsContent value="code">
+          <ProjectCodePanel
+            filename={filenameDraft ?? project.code_filename}
+            code={codeDraft ?? project.code}
+            hasUnsavedChanges={codeChanged}
+            fromAiDraft={project.code_from_ai_draft}
+            disabled={busy}
+            onFilenameChange={setFilenameDraft}
+            onCodeChange={setCodeDraft}
+            onDiscard={() => { setCodeDraft(null); setFilenameDraft(null) }}
+            onSave={saveCode}
+          />
         </TabsContent>
         <TabsContent value="notes">
           <ProjectNotesPanel
