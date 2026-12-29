@@ -36,7 +36,7 @@ func (handlers drawingHandlers) register(mux *http.ServeMux) {
 func (handlers drawingHandlers) list(w http.ResponseWriter, r *http.Request) {
 	all, err := handlers.repository.List(r.Context())
 	if err != nil {
-		writeInternalError(w, "list component drawings", err)
+		writeInternalError(w, r, "list component drawings", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string][]drawings.Drawing{"drawings": all})
@@ -55,7 +55,7 @@ func (handlers drawingHandlers) search(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		writeInternalError(w, "search Fritzing parts", err)
+		writeInternalError(w, r, "search Fritzing parts", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, partSearchResponse{LibraryReady: true, Parts: parts})
@@ -64,7 +64,7 @@ func (handlers drawingHandlers) search(w http.ResponseWriter, r *http.Request) {
 func (handlers drawingHandlers) libraryPart(w http.ResponseWriter, r *http.Request) {
 	drawing, err := handlers.library.Drawing(r.URL.Query().Get("id"))
 	if err != nil {
-		writeDrawingError(w, "read Fritzing part", err)
+		writeDrawingError(w, r, "read Fritzing part", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, struct {
@@ -78,7 +78,7 @@ func (handlers drawingHandlers) libraryPart(w http.ResponseWriter, r *http.Reque
 func (handlers drawingHandlers) libraryImage(w http.ResponseWriter, r *http.Request) {
 	drawing, err := handlers.library.Drawing(r.URL.Query().Get("id"))
 	if err != nil {
-		writeDrawingError(w, "read Fritzing part", err)
+		writeDrawingError(w, r, "read Fritzing part", err)
 		return
 	}
 	writeSVG(w, drawing.SVG)
@@ -98,12 +98,12 @@ func (handlers drawingHandlers) useLibraryPart(w http.ResponseWriter, r *http.Re
 	}
 	drawing, err := handlers.library.Drawing(request.LibraryPartID)
 	if err != nil {
-		writeDrawingError(w, "read Fritzing part", err)
+		writeDrawingError(w, r, "read Fritzing part", err)
 		return
 	}
 	saved, err := handlers.repository.Save(r.Context(), id, drawings.SourceLibrary, drawing)
 	if err != nil {
-		writeDrawingError(w, "save component drawing", err)
+		writeDrawingError(w, r, "save component drawing", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, saved)
@@ -132,12 +132,12 @@ func (handlers drawingHandlers) upload(w http.ResponseWriter, r *http.Request) {
 	}
 	drawing, err := fritzing.ReadArchive(contents)
 	if err != nil {
-		writeDrawingError(w, "read Fritzing part file", err)
+		writeDrawingError(w, r, "read Fritzing part file", err)
 		return
 	}
 	saved, err := handlers.repository.Save(r.Context(), id, drawings.SourceUpload, drawing)
 	if err != nil {
-		writeDrawingError(w, "save component drawing", err)
+		writeDrawingError(w, r, "save component drawing", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, saved)
@@ -149,7 +149,7 @@ func (handlers drawingHandlers) delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := handlers.repository.Delete(r.Context(), id); err != nil {
-		writeInternalError(w, "delete component drawing", err)
+		writeInternalError(w, r, "delete component drawing", err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -162,7 +162,7 @@ func (handlers drawingHandlers) image(w http.ResponseWriter, r *http.Request) {
 	}
 	svg, err := handlers.repository.SVG(r.Context(), id)
 	if err != nil {
-		writeDrawingError(w, "get component drawing", err)
+		writeDrawingError(w, r, "get component drawing", err)
 		return
 	}
 	writeSVG(w, svg)
@@ -179,7 +179,7 @@ func writeSVG(w http.ResponseWriter, svg []byte) {
 	_, _ = w.Write(svg)
 }
 
-func writeDrawingError(w http.ResponseWriter, operation string, err error) {
+func writeDrawingError(w http.ResponseWriter, r *http.Request, operation string, err error) {
 	switch {
 	case errors.Is(err, fritzing.ErrInvalidPart):
 		reason := strings.TrimPrefix(err.Error(), fritzing.ErrInvalidPart.Error()+": ")
@@ -191,6 +191,6 @@ func writeDrawingError(w http.ResponseWriter, operation string, err error) {
 	case errors.Is(err, drawings.ErrComponentNotFound):
 		writeError(w, http.StatusNotFound, "not_found", "Component not found", nil)
 	default:
-		writeInternalError(w, operation, err)
+		writeInternalError(w, r, operation, err)
 	}
 }

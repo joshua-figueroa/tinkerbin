@@ -54,6 +54,7 @@ tinkerbin/
 │   ├── fritzing/             ← reads Fritzing parts: .fzpz files and the local part library
 │   ├── httpapi/              ← HTTP handlers, JSON encoding, error mapping
 │   ├── settings/             ← AI provider, API keys and model chosen on the Settings page
+│   ├── logging/              ← slog setup: format, level and request IDs
 │   ├── buildinfo/            ← app version and copyright (set the version here when releasing)
 │   ├── vision/               ← VisionClient interface + gRPC/unavailable implementations
 │   └── gen/                  ← generated protobuf/Connect Go code (do not edit)
@@ -124,7 +125,7 @@ make build          # build web, then the Go binary with the UI embedded
 - `context.Context` is the first parameter of anything that does I/O.
 - Domain errors are sentinel values in the domain package (`inventory.ErrNotFound`, `inventory.ErrInsufficientQuantity`) and are mapped to HTTP status codes in `httpapi` only.
 - Handlers stay thin: decode → validate → call domain → encode.
-- Use `log/slog` for logging. Never log API keys, image bytes, or full request bodies.
+- Use `log/slog` for logging. During a request use the `Context` variants (`slog.ErrorContext(r.Context(), …)`), which add the request ID, and log the cause as `"error", err`. Never log API keys, image bytes, or full request bodies.
 
 ### Database
 - Primary keys: `uuid` with `default gen_random_uuid()`.

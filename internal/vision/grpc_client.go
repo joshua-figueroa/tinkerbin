@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -33,7 +34,11 @@ func (client *grpcClient) Status(ctx context.Context) Status {
 	statusContext, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	response, err := client.client.GetStatus(statusContext, connect.NewRequest(&visionv1.GetStatusRequest{}))
-	if err != nil || !response.Msg.Ready {
+	if err != nil {
+		slog.DebugContext(ctx, "vision service unavailable", "error", err)
+		return Status{}
+	}
+	if !response.Msg.Ready {
 		return Status{}
 	}
 	return Status{Available: true, Version: response.Msg.Version}

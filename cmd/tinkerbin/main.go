@@ -18,6 +18,7 @@ import (
 	"github.com/joshua-figueroa/tinkerbin/internal/httpapi"
 	"github.com/joshua-figueroa/tinkerbin/internal/ideas"
 	"github.com/joshua-figueroa/tinkerbin/internal/inventory"
+	"github.com/joshua-figueroa/tinkerbin/internal/logging"
 	"github.com/joshua-figueroa/tinkerbin/internal/projects"
 	"github.com/joshua-figueroa/tinkerbin/internal/settings"
 	"github.com/joshua-figueroa/tinkerbin/internal/vision"
@@ -29,10 +30,9 @@ import (
 const fritzingPartsDirectory = "data/fritzing-parts"
 
 func main() {
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
-	slog.SetDefault(logger)
+	slog.SetDefault(logging.New(os.Stdout, logging.FormatJSON, slog.LevelInfo))
 	if err := run(); err != nil {
-		logger.Error("server stopped", "error", err)
+		slog.Error("server stopped", "error", err)
 		os.Exit(1)
 	}
 }
@@ -42,6 +42,8 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	slog.SetDefault(logging.New(os.Stdout, cfg.LogFormat, cfg.LogLevel))
+	slog.Info("server starting", "address", cfg.ListenAddress, "log_level", cfg.LogLevel, "vision_address", cfg.VisionAddress)
 	startupContext, cancelStartup := context.WithTimeout(context.Background(), 10*time.Second)
 	pool, err := database.Open(startupContext, cfg.DatabaseURL)
 	cancelStartup()
@@ -80,6 +82,7 @@ func run() error {
 			Vision:        visionClient,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
+		ErrorLog:          slog.NewLogLogger(slog.Default().Handler(), slog.LevelError),
 	}
 	shutdownContext, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -93,6 +96,7 @@ func run() error {
 		return fmt.Errorf("serve HTTP: %w", err)
 	case <-shutdownContext.Done():
 	}
+	slog.Info("server shutting down")
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

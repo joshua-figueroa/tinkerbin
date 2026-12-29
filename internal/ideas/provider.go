@@ -3,6 +3,7 @@ package ideas
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 
@@ -127,6 +128,14 @@ func (c configuredSuggester) current(ctx context.Context) (ProjectSuggester, err
 }
 
 func newAdapter(active settings.ActiveProvider) (adapter, error) {
+	selected, err := newProviderAdapter(active)
+	if err != nil {
+		return nil, err
+	}
+	return loggedAdapter{provider: string(active.Provider), model: active.Model, next: selected}, nil
+}
+
+func newProviderAdapter(active settings.ActiveProvider) (adapter, error) {
 	switch active.Provider {
 	case settings.ProviderAnthropic:
 		return newClaude(active.APIKey, active.Model, "https://api.anthropic.com", providerHTTPClient()), nil
@@ -161,8 +170,10 @@ func classifyFailure(ctx context.Context, err error, status int) error {
 		return ErrTimeout
 	case status >= 200 && status < 300:
 		return ErrUnusableResponse
+	case status == 0:
+		return fmt.Errorf("%w: no response", ErrProviderUnavailable)
 	default:
-		return ErrProviderUnavailable
+		return fmt.Errorf("%w: HTTP status %d", ErrProviderUnavailable, status)
 	}
 }
 

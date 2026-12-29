@@ -51,7 +51,7 @@ generate:
 	go tool buf generate
 
 dev-server:
-	set -a; [ ! -f .env ] || . ./.env; set +a; go run ./cmd/tinkerbin
+	set -a; [ ! -f .env ] || . ./.env; set +a; TINKERBIN_LOG_FORMAT=$${TINKERBIN_LOG_FORMAT:-text} go run ./cmd/tinkerbin
 
 dev-web:
 	pnpm --dir web dev

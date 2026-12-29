@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"time"
 )
@@ -19,6 +20,7 @@ func healthHandler(database databasePinger) http.HandlerFunc {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
 		if err := database.Ping(ctx); err != nil {
+			slog.WarnContext(r.Context(), "database unreachable", "error", err)
 			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "degraded", "database": "unreachable"})
 			return
 		}

@@ -1,8 +1,11 @@
 package config
 
 import (
+	"log/slog"
 	"strings"
 	"testing"
+
+	"github.com/joshua-figueroa/tinkerbin/internal/logging"
 )
 
 func TestLoad_Defaults(t *testing.T) {
@@ -41,5 +44,41 @@ func TestLoad_RequiresDatabaseURL(t *testing.T) {
 	_, err := Load(func(string) string { return "" })
 	if err == nil || !strings.Contains(err.Error(), "DATABASE_URL") {
 		t.Fatalf("Load() error = %v, want error mentioning DATABASE_URL", err)
+	}
+}
+
+func TestLoad_Logging(t *testing.T) {
+	tests := []struct {
+		name, format, level string
+		wantFormat          logging.Format
+		wantLevel           slog.Level
+		wantError           string
+	}{
+		{name: "defaults", wantFormat: logging.FormatJSON, wantLevel: slog.LevelInfo},
+		{name: "chosen", format: "text", level: "debug", wantFormat: logging.FormatText, wantLevel: slog.LevelDebug},
+		{name: "unknown format", format: "xml", wantError: "TINKERBIN_LOG_FORMAT"},
+		{name: "unknown level", level: "loud", wantError: "TINKERBIN_LOG_LEVEL"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			values := map[string]string{
+				"DATABASE_URL":         "postgres://test",
+				"TINKERBIN_LOG_FORMAT": test.format,
+				"TINKERBIN_LOG_LEVEL":  test.level,
+			}
+			cfg, err := Load(func(key string) string { return values[key] })
+			if test.wantError != "" {
+				if err == nil || !strings.Contains(err.Error(), test.wantError) {
+					t.Fatalf("Load() error = %v, want error mentioning %s", err, test.wantError)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Load() error = %v", err)
+			}
+			if cfg.LogFormat != test.wantFormat || cfg.LogLevel != test.wantLevel {
+				t.Errorf("logging = %s %s, want %s %s", cfg.LogFormat, cfg.LogLevel, test.wantFormat, test.wantLevel)
+			}
+		})
 	}
 }

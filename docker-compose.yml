@@ -22,6 +22,8 @@ services:
       DATABASE_URL: postgres://tinkerbin:${POSTGRES_PASSWORD:-tinkerbin}@postgres:5432/tinkerbin?sslmode=disable
       # Set TINKERBIN_VISION_ADDR=vision:50051 when starting the vision profile.
       TINKERBIN_VISION_ADDR: ${TINKERBIN_VISION_ADDR:-}
+      TINKERBIN_LOG_LEVEL: ${TINKERBIN_LOG_LEVEL:-}
+      TINKERBIN_LOG_FORMAT: ${TINKERBIN_LOG_FORMAT:-}
     volumes:
       # Empty until `make fritzing-parts` fills it. Everything else works without it.
       - ./data/fritzing-parts:/app/data/fritzing-parts:ro

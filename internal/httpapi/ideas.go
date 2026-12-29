@@ -43,7 +43,7 @@ func deleteIdea(history ideas.IdeaDeleter) http.HandlerFunc {
 			return
 		}
 		if err := history.DeleteIdea(r.Context(), generationID, ideaID); err != nil {
-			slog.Error("idea deletion failed")
+			slog.ErrorContext(r.Context(), "idea deletion failed", "error", err)
 			writeError(w, http.StatusInternalServerError, "idea_delete_failed", "Could not delete idea. Try again.", nil)
 			return
 		}
@@ -69,7 +69,7 @@ func (h ideaHandlers) listHistory(w http.ResponseWriter, r *http.Request) {
 	}
 	page, err := h.history.ListGenerations(r.Context(), before)
 	if err != nil {
-		writeIdeasError(w, err)
+		writeIdeasError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, page)
@@ -79,7 +79,7 @@ func (h ideaHandlers) status(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	status, err := h.suggester.Status(r.Context())
 	if err != nil {
-		writeIdeasError(w, err)
+		writeIdeasError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, status)
@@ -102,12 +102,12 @@ func (h ideaHandlers) generate(w http.ResponseWriter, r *http.Request) {
 	}
 	input, err := input.Normalize()
 	if err != nil {
-		writeIdeasError(w, err)
+		writeIdeasError(w, r, err)
 		return
 	}
 	result, err := h.suggester.Generate(r.Context(), input)
 	if err != nil {
-		writeIdeasError(w, err)
+		writeIdeasError(w, r, err)
 		return
 	}
 	if len(result.Ideas) > 0 {
@@ -115,7 +115,7 @@ func (h ideaHandlers) generate(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
 		defer cancel()
 		if err := h.history.SaveGeneration(ctx, result); err != nil {
-			slog.Error("idea history save failed")
+			slog.ErrorContext(ctx, "idea history save failed", "error", err)
 			writeError(w, http.StatusInternalServerError, "idea_history_save_failed", "Could not save generated ideas. Try again.", nil)
 			return
 		}
@@ -142,16 +142,19 @@ var ideaErrors = []struct {
 	{ideas.ErrProviderUnavailable, http.StatusBadGateway, "provider_unavailable", "The provider request failed. Check the model in Settings or try again later"},
 }
 
-func writeIdeasError(w http.ResponseWriter, err error) {
+func writeIdeasError(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, context.Canceled) {
 		return
 	}
 	for _, failure := range ideaErrors {
 		if errors.Is(err, failure.err) {
+			if failure.status >= http.StatusInternalServerError {
+				slog.WarnContext(r.Context(), "ideas request failed", "code", failure.code, "error", err)
+			}
 			writeError(w, failure.status, failure.code, failure.message, nil)
 			return
 		}
 	}
-	slog.Error("ideas request failed")
+	slog.ErrorContext(r.Context(), "ideas request failed", "error", err)
 	writeError(w, http.StatusInternalServerError, "internal", "Ideas could not be loaded. Try again", nil)
 }

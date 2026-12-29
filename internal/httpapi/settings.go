@@ -33,7 +33,7 @@ func (handlers settingsHandlers) register(mux *http.ServeMux) {
 
 func (handlers settingsHandlers) get(w http.ResponseWriter, r *http.Request) {
 	ai, err := handlers.repository.GetAI(r.Context())
-	handlers.respond(w, "get settings", ai, err)
+	handlers.respond(w, r, "get settings", ai, err)
 }
 
 func (handlers settingsHandlers) saveAI(w http.ResponseWriter, r *http.Request) {
@@ -44,21 +44,21 @@ func (handlers settingsHandlers) saveAI(w http.ResponseWriter, r *http.Request) 
 	}
 	input = input.Normalized()
 	if err := input.Validate(); err != nil {
-		writeSettingsError(w, "validate AI settings", err)
+		writeSettingsError(w, r, "validate AI settings", err)
 		return
 	}
 	ai, err := handlers.repository.SaveAI(r.Context(), input)
-	handlers.respond(w, "save AI settings", ai, err)
+	handlers.respond(w, r, "save AI settings", ai, err)
 }
 
 func (handlers settingsHandlers) removeKey(w http.ResponseWriter, r *http.Request) {
 	ai, err := handlers.repository.RemoveKey(r.Context(), settings.Provider(r.PathValue("provider")))
-	handlers.respond(w, "remove API key", ai, err)
+	handlers.respond(w, r, "remove API key", ai, err)
 }
 
-func (handlers settingsHandlers) respond(w http.ResponseWriter, operation string, ai settings.AI, err error) {
+func (handlers settingsHandlers) respond(w http.ResponseWriter, r *http.Request, operation string, ai settings.AI, err error) {
 	if err != nil {
-		writeSettingsError(w, operation, err)
+		writeSettingsError(w, r, operation, err)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
@@ -68,7 +68,7 @@ func (handlers settingsHandlers) respond(w http.ResponseWriter, operation string
 	})
 }
 
-func writeSettingsError(w http.ResponseWriter, operation string, err error) {
+func writeSettingsError(w http.ResponseWriter, r *http.Request, operation string, err error) {
 	var validationError *settings.ValidationError
 	switch {
 	case errors.As(err, &validationError):
@@ -76,7 +76,7 @@ func writeSettingsError(w http.ResponseWriter, operation string, err error) {
 	case errors.Is(err, settings.ErrUnknownProvider):
 		writeError(w, http.StatusNotFound, "not_found", "AI provider not found", nil)
 	default:
-		slog.Error("settings request failed", "operation", operation, "error", err)
+		slog.ErrorContext(r.Context(), "settings request failed", "operation", operation, "error", err)
 		writeError(w, http.StatusInternalServerError, "internal", "The settings request could not be completed", nil)
 	}
 }

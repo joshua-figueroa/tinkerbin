@@ -46,12 +46,12 @@ func (handlers projectHandlers) draftPreview(w http.ResponseWriter, r *http.Requ
 	}
 	project, err := handlers.repository.Get(r.Context(), id)
 	if err != nil {
-		handlers.writeProject(w, "get project draft preview", project, err)
+		handlers.writeProject(w, r, "get project draft preview", project, err)
 		return
 	}
 	preview, err := handlers.drafter.Preview(r.Context(), project)
 	if err != nil {
-		writeInternalError(w, "preview project draft", err)
+		writeInternalError(w, r, "preview project draft", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, preview)
@@ -64,7 +64,7 @@ func (handlers projectHandlers) generateDraft(w http.ResponseWriter, r *http.Req
 	}
 	project, err := handlers.repository.Get(r.Context(), id)
 	if err != nil {
-		handlers.writeProject(w, "get project for draft", project, err)
+		handlers.writeProject(w, r, "get project for draft", project, err)
 		return
 	}
 	draft, err := handlers.drafter.Generate(r.Context(), project)
@@ -93,7 +93,7 @@ func (handlers projectHandlers) generateDraft(w http.ResponseWriter, r *http.Req
 		case errors.Is(err, ideas.ErrProviderUnavailable):
 			writeError(w, http.StatusBadGateway, "ai_unavailable", "The configured provider is unavailable", nil)
 		default:
-			slog.ErrorContext(r.Context(), "project draft request failed")
+			slog.ErrorContext(r.Context(), "project draft request failed", "error", err)
 			writeError(w, http.StatusInternalServerError, "internal_error", "Could not draft wiring and code. Try again", nil)
 		}
 		return
@@ -109,7 +109,7 @@ func writeDraftResponseError(w http.ResponseWriter, r *http.Request, code, messa
 func (handlers projectHandlers) list(w http.ResponseWriter, r *http.Request) {
 	summaries, err := handlers.repository.List(r.Context())
 	if err != nil {
-		writeProjectError(w, "list projects", err)
+		writeProjectError(w, r, "list projects", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string][]projects.Summary{"projects": summaries})
@@ -122,12 +122,12 @@ func (handlers projectHandlers) create(w http.ResponseWriter, r *http.Request) {
 	}
 	input = input.Normalized()
 	if err := input.Validate(); err != nil {
-		writeProjectError(w, "validate project", err)
+		writeProjectError(w, r, "validate project", err)
 		return
 	}
 	project, err := handlers.repository.Create(r.Context(), input)
 	if err != nil {
-		writeProjectError(w, "create project", err)
+		writeProjectError(w, r, "create project", err)
 		return
 	}
 	w.Header().Set("Location", fmt.Sprintf("/api/projects/%s", project.ID))
@@ -140,7 +140,7 @@ func (handlers projectHandlers) get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	project, err := handlers.repository.Get(r.Context(), id)
-	handlers.writeProject(w, "get project", project, err)
+	handlers.writeProject(w, r, "get project", project, err)
 }
 
 func (handlers projectHandlers) updateDetails(w http.ResponseWriter, r *http.Request) {
@@ -154,14 +154,14 @@ func (handlers projectHandlers) updateDetails(w http.ResponseWriter, r *http.Req
 	}
 	input = input.Normalized()
 	if err := input.Validate(); err != nil {
-		writeProjectError(w, "validate project", err)
+		writeProjectError(w, r, "validate project", err)
 		return
 	}
 	if !validVersion(w, input.Version) {
 		return
 	}
 	project, err := handlers.repository.UpdateDetails(r.Context(), id, input)
-	handlers.writeProject(w, "update project", project, err)
+	handlers.writeProject(w, r, "update project", project, err)
 }
 
 func (handlers projectHandlers) delete(w http.ResponseWriter, r *http.Request) {
@@ -181,7 +181,7 @@ func (handlers projectHandlers) delete(w http.ResponseWriter, r *http.Request) {
 		returnParts = &choice
 	}
 	if err := handlers.repository.Delete(r.Context(), id, returnParts); err != nil {
-		writeProjectError(w, "delete project", err)
+		writeProjectError(w, r, "delete project", err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -197,14 +197,14 @@ func (handlers projectHandlers) addPart(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if err := input.Validate(); err != nil {
-		writeProjectError(w, "validate project part", err)
+		writeProjectError(w, r, "validate project part", err)
 		return
 	}
 	if !validVersion(w, input.Version) {
 		return
 	}
 	project, err := handlers.repository.AddPart(r.Context(), id, input)
-	handlers.writeProject(w, "add project part", project, err)
+	handlers.writeProject(w, r, "add project part", project, err)
 }
 
 func (handlers projectHandlers) changePart(w http.ResponseWriter, r *http.Request) {
@@ -217,7 +217,7 @@ func (handlers projectHandlers) changePart(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	project, err := handlers.repository.ChangePart(r.Context(), id, partID, change)
-	handlers.writeProject(w, "change project part", project, err)
+	handlers.writeProject(w, r, "change project part", project, err)
 }
 
 func (handlers projectHandlers) removePart(w http.ResponseWriter, r *http.Request) {
@@ -232,7 +232,7 @@ func (handlers projectHandlers) removePart(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	project, err := handlers.repository.RemovePart(r.Context(), id, partID, int32(version))
-	handlers.writeProject(w, "remove project part", project, err)
+	handlers.writeProject(w, r, "remove project part", project, err)
 }
 
 func (handlers projectHandlers) addPartToInventory(w http.ResponseWriter, r *http.Request) {
@@ -245,7 +245,7 @@ func (handlers projectHandlers) addPartToInventory(w http.ResponseWriter, r *htt
 		return
 	}
 	project, err := handlers.repository.AddPartToInventory(r.Context(), id, partID, input)
-	handlers.writeProject(w, "add project part to inventory", project, err)
+	handlers.writeProject(w, r, "add project part to inventory", project, err)
 }
 
 func (handlers projectHandlers) takeParts(w http.ResponseWriter, r *http.Request) {
@@ -268,7 +268,7 @@ func (handlers projectHandlers) changeStock(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	project, err := change(r.Context(), id, request.Version)
-	handlers.writeProject(w, operation, project, err)
+	handlers.writeProject(w, r, operation, project, err)
 }
 
 func (handlers projectHandlers) saveDiagram(w http.ResponseWriter, r *http.Request) {
@@ -281,7 +281,7 @@ func (handlers projectHandlers) saveDiagram(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	project, err := handlers.repository.SaveDiagram(r.Context(), id, input)
-	handlers.writeProject(w, "save project diagram", project, err)
+	handlers.writeProject(w, r, "save project diagram", project, err)
 }
 
 func (handlers projectHandlers) saveCode(w http.ResponseWriter, r *http.Request) {
@@ -294,14 +294,14 @@ func (handlers projectHandlers) saveCode(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if err := input.Validate(); err != nil {
-		writeProjectError(w, "validate project code", err)
+		writeProjectError(w, r, "validate project code", err)
 		return
 	}
 	if !validVersion(w, input.Version) {
 		return
 	}
 	project, err := handlers.repository.SaveCode(r.Context(), id, input)
-	handlers.writeProject(w, "save project code", project, err)
+	handlers.writeProject(w, r, "save project code", project, err)
 }
 
 func (handlers projectHandlers) listComponentUses(w http.ResponseWriter, r *http.Request) {
@@ -311,15 +311,15 @@ func (handlers projectHandlers) listComponentUses(w http.ResponseWriter, r *http
 	}
 	uses, err := handlers.repository.ListComponentUses(r.Context(), id)
 	if err != nil {
-		writeProjectError(w, "list projects using component", err)
+		writeProjectError(w, r, "list projects using component", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string][]projects.ComponentUse{"projects": uses})
 }
 
-func (handlers projectHandlers) writeProject(w http.ResponseWriter, operation string, project projects.Project, err error) {
+func (handlers projectHandlers) writeProject(w http.ResponseWriter, r *http.Request, operation string, project projects.Project, err error) {
 	if err != nil {
-		writeProjectError(w, operation, err)
+		writeProjectError(w, r, operation, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, project)
@@ -361,7 +361,7 @@ func projectAndPartIDs(w http.ResponseWriter, r *http.Request) (uuid.UUID, uuid.
 	return id, partID, ok
 }
 
-func writeProjectError(w http.ResponseWriter, operation string, err error) {
+func writeProjectError(w http.ResponseWriter, r *http.Request, operation string, err error) {
 	var validationError *projects.ValidationError
 	var stockError *projects.InsufficientStockError
 	var limitError *projects.StockLimitError
@@ -389,6 +389,6 @@ func writeProjectError(w http.ResponseWriter, operation string, err error) {
 		writeErrorWithDetails(w, http.StatusConflict, "stock_limit", "Returning these parts would pass the stock limit of 100000. Nothing was returned",
 			map[string][]string{"components": limitError.ComponentNames})
 	default:
-		writeInternalError(w, operation, err)
+		writeInternalError(w, r, operation, err)
 	}
 }

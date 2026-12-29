@@ -12,6 +12,7 @@ import (
 	"connectrpc.com/connect"
 	visionv1 "github.com/joshua-figueroa/tinkerbin/internal/gen/tinkerbin/vision/v1"
 	"github.com/joshua-figueroa/tinkerbin/internal/gen/tinkerbin/vision/v1/visionv1connect"
+	"github.com/joshua-figueroa/tinkerbin/internal/logging/loggingtest"
 )
 
 type testVisionService struct{}
@@ -97,5 +98,18 @@ func TestUnavailableClient(t *testing.T) {
 	}
 	if _, err := client.IdentifyImage(context.Background(), []byte("png"), "image/png"); !errors.Is(err, ErrUnavailable) {
 		t.Errorf("IdentifyImage() error = %v, want ErrUnavailable", err)
+	}
+}
+
+func TestGRPCClient_StatusLogsWhyVisionIsUnavailable(t *testing.T) {
+	logs := loggingtest.Start(t)
+	server, client := startTestGRPCServer(t)
+	server.Close()
+
+	client.Status(context.Background())
+
+	line := logs.Line(t, "vision service unavailable")
+	if line["level"] != "DEBUG" || line["error"] == "" || line["error"] == nil {
+		t.Errorf("log line = %v, want DEBUG with the cause", line)
 	}
 }

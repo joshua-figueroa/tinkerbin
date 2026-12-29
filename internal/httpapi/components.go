@@ -113,12 +113,12 @@ func (handlers componentHandlers) listComponents(w http.ResponseWriter, r *http.
 	}
 	components, err := handlers.repository.List(r.Context(), filter)
 	if err != nil {
-		writeInternalError(w, "list components", err)
+		writeInternalError(w, r, "list components", err)
 		return
 	}
 	totals, err := handlers.repository.Totals(r.Context(), filter)
 	if err != nil {
-		writeInternalError(w, "count components", err)
+		writeInternalError(w, r, "count components", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, componentListResponse{
@@ -147,13 +147,13 @@ func (handlers componentHandlers) createComponent(w http.ResponseWriter, r *http
 	if !decodeComponentRequest(w, r, &request) {
 		return
 	}
-	input, ok := validComponentInput(w, request)
+	input, ok := validComponentInput(w, r, request)
 	if !ok {
 		return
 	}
 	component, err := handlers.repository.Create(r.Context(), input)
 	if err != nil {
-		handlers.writeRepositoryError(w, "create component", err)
+		handlers.writeRepositoryError(w, r, "create component", err)
 		return
 	}
 	w.Header().Set("Location", fmt.Sprintf("/api/components/%s", component.ID))
@@ -167,7 +167,7 @@ func (handlers componentHandlers) getComponent(w http.ResponseWriter, r *http.Re
 	}
 	component, err := handlers.repository.Get(r.Context(), id)
 	if err != nil {
-		handlers.writeRepositoryError(w, "get component", err)
+		handlers.writeRepositoryError(w, r, "get component", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, component)
@@ -183,16 +183,16 @@ func (handlers componentHandlers) updateComponent(w http.ResponseWriter, r *http
 		return
 	}
 	if request.Quantity != nil {
-		writeInventoryError(w, &inventory.ValidationError{Fields: map[string]string{"quantity": "can't be changed here. Adjust the stock instead"}})
+		writeInventoryError(w, r, &inventory.ValidationError{Fields: map[string]string{"quantity": "can't be changed here. Adjust the stock instead"}})
 		return
 	}
-	input, ok := validComponentInput(w, request)
+	input, ok := validComponentInput(w, r, request)
 	if !ok {
 		return
 	}
 	component, err := handlers.repository.Update(r.Context(), id, input)
 	if err != nil {
-		handlers.writeRepositoryError(w, "update component", err)
+		handlers.writeRepositoryError(w, r, "update component", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, component)
@@ -204,7 +204,7 @@ func (handlers componentHandlers) deleteComponent(w http.ResponseWriter, r *http
 		return
 	}
 	if err := handlers.repository.Delete(r.Context(), id); err != nil {
-		handlers.writeRepositoryError(w, "delete component", err)
+		handlers.writeRepositoryError(w, r, "delete component", err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -228,7 +228,7 @@ func (handlers componentHandlers) adjustQuantity(w http.ResponseWriter, r *http.
 	}
 	component, err := handlers.repository.AdjustQuantity(r.Context(), id, int32(request.Delta))
 	if err != nil {
-		handlers.writeRepositoryError(w, "adjust component quantity", err)
+		handlers.writeRepositoryError(w, r, "adjust component quantity", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, component)
@@ -242,15 +242,15 @@ func decodeComponentRequest(w http.ResponseWriter, r *http.Request, request *com
 	return true
 }
 
-func validComponentInput(w http.ResponseWriter, request componentInputRequest) (inventory.ComponentInput, bool) {
+func validComponentInput(w http.ResponseWriter, r *http.Request, request componentInputRequest) (inventory.ComponentInput, bool) {
 	input, err := request.input()
 	if err != nil {
-		writeInventoryError(w, err)
+		writeInventoryError(w, r, err)
 		return inventory.ComponentInput{}, false
 	}
 	input = input.Normalized()
 	if err := input.Validate(); err != nil {
-		writeInventoryError(w, err)
+		writeInventoryError(w, r, err)
 		return inventory.ComponentInput{}, false
 	}
 	return input, true
@@ -274,7 +274,7 @@ func componentID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
 	return id, true
 }
 
-func (handlers componentHandlers) writeRepositoryError(w http.ResponseWriter, operation string, err error) {
+func (handlers componentHandlers) writeRepositoryError(w http.ResponseWriter, r *http.Request, operation string, err error) {
 	if errors.Is(err, inventory.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "not_found", "Component not found", nil)
 		return
@@ -289,25 +289,25 @@ func (handlers componentHandlers) writeRepositoryError(w http.ResponseWriter, op
 	}
 	var validationError *inventory.ValidationError
 	if errors.As(err, &validationError) {
-		writeInventoryError(w, validationError)
+		writeInventoryError(w, r, validationError)
 		return
 	}
-	writeInternalError(w, operation, err)
+	writeInternalError(w, r, operation, err)
 }
 
-func writeInventoryError(w http.ResponseWriter, err error) {
+func writeInventoryError(w http.ResponseWriter, r *http.Request, err error) {
 	var validationError *inventory.ValidationError
 	if errors.As(err, &validationError) {
 		writeError(w, http.StatusUnprocessableEntity, "validation_failed", "Component data is invalid", validationError.Fields)
 		return
 	}
-	writeInternalError(w, "validate component", err)
+	writeInternalError(w, r, "validate component", err)
 }
 
-func writeInternalError(w http.ResponseWriter, operation string, err error) {
+func writeInternalError(w http.ResponseWriter, r *http.Request, operation string, err error) {
 	if errors.Is(err, context.Canceled) {
 		return
 	}
-	slog.Error(operation, "error", err)
+	slog.ErrorContext(r.Context(), operation, "error", err)
 	writeError(w, http.StatusInternalServerError, "internal", "An unexpected error occurred", nil)
 }

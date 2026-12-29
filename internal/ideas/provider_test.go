@@ -29,8 +29,15 @@ func TestAdapterForEachProvider(t *testing.T) {
 	} {
 		t.Run(string(testCase.provider), func(t *testing.T) {
 			got, err := newAdapter(settings.ActiveProvider{Provider: testCase.provider, APIKey: "synthetic", Model: "fixture"})
-			if err != nil || reflect.TypeOf(got) != reflect.TypeOf(testCase.want) {
-				t.Fatalf("adapter %T, %v, want %T", got, err, testCase.want)
+			if err != nil {
+				t.Fatal(err)
+			}
+			logged, ok := got.(loggedAdapter)
+			if !ok || logged.provider != string(testCase.provider) || logged.model != "fixture" {
+				t.Fatalf("adapter = %#v, want one that logs the provider and model", got)
+			}
+			if reflect.TypeOf(logged.next) != reflect.TypeOf(testCase.want) {
+				t.Fatalf("adapter %T, want %T", logged.next, testCase.want)
 			}
 		})
 	}

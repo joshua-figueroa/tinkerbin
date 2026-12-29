@@ -53,7 +53,7 @@ func NewRouter(deps Dependencies) http.Handler {
 	if deps.WebUI != nil {
 		mux.Handle("/", deps.WebUI)
 	}
-	return mux
+	return logRequests(mux)
 }
 
 func apiNotFound(w http.ResponseWriter, _ *http.Request) {

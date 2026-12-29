@@ -73,6 +73,16 @@ make dev-web       # web UI on :5173, in a second terminal
 
 `make test` runs all the tests.
 
+### Logs
+
+The server logs JSON, or readable text under `make dev`. Set `TINKERBIN_LOG_LEVEL` (`debug`, `info`, `warn` or `error`) and `TINKERBIN_LOG_FORMAT` (`json` or `text`) to change that. `debug` adds health checks, web UI files and the reason the vision service is offline.
+
+Every line logged during a request has a `request_id`, which is also in the response's `X-Request-ID` header. To see everything one request logged:
+
+```bash
+docker compose logs tinkerbin | grep <request id>
+```
+
 ## Licence
 
 [AGPL-3.0-only](LICENSE), © 2026 Joshua Figueroa.
