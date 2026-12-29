@@ -1,0 +1,129 @@
+import { describe, expect, it } from 'vitest'
+import { makeDrawing } from '@/test/fixtures'
+import { beautify } from './beautify'
+import { readDiagram } from './diagram'
+import type { Diagram } from './diagram'
+import { applyArrangement } from './edit'
+import { wirePoints } from './geometry'
+import type { Box, Point } from './geometry'
+import { footprintOf, pinPoint, placeParts } from './placement'
+import type { PlacedPart, PlacementSources } from './placement'
+
+const board = makeDrawing({
+  component_id: 'board', width: 274.5, height: 209,
+  pins: [
+    ...Array.from({ length: 14 }, (_, index) => ({ name: `${13 - index}`, x: 115.5 + index * 9.6, y: 9 })),
+    ...['5V', 'GND.1', 'GND.2', 'VIN', 'A0', 'A1'].map((name, index) => ({ name, x: 150 + index * 9.6, y: 200 })),
+  ],
+})
+const sources: PlacementSources = { drawings: new Map([['board', board]]), libraryAvailable: false, measurements: {} }
+const uno = { id: 'uno', type: 'custom-uno', left: 7, top: 3, attrs: { component: 'board' } }
+const box = (id: string, more: object = {}) => ({ id, type: `custom-${id}`, left: 20, top: 10, ...more })
+
+const diagrams = {
+  'a hub with six parts': {
+    parts: [uno, ...['a', 'b', 'c', 'd', 'e', 'f'].map((id) => box(id))],
+    connections: ['a', 'b', 'c', 'd', 'e', 'f'].flatMap((id, index) => [
+      [`uno:${index + 2}`, `${id}:OUT`, 'green', ['v-33', 'h12']], [`${id}:VCC`, 'uno:5V', 'red'], [`uno:GND.${1 + (index % 2)}`, `${id}:GND`, 'black', []],
+    ]),
+  },
+  'a chain': {
+    parts: [box('battery'), uno, box('relay'), box('pump')],
+    connections: [['battery:+', 'uno:VIN', 'red'], ['battery:-', 'uno:GND.1', 'black'], ['uno:7', 'relay:IN', 'green'], ['relay:VCC', 'uno:5V', 'red'], ['relay:NO', 'pump:+', 'orange'], ['pump:-', 'uno:GND.2', 'black']],
+  },
+  'two groups and a spare part': {
+    parts: [box('spare'), uno, box('led'), box('battery'), box('motor')],
+    connections: [['uno:13', 'led:A', 'green'], ['uno:GND.1', 'led:C', 'black'], ['battery:+', 'motor:+', 'red'], ['battery:-', 'motor:-', 'black']],
+  },
+  'turned parts': {
+    parts: [uno, box('left', { rotate: 90 }), box('right', { rotate: 270 }), box('over', { rotate: 180 })],
+    connections: [['uno:2', 'left:A', 'green'], ['uno:3', 'left:B', 'blue'], ['uno:A0', 'right:A', 'green'], ['uno:A1', 'right:B', 'blue'], ['uno:12', 'over:A', 'green'], ['over:B', 'uno:11', 'blue']],
+  },
+  'a box with many pins': {
+    parts: [uno, box('screen'), box('sensor'), box('turnedScreen', { rotate: 90 })],
+    connections: [
+      ...Array.from({ length: 10 }, (_, index) => [`uno:${index + 2}`, `screen:SIGNAL${index}`, 'green']),
+      ...['A0', 'A1', '12', '13'].map((pin) => [`uno:${pin}`, `turnedScreen:SIGNAL${pin}`, 'blue']),
+      ['sensor:OUT', 'uno:12', 'green'],
+    ],
+  },
+}
+
+function read(text: string): Diagram {
+  const reading = readDiagram(text)
+  if (reading.kind !== 'diagram') throw new Error('Not a readable diagram')
+  return reading.diagram
+}
+
+function beautified(text: string): string {
+  return applyArrangement(text, beautify(read(text), sources))
+}
+
+function legs(points: Point[]): [Point, Point][] {
+  return points.slice(1).map((point, index): [Point, Point] => [points[index], point])
+}
+
+function crosses([a, b]: [Point, Point], { left, top, width, height }: Box): boolean {
+  const slack = 0.1
+  return Math.max(a.x, b.x) > left + slack && Math.min(a.x, b.x) < left + width - slack
+    && Math.max(a.y, b.y) > top + slack && Math.min(a.y, b.y) < top + height - slack
+}
+
+function overlap(a: Box, b: Box): boolean {
+  return a.left < b.left + b.width && b.left < a.left + a.width && a.top < b.top + b.height && b.top < a.top + a.height
+}
+
+function pinOf(items: PlacedPart[], partId: string, name: string): Point {
+  const item = items.find((candidate) => candidate.part.id === partId)
+  const pin = item?.pins.find((candidate) => candidate.name === name)
+  if (!item || !pin) throw new Error(`No pin ${partId}:${name}`)
+  return pinPoint(item, pin)
+}
+
+describe.each(Object.entries(diagrams))('beautifying %s', (_name, value) => {
+  const text = JSON.stringify(value)
+  const result = beautified(text)
+  const items = placeParts(read(result), sources)
+
+  it('gives every wire right angles and keeps it off every part', () => {
+    for (const wire of read(result).wires) {
+      const points = wirePoints(pinOf(items, wire.from.partId, wire.from.pin), pinOf(items, wire.to.partId, wire.to.pin), wire.instructions)
+      for (const [a, b] of legs(points)) expect(Math.min(Math.abs(a.x - b.x), Math.abs(a.y - b.y))).toBeLessThan(0.05)
+      for (const item of items) {
+        const own = item.part.id === wire.from.partId || item.part.id === wire.to.partId
+        // The first and last legs run from a pin to the edge of its own part.
+        for (const leg of own ? legs(points).slice(1, -1) : legs(points)) expect(crosses(leg, footprintOf(item))).toBe(false)
+      }
+    }
+  })
+
+  it('does not overlap any parts', () => {
+    const boxes = items.map(footprintOf)
+    boxes.forEach((each, index) => {
+      for (const other of boxes.slice(index + 1)) expect(overlap(each, other)).toBe(false)
+    })
+  })
+
+  it('keeps every wire in the same pins, in the same colour and order', () => {
+    const withoutSteps = (document: string) => (JSON.parse(document) as { connections: unknown[][] }).connections.map((connection) => connection.slice(0, 3))
+    expect(withoutSteps(result)).toEqual(withoutSteps(text))
+  })
+
+  it('changes nothing the second time', () => {
+    expect(result).not.toBe(text)
+    expect(beautified(result)).toBe(result)
+  })
+})
+
+describe('beautify', () => {
+  it('leaves hidden parts and the wires it cannot draw alone', () => {
+    const text = JSON.stringify({
+      parts: [uno, box('led'), box('ghost', { hide: true, left: 500 })],
+      connections: [['uno:2', 'led:A', 'green'], ['ghost:A', 'led:C', 'black', ['v7']], ['uno:1', '$serialMonitor:RX', '', ['h3']], ['led:A', 'led:C', '', ['h9']]],
+    })
+    const result = JSON.parse(beautified(text)) as { parts: unknown[]; connections: unknown[] }
+    const before = JSON.parse(text) as typeof result
+    expect(result.parts[2]).toEqual(before.parts[2])
+    expect(result.connections.slice(1)).toEqual(before.connections.slice(1))
+  })
+})

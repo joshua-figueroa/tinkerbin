@@ -13,7 +13,7 @@ import { createDrawing, loadWokwiElements, readPins } from '@/lib/wokwi/elements
 import { boundsOf, wireColour, wirePoints } from '@/lib/wokwi/geometry'
 import type { Box, PinPosition, PlaceholderLayout, PlaceholderPin, Point, Size } from '@/lib/wokwi/geometry'
 import { boxOf, measurementKey, pinPoint, placeParts, turnedCorners } from '@/lib/wokwi/placement'
-import type { Measurement, PlacedPart } from '@/lib/wokwi/placement'
+import type { Measurement, PlacedPart, PlacementSources } from '@/lib/wokwi/placement'
 import type { View } from '@/lib/wokwi/view'
 
 /** What is picked out on the canvas. Wires are numbered as they are in `diagram.wires`. */
@@ -27,6 +27,10 @@ export interface DiagramEditing {
   disabled: boolean
   /** Told the area the parts and wires cover, so new parts can go beside them. */
   onContentBounds: (bounds: Box) => void
+  /** Told what the parts are placed from, or null until every drawing has been measured. */
+  onSources: (sources: PlacementSources | null) => void
+  /** Shows the whole diagram again whenever it changes. */
+  fitRequest: number
   onSelect: (selection: DiagramSelection | null) => void
   onChoosePin: (end: WireEnd) => void
   onMovePart: (partId: string, position: { left: number; top: number }) => void
@@ -115,10 +119,9 @@ export function WiringDiagram({ diagram: savedDiagram, drawings = noDrawings, ed
     return () => observer.disconnect()
   }, [])
 
-  const placed = useMemo<PlacedPart[]>(
-    () => library === 'loading' ? [] : placeParts(diagram, { drawings, libraryAvailable: library === 'ready', measurements }),
-    [diagram, drawings, library, measurements],
-  )
+  const sources = useMemo<PlacementSources>(() => ({ drawings, libraryAvailable: library === 'ready', measurements }), [drawings, library, measurements])
+  const placed = useMemo<PlacedPart[]>(() => library === 'loading' ? [] : placeParts(diagram, sources), [diagram, library, sources])
+  const allReady = placed.length > 0 && placed.every((item) => item.ready)
 
   const placedById = useMemo(() => new Map(placed.map((item) => [item.part.id, item])), [placed])
 
@@ -157,14 +160,18 @@ export function WiringDiagram({ diagram: savedDiagram, drawings = noDrawings, ed
     enabled: editing !== undefined,
     size: frameSize,
     content: bounds,
-    contentReady: placed.length > 0 && placed.every((item) => item.ready),
+    contentReady: allReady,
     draggingPart: drag !== null,
     followed: selectedArea(),
+    fitRequest: editing?.fitRequest ?? 0,
     onPinchStart: () => setDrag(null),
   })
   const pictureScale = frameSize.width > 0 && bounds.width > frameSize.width ? frameSize.width / bounds.width : 1
   const view: View = editing ? canvasView.view : { x: -bounds.left * pictureScale, y: -bounds.top * pictureScale, scale: pictureScale }
-  useEffect(() => { editing?.onContentBounds(boundsWithoutMargin(bounds, diagramMargin)) })
+  useEffect(() => {
+    editing?.onContentBounds(boundsWithoutMargin(bounds, diagramMargin))
+    editing?.onSources(allReady ? sources : null)
+  })
 
   function startDrag(event: PointerEvent<HTMLButtonElement>, partId: string) {
     if (!editing || editing.disabled || event.button !== 0 || drag !== null || canvasView.isPinching()) return

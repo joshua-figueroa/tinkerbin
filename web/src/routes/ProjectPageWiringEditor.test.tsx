@@ -346,3 +346,53 @@ test('saving from the question saves the wiring and closes the editor', async ()
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   expect(api.calls('PUT', `${projectUrl}/diagram`)).toHaveLength(1)
 })
+
+const crowdedDiagram = JSON.stringify({
+  version: 1,
+  parts: [{ id: 'hub', type: 'box-hub', left: 0, top: 0 }, { id: 'lamp', type: 'box-lamp', left: 10, top: 10 }, { id: 'fan', type: 'box-fan', left: 20, top: 5 }],
+  connections: [['hub:1', 'lamp:A', 'red', ['v10', '*', 'h-5']], ['fan:B', 'hub:2', 'blue']],
+})
+
+function wireEnds() {
+  return diagram().connections.map((connection) => connection.slice(0, 3))
+}
+
+test('Beautify arranges the diagram, keeps every wire in its pins and is one step to undo', async () => {
+  await openEditor({ ...project, diagram: crowdedDiagram })
+  await userEvent.click(screen.getByRole('button', { name: 'Beautify' }))
+  expect(screen.getByText('Beautified. Every wire is still in the same pins, and Undo puts it all back.')).toBeInTheDocument()
+  expect(new Set(diagram().parts.map(({ left, top }) => `${left},${top}`)).size).toBe(3)
+  expect(wireEnds()).toEqual([['hub:1', 'lamp:A', 'red'], ['fan:B', 'hub:2', 'blue']])
+  expect(diagram().connections[0][3]).not.toEqual(['v10', '*', 'h-5'])
+
+  await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+  expect(screen.getByLabelText('diagram.json')).toHaveValue(crowdedDiagram)
+  expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled()
+  expect(screen.queryByText(/^Beautified/)).not.toBeInTheDocument()
+})
+
+test('Beautify on a finished diagram adds nothing to undo', async () => {
+  await openEditor({ ...project, diagram: crowdedDiagram })
+  await userEvent.click(screen.getByRole('button', { name: 'Beautify' }))
+  const finished = (screen.getByLabelText('diagram.json') as HTMLTextAreaElement).value
+  await userEvent.click(screen.getByRole('button', { name: 'Beautify' }))
+  expect(screen.getByLabelText('diagram.json')).toHaveValue(finished)
+  expect(screen.getByText('The diagram already looks its best.')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+  expect(screen.getByLabelText('diagram.json')).toHaveValue(crowdedDiagram)
+})
+
+test('Beautify gives up on a wire being drawn', async () => {
+  await openEditor({ ...project, diagram: crowdedDiagram })
+  await userEvent.click(await screen.findByRole('button', { name: 'Pin hub:1' }))
+  expect(screen.getByText(/^Wiring from/)).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Beautify' }))
+  expect(screen.queryByText(/^Wiring from/)).not.toBeInTheDocument()
+  expect(diagram().connections).toHaveLength(2)
+})
+
+test('Beautify needs two parts that are not hidden', async () => {
+  await openEditor({ ...project, diagram: JSON.stringify({ version: 1, parts: [{ id: 'a', type: 'box-a' }, { id: 'b', type: 'box-b', hide: true }], connections: [] }) })
+  await part('a')
+  expect(screen.getByRole('button', { name: 'Beautify' })).toBeDisabled()
+})

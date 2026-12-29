@@ -20,6 +20,13 @@ export interface NewDiagramPart {
   attrs: Record<string, string>
 }
 
+export interface Arrangement {
+  /** By part ID. */
+  positions: ReadonlyMap<string, { left: number; top: number }>
+  /** Routing steps, by place in the wires that `readDiagram` returns. */
+  steps: ReadonlyMap<number, string[]>
+}
+
 const rotationStep = 90
 
 function parse(text: string): DiagramDocument {
@@ -58,6 +65,38 @@ function endText(end: WireEnd): string {
 
 export function movePart(text: string, partId: string, position: { left: number; top: number }): string {
   return changePart(text, partId, (part) => ({ ...part, left: Math.round(position.left), top: Math.round(position.top) }))
+}
+
+/** Moves parts and reroutes wires in one edit. Gives back the same text when nothing would change. */
+export function applyArrangement(text: string, { positions, steps }: Arrangement): string {
+  const diagram = parse(text)
+  let changed = false
+
+  const seenIds = new Set<string>()
+  const parts = diagram.parts.map((part) => {
+    if (!isRecord(part) || typeof part.id !== 'string' || seenIds.has(part.id)) return part
+    seenIds.add(part.id)
+    const position = positions.get(part.id)
+    if (!position) return part
+    const left = Math.round(position.left)
+    const top = Math.round(position.top)
+    if (left === (part.left ?? 0) && top === (part.top ?? 0)) return part
+    changed = true
+    return { ...part, left, top }
+  })
+
+  let wireIndex = -1
+  const connections = diagram.connections.map((entry) => {
+    const wire = readWire(entry)
+    if (!wire || !Array.isArray(entry)) return entry
+    wireIndex += 1
+    const wanted = steps.get(wireIndex)
+    if (!wanted || JSON.stringify(wanted) === JSON.stringify((entry as unknown[])[3] ?? [])) return entry
+    changed = true
+    return [entry[0], entry[1], entry[2] ?? '', wanted, ...entry.slice(4)]
+  })
+
+  return changed ? format({ ...diagram, parts, connections }) : text
 }
 
 /** Turns a part a quarter turn clockwise. */

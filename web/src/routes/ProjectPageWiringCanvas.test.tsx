@@ -180,3 +180,16 @@ test('a part added below what is showing is brought into view', async () => {
     expect(placeOf(id).y).toBeLessThan(canvasSize.height)
   })
 })
+
+test('Beautify shows the whole diagram again', async () => {
+  await openEditor()
+  press(canvas(), { x: 10, y: 10 }, { x: 1510, y: 910 })
+  expect(placeOf('left').x).toBeGreaterThan(canvasSize.width)
+  await userEvent.click(screen.getByRole('button', { name: 'Beautify' }))
+  for (const id of ['left', 'right']) {
+    expect(placeOf(id).x).toBeGreaterThanOrEqual(0)
+    expect(placeOf(id).x + 150).toBeLessThanOrEqual(canvasSize.width)
+    expect(placeOf(id).y).toBeGreaterThanOrEqual(0)
+    expect(placeOf(id).y).toBeLessThan(canvasSize.height)
+  }
+})

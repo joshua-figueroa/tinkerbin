@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent } from 'react'
-import { Redo2Icon, Undo2Icon } from 'lucide-react'
+import { BrushCleaningIcon, Redo2Icon, Undo2Icon } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { listComponents } from '@/api/client'
@@ -12,11 +12,13 @@ import type { ComponentDrawings, DiagramSelection } from '@/components/project/W
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { beautify } from '@/lib/wokwi/beautify'
 import { componentAttribute, countPartsByComponent, splitPinNames } from '@/lib/wokwi/diagram'
 import type { Diagram, DiagramPart, DiagramWire, WireEnd } from '@/lib/wokwi/diagram'
-import { addPart, addPinNames, addWire, matchToComponent, movePart, recolourWire, removePart, removeWire, rotatePart } from '@/lib/wokwi/edit'
+import { addPart, addPinNames, addWire, applyArrangement, matchToComponent, movePart, recolourWire, removePart, removeWire, rotatePart } from '@/lib/wokwi/edit'
 import { hasDrawingFor } from '@/lib/wokwi/elements'
 import type { Box } from '@/lib/wokwi/geometry'
+import type { PlacementSources } from '@/lib/wokwi/placement'
 
 interface WiringEditorProps {
   project: Project
@@ -48,6 +50,9 @@ export function WiringEditor({ project, drawings, text, diagram, disabled, onCha
   const [wireStart, setWireStart] = useState<WireEnd | null>(null)
   const [adding, setAdding] = useState(false)
   const [storedHistory, setHistory] = useState<EditHistory>({ current: text, past: [], future: [] })
+  const [sources, setSources] = useState<PlacementSources | null>(null)
+  const [fitRequest, setFitRequest] = useState(0)
+  const [beautifyNote, setBeautifyNote] = useState<{ about: string; message: string } | null>(null)
   const contentBounds = useRef<Box | null>(null)
   const editor = useRef<HTMLDivElement>(null)
   // Adding a part waits for the parts list to save, and the text may move on meanwhile.
@@ -81,6 +86,18 @@ export function WiringEditor({ project, drawings, text, diagram, disabled, onCha
     setHistory({ current: next, past: [...history.past, text], future: history.future.slice(1) })
     clearPicked()
     onChange(next)
+  }
+
+  function beautifyDiagram() {
+    if (!sources) return
+    const edited = applyArrangement(text, beautify(diagram, sources))
+    apply(edited)
+    clearPicked()
+    setFitRequest((request) => request + 1)
+    setBeautifyNote({
+      about: edited,
+      message: edited === text ? 'The diagram already looks its best.' : 'Beautified. Every wire is still in the same pins, and Undo puts it all back.',
+    })
   }
 
   function clearPicked() {
@@ -150,6 +167,9 @@ export function WiringEditor({ project, drawings, text, diagram, disabled, onCha
         <Button type="button" disabled={disabled || adding} onClick={() => setAdding(true)}>Add part</Button>
         <Button type="button" variant="outline" size="icon" aria-label="Undo" disabled={disabled || history.past.length === 0} onClick={undo}><Undo2Icon /></Button>
         <Button type="button" variant="outline" size="icon" aria-label="Redo" disabled={disabled || history.future.length === 0} onClick={redo}><Redo2Icon /></Button>
+        <Button type="button" variant="outline" disabled={disabled || !sources || diagram.parts.filter((part) => !part.hidden).length < 2} onClick={beautifyDiagram}>
+          <BrushCleaningIcon /> Beautify
+        </Button>
       </div>
 
       {adding && <AddDiagramPartForm project={project} diagram={diagram} drawings={drawings} disabled={disabled} write={write} onAdd={addToDiagram} onCancel={() => setAdding(false)} />}
@@ -181,6 +201,8 @@ export function WiringEditor({ project, drawings, text, diagram, disabled, onCha
             onRecolour={(colour) => apply(recolourWire(text, selection.index, colour))}
             onRemove={removeSelected}
           />
+        ) : beautifyNote?.about === text ? (
+          <p className="text-muted-foreground">{beautifyNote.message}</p>
         ) : (
           <p className="text-muted-foreground">Drag a part to move it, or empty space to move around. To add a wire, choose a pin, then the pin it connects to.</p>
         )}
@@ -194,6 +216,8 @@ export function WiringEditor({ project, drawings, text, diagram, disabled, onCha
           wireStart: activeWireStart,
           disabled,
           onContentBounds: (bounds) => { contentBounds.current = bounds },
+          onSources: setSources,
+          fitRequest,
           onSelect: (next) => {
             setSelection(next)
             // Choosing a part keeps the wire going, so the keyboard can reach that part's pins.

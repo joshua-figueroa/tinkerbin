@@ -1,7 +1,7 @@
 import { describe, expect, it, test } from 'vitest'
 import { readDiagram } from './diagram'
 import type { Diagram } from './diagram'
-import { addPart, addPinNames, addWire, colourForWire, matchToComponent, movePart, recolourWire, removePart, removeWire, rotatePart } from './edit'
+import { addPart, addPinNames, addWire, applyArrangement, colourForWire, matchToComponent, movePart, recolourWire, removePart, removeWire, rotatePart } from './edit'
 
 const text = JSON.stringify({
   version: 1,
@@ -87,4 +87,33 @@ test.each([
   ['13', 'A', 'green'],
 ])('a wire from %s to %s starts %s', (from, to, colour) => {
   expect(colourForWire({ partId: 'a', pin: from }, { partId: 'b', pin: to })).toBe(colour)
+})
+
+describe('applyArrangement', () => {
+  const nowhere = new Map<string, { left: number; top: number }>()
+
+  it('moves parts and changes routing steps, and nothing else', () => {
+    const edited = applyArrangement(text, {
+      positions: new Map([['uno', { left: 10.4, top: -20 }], ['led1', { left: 50, top: 60.6 }]]),
+      steps: new Map([[0, []], [1, ['v5', '*', 'h-6']]]),
+    })
+    const document = JSON.parse(edited) as Record<string, unknown>
+    expect(document).toMatchObject({ version: 1, author: 'Someone', serialMonitor: { display: 'auto' } })
+    expect(document.parts).toEqual([
+      { id: 'uno', type: 'wokwi-arduino-uno', left: 10, top: -20, locked: true },
+      { id: 'led1', type: 'wokwi-led', left: 50, top: 61, rotate: 270, attrs: { color: 'red' } },
+    ])
+    expect(document.connections).toEqual([['broken'], ['uno:13', 'led1:A', 'green', []], ['uno:GND.1', 'led1:C', 'black', ['v5', '*', 'h-6']]])
+  })
+
+  it('returns the same text when nothing would change', () => {
+    expect(applyArrangement(text, { positions: new Map([['led1', { left: 300, top: 0 }]]), steps: new Map([[0, ['v10']], [1, []]]) })).toBe(text)
+    expect(applyArrangement(text, { positions: nowhere, steps: new Map() })).toBe(text)
+  })
+
+  it('moves only the first part with an ID, which is the one that is drawn', () => {
+    const repeated = JSON.stringify({ parts: [{ id: 'a', type: 'x' }, { id: 'a', type: 'y', left: 7, top: 7 }], connections: [] })
+    const { parts } = JSON.parse(applyArrangement(repeated, { positions: new Map([['a', { left: 1, top: 2 }]]), steps: new Map() })) as { parts: unknown[] }
+    expect(parts).toEqual([{ id: 'a', type: 'x', left: 1, top: 2 }, { id: 'a', type: 'y', left: 7, top: 7 }])
+  })
 })

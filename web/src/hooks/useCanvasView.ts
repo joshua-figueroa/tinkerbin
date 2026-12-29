@@ -18,6 +18,8 @@ interface CanvasViewOptions {
   draggingPart: boolean
   /** Brought into view whenever the key changes. */
   followed: { key: string; box: Box } | null
+  /** Fits the content in the view again whenever it changes. */
+  fitRequest: number
   onPinchStart: () => void
 }
 
@@ -28,11 +30,12 @@ interface Gesture {
 }
 
 /** Pan and zoom for the wiring canvas. A trackpad pinch arrives as a wheel event with `ctrlKey` set. */
-export function useCanvasView({ canvas, enabled, size, content, contentReady, draggingPart, followed, onPinchStart }: CanvasViewOptions) {
+export function useCanvasView({ canvas, enabled, size, content, contentReady, draggingPart, followed, fitRequest, onPinchStart }: CanvasViewOptions) {
   // Null until the parts have been measured, so that the first view fits all of them.
   const [storedView, setStoredView] = useState<View | null>(null)
   const [seenSize, setSeenSize] = useState(size)
   const [seenKey, setSeenKey] = useState<string | null>(null)
+  const [seenFitRequest, setSeenFitRequest] = useState(fitRequest)
   const gesture = useRef<Gesture>({ pointers: new Map(), panning: false, moved: false })
 
   const fitted = fitView(content, size, fitInsets)
@@ -42,6 +45,10 @@ export function useCanvasView({ canvas, enabled, size, content, contentReady, dr
     if (seenSize !== size) {
       setSeenSize(size)
       if (storedView && seenSize.width > 0) nextStoredView = panBy(storedView, { x: (size.width - seenSize.width) / 2, y: (size.height - seenSize.height) / 2 })
+    }
+    if (seenFitRequest !== fitRequest) {
+      setSeenFitRequest(fitRequest)
+      nextStoredView = null
     }
     if (!nextStoredView && contentReady && size.width > 0) nextStoredView = fitted
     const followedKey = followed?.key ?? null
