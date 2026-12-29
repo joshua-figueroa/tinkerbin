@@ -195,8 +195,9 @@ export interface ProjectDraftPreview {
 
 export interface AIDraft {
   diagram: string
-  code: string
-  filename: string
+  files: { path: string; content: string }[]
+  /** The first file's path. */
+  main_path: string
   warnings: string[]
   version: number
 }

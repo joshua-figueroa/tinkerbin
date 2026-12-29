@@ -20,7 +20,7 @@ interface ProjectDraftPanelProps {
   draftError: unknown
   saveNotice: string
   currentDiagram: string
-  currentCode: string
+  currentFileCount: number
   drawings: ComponentDrawings
   onRetryPreview: () => void
   onDraft: () => void
@@ -40,7 +40,7 @@ export function ProjectDraftPanel({
   draftError,
   saveNotice,
   currentDiagram,
-  currentCode,
+  currentFileCount,
   drawings,
   onRetryPreview,
   onDraft,
@@ -124,7 +124,7 @@ export function ProjectDraftPanel({
             </div>
             <div className="grid gap-3 lg:grid-cols-2">
               <DraftWiringReview current={currentDiagram} proposed={draft.diagram} drawings={drawings} />
-              <DraftReview title={`Code · ${draft.filename}`} current={currentCode || 'No current code'} proposed={draft.code} />
+              <DraftCodeReview currentFileCount={currentFileCount} files={draft.files} mainPath={draft.main_path} />
             </div>
             <div className="flex flex-wrap gap-2">
               <Button type="button" disabled={busy || applying || stale} onClick={() => onUse('wiring')}>Use wiring</Button>
@@ -159,19 +159,25 @@ function DraftWiringReview({ current, proposed, drawings }: { current: string; p
   )
 }
 
-function DraftReview({ title, current, proposed }: { title: string; current: string; proposed: string }) {
+function DraftCodeReview({ currentFileCount, files, mainPath }: { currentFileCount: number; files: AIDraft['files']; mainPath: string }) {
   return (
-    <section className="min-w-0 rounded-md border border-border p-3">
-      <h3 className="text-[14px] font-semibold">{title}</h3>
-      <div className="mt-2 grid gap-2 sm:grid-cols-2">
-        <div className="min-w-0">
-          <p className="mb-1 text-[12px] font-semibold text-muted-foreground">Current</p>
-          <pre className="max-h-52 overflow-auto whitespace-pre-wrap break-all rounded bg-muted p-2 font-mono text-[11px]">{current}</pre>
-        </div>
-        <div className="min-w-0">
-          <p className="mb-1 text-[12px] font-semibold text-muted-foreground">AI-generated draft</p>
-          <pre className="max-h-52 overflow-auto whitespace-pre-wrap break-all rounded bg-muted p-2 font-mono text-[11px]">{proposed}</pre>
-        </div>
+    <section className="min-w-0 rounded-md border border-border p-3" aria-labelledby="draft-code-heading">
+      <h3 className="text-[14px] font-semibold" id="draft-code-heading">Code</h3>
+      <p className="mt-1 text-[12.5px] text-muted-foreground">
+        {currentFileCount === 0
+          ? 'This project has no code yet.'
+          : `Replaces the ${currentFileCount} ${currentFileCount === 1 ? 'file' : 'files'} in this project.`}
+      </p>
+      <div className="mt-2 space-y-2">
+        {files.map((file) => (
+          <div className="min-w-0" key={file.path}>
+            <h4 className="mb-1 flex items-center gap-1.5 font-mono text-[12px] font-semibold text-muted-foreground">
+              {file.path}
+              {file.path === mainPath && <span className="rounded-sm border border-border px-1 font-sans text-[11px] font-normal">main</span>}
+            </h4>
+            <pre className="max-h-52 overflow-auto whitespace-pre-wrap break-all rounded bg-muted p-2 font-mono text-[11px]">{file.content}</pre>
+          </div>
+        ))}
       </div>
     </section>
   )

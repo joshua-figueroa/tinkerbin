@@ -302,11 +302,11 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
         setDiagramDraftFromAI(null)
       }
       if (useCode) {
-        const saved = await write((currentVersion) => saveProjectCode(project.id, currentVersion, { files: [{ path: aiDraft.filename, content: aiDraft.code }], main_path: aiDraft.filename }, true), version)
+        const saved = await write((currentVersion) => saveProjectCode(project.id, currentVersion, { files: aiDraft.files, main_path: aiDraft.main_path }, true), version)
         if (!saved) return
         codeWasSaved = true
         setCodeDraft(null)
-        showCodeFile(aiDraft.filename)
+        showCodeFile(aiDraft.main_path)
         setCodeDraftFromAI(null)
         setDraftSaveNotice('')
       }
@@ -317,8 +317,8 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
       setDraftError(error)
     } finally {
       if (savedWiring && useCode && !codeWasSaved) {
-        setCodeDraft({ files: [{ path: aiDraft.filename, content: aiDraft.code }], mainPath: aiDraft.filename, emptyFolders: [] })
-        showCodeFile(aiDraft.filename)
+        setCodeDraft({ files: aiDraft.files, mainPath: aiDraft.main_path, emptyFolders: [] })
+        showCodeFile(aiDraft.main_path)
         setCodeDraftFromAI(true)
         setAIDraft(null)
         setDraftError(null)
@@ -418,7 +418,7 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
               draftError={draftError}
               saveNotice={draftSaveNotice}
               currentDiagram={diagramDraft ?? savedDiagram}
-              currentCode={(codeDraft ?? savedCode).files.find((file) => file.path === (codeDraft ?? savedCode).mainPath)?.content ?? ''}
+              currentFileCount={(codeDraft ?? savedCode).files.length}
               drawings={drawings}
               onRetryPreview={() => { setDraftError(null); void draftPreviewQuery.refetch() }}
               onDraft={() => void requestDraft()}
