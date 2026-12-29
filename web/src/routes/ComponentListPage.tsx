@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { listCategories, listComponentPage } from '@/api/client'
-import type { Category, Component, ComponentPage } from '@/api/types'
+import { componentDrawingImageUrl, listCategories, listComponentPage } from '@/api/client'
+import type { Category, Component, ComponentDrawing, ComponentPage } from '@/api/types'
 import { CategoryBand } from '@/components/CategoryBand'
 import { CategoryFilter } from '@/components/CategoryFilter'
 import { PageTitle } from '@/components/PageTitle'
@@ -10,6 +10,7 @@ import { LoadingStatus } from '@/components/LoadingStatus'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { useComponentDrawings } from '@/hooks/useComponentDrawings'
 import { inventorySummaryText } from '@/lib/inventorySummary'
 
 /** How many components one page of the list shows. The server allows up to 100. */
@@ -172,9 +173,14 @@ const monoClassName = 'font-mono text-[12.5px] tracking-[-0.01em]'
 /**
  * The parts list. Quantity leads, as on a bill of materials, so it sits beside the name it belongs
  * to. Category and part number share a second line under the name rather than taking columns:
- * the band already carries the category, and most parts have no part number.
+ * the band already carries the category, and most parts have no part number. Each part's drawing,
+ * when it has one, is a small picture at the end of the row, where a row without one leaves no
+ * gap between the quantity and the name.
  */
 function ComponentTable({ components }: { components: Component[] }) {
+  const drawings = useComponentDrawings()
+  // An inventory with no drawings at all keeps the plain table, with no gap beside the names.
+  const showPictures = drawings.size > 0
   return (
     <div className="overflow-hidden rounded-lg border border-border bg-card">
       <Table className="table-fixed text-sm">
@@ -183,6 +189,7 @@ function ComponentTable({ components }: { components: Component[] }) {
           <col className="w-[54px]" />
           <col />
           <col className="hidden w-[26%] sm:table-column" />
+          {showPictures && <col className="w-12" />}
         </colgroup>
         <TableHeader className="[&_tr]:border-row">
           <TableRow className="bg-header text-[12.5px] hover:bg-header">
@@ -190,17 +197,32 @@ function ComponentTable({ components }: { components: Component[] }) {
             <TableHead className={`${headClassName} pr-2 pl-1.5 text-right`}>Qty</TableHead>
             <TableHead className={`${headClassName} pr-1.5 pl-2`}>Name</TableHead>
             <TableHead className={`${headClassName} hidden pr-3.5 pl-1.5 sm:table-cell`}>Location</TableHead>
+            {showPictures && <TableHead className="h-[34px] p-0"><span className="sr-only">Picture</span></TableHead>}
           </TableRow>
         </TableHeader>
         <TableBody>
-          {components.map((component) => <ComponentRow component={component} key={component.id} />)}
+          {components.map((component) => (
+            <ComponentRow
+              component={component}
+              drawing={drawings.get(component.id)}
+              showPicture={showPictures}
+              key={component.id}
+            />
+          ))}
         </TableBody>
       </Table>
     </div>
   )
 }
 
-function ComponentRow({ component }: { component: Component }) {
+interface ComponentRowProps {
+  component: Component
+  drawing: ComponentDrawing | undefined
+  /** Whether the table has a picture column. A part with no drawing leaves its cell empty. */
+  showPicture: boolean
+}
+
+function ComponentRow({ component, drawing, showPicture }: ComponentRowProps) {
   return (
     // `relative` makes the row the box that the name link's overlay stretches across.
     <TableRow className="relative h-[52px] border-row hover:bg-muted/60">
@@ -235,7 +257,31 @@ function ComponentRow({ component }: { component: Component }) {
       <TableCell className={`hidden truncate py-0 pr-3.5 pl-1.5 sm:table-cell ${monoClassName}`}>
         {component.location || <span className="text-muted-foreground">—</span>}
       </TableCell>
+      {showPicture && (
+        <TableCell className="py-0 pr-2 pl-0">
+          {drawing && <ComponentThumbnail drawing={drawing} />}
+        </TableCell>
+      )}
     </TableRow>
+  )
+}
+
+/**
+ * A part's drawing, scaled to fit whole in a square tile. The name beside it says what the part
+ * is, so the picture carries no text of its own.
+ */
+function ComponentThumbnail({ drawing }: { drawing: ComponentDrawing }) {
+  return (
+    <span className="block size-10 rounded-sm border border-border bg-background p-[3px]">
+      <img
+        className="size-full object-contain"
+        src={componentDrawingImageUrl(drawing)}
+        alt=""
+        loading="lazy"
+        decoding="async"
+        data-testid="component-thumbnail"
+      />
+    </span>
   )
 }
 

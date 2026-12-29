@@ -1,8 +1,8 @@
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, test, vi } from 'vitest'
-import { listCategories, listComponentPage } from '@/api/client'
-import type { Component, ComponentPage } from '@/api/types'
+import { listCategories, listComponentDrawings, listComponentPage } from '@/api/client'
+import type { Component, ComponentDrawing, ComponentPage } from '@/api/types'
 import { makeComponent } from '@/test/fixtures'
 import { renderWithProviders } from '@/test/renderWithProviders'
 import { ComponentListPage } from './ComponentListPage'
@@ -11,6 +11,7 @@ vi.mock('@/api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/client')>()),
   listComponentPage: vi.fn(),
   listCategories: vi.fn(),
+  listComponentDrawings: vi.fn(),
 }))
 
 const nano = makeComponent({ id: 'a', name: 'Arduino Nano', category: 'microcontroller', quantity: 4 })
@@ -19,6 +20,7 @@ const holder = makeComponent({ id: 'b', name: '18650 battery holder', category: 
 beforeEach(() => {
   vi.mocked(listComponentPage).mockReset()
   vi.mocked(listCategories).mockReset().mockResolvedValue(['microcontroller', 'power'])
+  vi.mocked(listComponentDrawings).mockReset().mockResolvedValue([])
 })
 
 /** A server reply holding `components`, with totals that default to just those components. */
@@ -66,6 +68,35 @@ test('marks zero stock', async () => {
   const stockedRow = screen.getByRole('link', { name: 'Arduino Nano' }).closest('tr')
   if (!stockedRow) throw new Error('the component link is not inside a table row')
   expect(within(stockedRow).queryByText(/out of stock/)).not.toBeInTheDocument()
+})
+
+test('shows the drawing of a component that has one', async () => {
+  const nanoDrawing: ComponentDrawing = {
+    component_id: nano.id,
+    title: 'Arduino Nano',
+    source: 'library',
+    width: 170,
+    height: 70,
+    pins: [],
+    created_at: '2026-12-30T00:00:00Z',
+  }
+  vi.mocked(listComponentPage).mockResolvedValue(pageOf([nano, holder]))
+  vi.mocked(listComponentDrawings).mockResolvedValue([nanoDrawing])
+  renderList()
+  const picture = await screen.findByTestId('component-thumbnail')
+  expect(picture.closest('tr')).toBe(screen.getByRole('link', { name: 'Arduino Nano' }).closest('tr'))
+  expect(picture).toHaveAttribute('src', '/api/components/a/drawing/image?v=2026-12-30T00%3A00%3A00Z')
+  const holderRow = screen.getByRole('link', { name: '18650 battery holder' }).closest('tr')
+  if (!holderRow) throw new Error('the component link is not inside a table row')
+  expect(within(holderRow).queryByTestId('component-thumbnail')).not.toBeInTheDocument()
+  expect(screen.getAllByRole('columnheader')).toHaveLength(5)
+})
+
+test('has no picture column when no component has a drawing', async () => {
+  vi.mocked(listComponentPage).mockResolvedValue(pageOf([nano, holder]))
+  renderList()
+  await screen.findByRole('link', { name: 'Arduino Nano' })
+  expect(screen.getAllByRole('columnheader')).toHaveLength(4)
 })
 
 test('shows the empty-bin state', async () => {
