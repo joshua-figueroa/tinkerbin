@@ -338,10 +338,7 @@ func (service drafter) validateDraft(project Project, componentPins map[uuid.UUI
 			return invalidDraft("write nonempty warnings of at most 240 bytes each")
 		}
 	}
-	warnings := output.Warnings
-	if warnings == nil {
-		warnings = []string{}
-	}
+	warnings := append(service.wiringWarnings(project, output, drawnPins), output.Warnings...)
 	return AIDraft{
 		Diagram: string(diagram), Code: output.Code, Filename: output.Filename,
 		Warnings: warnings, Version: project.Version,
