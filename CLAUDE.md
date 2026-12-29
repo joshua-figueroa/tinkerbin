@@ -114,6 +114,11 @@ make build          # build web, then the Go binary with the UI embedded
 
 ## Coding rules
 
+### Comments
+- Don't add unnecessary comments. Code full of them reads as AI slop.
+- Comment only what the code can't say: why it's done this way, a browser or library quirk, an invariant. Never narrate what the next line does or restate a name.
+- Prefer a better name to a comment. Keep the ones that remain to a line where possible.
+
 ### Go
 - No `panic` in production paths. Return errors; wrap with `fmt.Errorf("doing x: %w", err)`.
 - `context.Context` is the first parameter of anything that does I/O.
