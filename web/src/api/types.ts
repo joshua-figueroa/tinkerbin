@@ -158,8 +158,8 @@ export interface Project {
   notes: string
   /** The wiring diagram as Wokwi diagram.json text, exactly as it was saved. Null when there is none. */
   diagram: string | null
-  code: string
-  code_filename: string
+  /** The code folder, sorted by path. At most one file is the main one, and it is at the top level. */
+  files: { path: string; content: string; is_main: boolean }[]
   /** True while the saved wiring or code came from an AI draft. */
   wiring_from_ai_draft: boolean
   code_from_ai_draft: boolean

@@ -281,10 +281,11 @@ export function saveProjectDiagram(id: string, version: number, diagram: string 
   })
 }
 
-export function saveProjectCode(id: string, version: number, file: { filename: string; code: string }, fromAiDraft: boolean): Promise<Project> {
+/** Replaces the project's whole code folder. `main_path` is '' when no file is at the top level. */
+export function saveProjectCode(id: string, version: number, folder: { files: { path: string; content: string }[]; main_path: string }, fromAiDraft: boolean): Promise<Project> {
   return request<Project>(projectPath(id, '/code'), {
     method: 'PUT',
-    body: JSON.stringify({ ...file, from_ai_draft: fromAiDraft, version }),
+    body: JSON.stringify({ ...folder, from_ai_draft: fromAiDraft, version }),
   })
 }
 

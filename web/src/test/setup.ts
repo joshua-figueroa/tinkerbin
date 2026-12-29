@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 import { cleanup } from '@testing-library/react'
-import { afterEach } from 'vitest'
+import { createElement, type ChangeEvent } from 'react'
+import { afterEach, vi } from 'vitest'
 
 afterEach(() => {
   cleanup()
@@ -22,3 +23,14 @@ Element.prototype.releasePointerCapture ??= () => {}
 
 // TanStack Router restores scroll position after navigating; jsdom only logs "not implemented".
 window.scrollTo = () => {}
+
+// CodeMirror measures text and lays out with APIs jsdom lacks, so tests edit code in a plain textarea.
+vi.mock('@/components/project/CodeEditor', () => ({
+  default: ({ path, content, disabled, onChange }: { path: string; content: string; disabled: boolean; onChange: (content: string) => void }) =>
+    createElement('textarea', {
+      'aria-label': `Code in ${path}`,
+      value: content,
+      disabled,
+      onChange: (event: ChangeEvent<HTMLTextAreaElement>) => onChange(event.currentTarget.value),
+    }),
+}))

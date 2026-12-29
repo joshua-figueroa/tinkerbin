@@ -11,8 +11,12 @@ import { ProjectPage } from './ProjectPage'
 // What happens when this tab regains focus after another tab saved a newer version (4) of the
 // project. React Query refetches on focus, so this screen learns of it before anything is saved.
 
+function codeFile(content: string): Project['files'] {
+  return [{ path: 'sketch.ino', content, is_main: true }]
+}
+
 const savedDiagram = '{"version": 1, "parts": [], "connections": []}'
-const original = makeProject({ code: 'int saved;', diagram: savedDiagram, notes: 'saved notes', version: 3 })
+const original = makeProject({ files: codeFile('int saved;'), diagram: savedDiagram, notes: 'saved notes', version: 3 })
 const projectUrl = `/api/projects/${original.id}`
 const warning = 'This project was changed in another tab or window.'
 
@@ -36,12 +40,16 @@ function returnToThisTab() {
   focusManager.setFocused(true)
 }
 
+async function editCode(value: string) {
+  fireEvent.change(await screen.findByRole('textbox', { name: 'Code in sketch.ino' }), { target: { value } })
+}
+
 function edit(name: string, value: string) {
   fireEvent.change(screen.getByRole('textbox', { name }), { target: { value } })
 }
 
 test.each([
-  { tab: 'Code', box: 'Code', save: 'Save code', url: `${projectUrl}/code`, draft: 'int mine;', newer: { code: 'int newer;' } },
+  { tab: 'Code', box: 'Code in sketch.ino', save: 'Save code', url: `${projectUrl}/code`, draft: 'int mine;', newer: { files: codeFile('int newer;') } },
   { tab: 'Wiring', box: 'diagram.json', save: 'Save wiring', url: `${projectUrl}/diagram`, draft: `${savedDiagram} `, newer: { diagram: `${savedDiagram}\n` } },
   { tab: 'Notes', box: 'Notes', save: 'Save notes', url: projectUrl, draft: 'my notes', newer: { notes: 'newer notes' } },
 ] satisfies { tab: string; box: string; save: string; url: string; draft: string; newer: Partial<Project> }[])(
@@ -49,7 +57,7 @@ test.each([
   async ({ tab, box, save, url, draft, newer }) => {
     const api = await open()
     await userEvent.click(screen.getByRole('tab', { name: tab }))
-    edit(box, draft)
+    fireEvent.change(await screen.findByRole('textbox', { name: box }), { target: { value: draft } })
     expect(screen.queryByText(warning)).not.toBeInTheDocument()
 
     api.on('GET', projectUrl, json(makeProject({ ...original, ...newer, version: 4 })))
@@ -90,13 +98,13 @@ test('warns while the details form is open', async () => {
 test('with nothing unsaved, a newer version just appears', async () => {
   const api = await open()
   await userEvent.click(screen.getByRole('tab', { name: 'Code' }))
-  api.on('GET', projectUrl, json(makeProject({ ...original, code: 'int newer;', version: 4 })))
+  api.on('GET', projectUrl, json(makeProject({ ...original, files: codeFile('int newer;'), version: 4 })))
   returnToThisTab()
-  await waitFor(() => expect(screen.getByRole('textbox', { name: 'Code' })).toHaveValue('int newer;'))
+  await waitFor(() => expect(screen.getByRole('textbox', { name: 'Code in sketch.ino' })).toHaveValue('int newer;'))
   expect(screen.queryByText(warning)).not.toBeInTheDocument()
 
-  edit('Code', 'int mine;')
-  api.on('PUT', `${projectUrl}/code`, json(makeProject({ ...original, code: 'int mine;', version: 5 })))
+  await editCode('int mine;')
+  api.on('PUT', `${projectUrl}/code`, json(makeProject({ ...original, files: codeFile('int mine;'), version: 5 })))
   await userEvent.click(screen.getByRole('button', { name: 'Save code' }))
   await waitFor(() => expect(api.calls('PUT', `${projectUrl}/code`)).toHaveLength(1))
   expect(api.calls('PUT', `${projectUrl}/code`)[0].body).toMatchObject({ version: 4 })
@@ -105,7 +113,7 @@ test('with nothing unsaved, a newer version just appears', async () => {
 test('saving one section here does not warn about a draft in another', async () => {
   const api = await open()
   await userEvent.click(screen.getByRole('tab', { name: 'Code' }))
-  edit('Code', 'int mine;')
+  await editCode('int mine;')
   await userEvent.click(screen.getByRole('tab', { name: 'Notes' }))
   edit('Notes', 'my notes')
   api.on('PUT', projectUrl, json(makeProject({ ...original, notes: 'my notes', version: 4 })))
@@ -114,7 +122,7 @@ test('saving one section here does not warn about a draft in another', async () 
   expect(screen.queryByText(warning)).not.toBeInTheDocument()
 
   await userEvent.click(screen.getByRole('tab', { name: /^Code/ }))
-  api.on('PUT', `${projectUrl}/code`, json(makeProject({ ...original, code: 'int mine;', version: 5 })))
+  api.on('PUT', `${projectUrl}/code`, json(makeProject({ ...original, files: codeFile('int mine;'), version: 5 })))
   await userEvent.click(screen.getByRole('button', { name: 'Save code' }))
   await waitFor(() => expect(api.calls('PUT', `${projectUrl}/code`)).toHaveLength(1))
   expect(api.calls('PUT', `${projectUrl}/code`)[0].body).toMatchObject({ version: 4 })
@@ -123,25 +131,25 @@ test('saving one section here does not warn about a draft in another', async () 
 test('a failed refresh keeps the unsaved text on screen', async () => {
   const api = await open()
   await userEvent.click(screen.getByRole('tab', { name: 'Code' }))
-  edit('Code', 'int mine;')
+  await editCode('int mine;')
   api.on('GET', projectUrl, apiError(500, 'internal', 'An unexpected error occurred'))
   returnToThisTab()
   await waitFor(() => expect(api.calls('GET', projectUrl)).toHaveLength(2))
   // Give the failed response time to reach the screen.
   await new Promise((resolve) => setTimeout(resolve, 50))
-  expect(screen.getByRole('textbox', { name: 'Code' })).toHaveValue('int mine;')
+  expect(screen.getByRole('textbox', { name: 'Code in sketch.ino' })).toHaveValue('int mine;')
 })
 
 test('keeps the warning when the latest version cannot be loaded', async () => {
   const api = await open()
   await userEvent.click(screen.getByRole('tab', { name: 'Code' }))
-  edit('Code', 'int mine;')
-  api.on('GET', projectUrl, json(makeProject({ ...original, code: 'int newer;', version: 4 })))
+  await editCode('int mine;')
+  api.on('GET', projectUrl, json(makeProject({ ...original, files: codeFile('int newer;'), version: 4 })))
   returnToThisTab()
   await screen.findByText(warning)
   api.on('GET', projectUrl, apiError(500, 'internal', 'An unexpected error occurred'))
   await userEvent.click(screen.getByRole('button', { name: 'Load latest version' }))
   expect(await screen.findByText('Could not load the latest version. Try again.')).toBeInTheDocument()
   expect(screen.getByText(warning)).toBeInTheDocument()
-  expect(screen.getByRole('textbox', { name: 'Code' })).toHaveValue('int mine;')
+  expect(screen.getByRole('textbox', { name: 'Code in sketch.ino' })).toHaveValue('int mine;')
 })

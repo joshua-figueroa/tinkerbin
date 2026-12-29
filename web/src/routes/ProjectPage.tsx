@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { PencilIcon } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Dialog } from 'radix-ui'
 import { ApiError, deleteProject, generateProjectDraft, getProject, getProjectDraftPreview, isProjectChanged, saveProjectCode, saveProjectDiagram, updateProject } from '@/api/client'
 import { projectStatusValues } from '@/api/types'
@@ -20,6 +20,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { useComponentDrawings } from '@/hooks/useComponentDrawings'
 import { useUnsavedChangesWarning } from '@/hooks/useUnsavedChangesWarning'
+import { sameFolder, type CodeFolder } from '@/lib/codeFiles'
 import { difficultyLabels, errorMessage, statusLabels } from '@/lib/projectLabels'
 
 interface ProjectPageProps {
@@ -109,8 +110,15 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
   const [notesDraft, setNotesDraft] = useState<string | null>(null)
   // The same for the wiring and the code. An empty diagram draft means "no diagram".
   const [diagramDraft, setDiagramDraft] = useState<string | null>(null)
-  const [codeDraft, setCodeDraft] = useState<string | null>(null)
-  const [filenameDraft, setFilenameDraft] = useState<string | null>(null)
+  const [codeDraft, setCodeDraft] = useState<CodeFolder | null>(null)
+  const savedCode = useMemo<CodeFolder>(() => ({
+    files: project.files.map(({ path, content }) => ({ path, content })),
+    mainPath: project.files.find((file) => file.is_main)?.path ?? '',
+    emptyFolders: [],
+  }), [project.files])
+  // The Code tab opens on the main file. The panel drops tabs whose files are gone.
+  const [openCodePaths, setOpenCodePaths] = useState<string[]>(() => (savedCode.mainPath === '' ? [] : [savedCode.mainPath]))
+  const [activeCodePath, setActiveCodePath] = useState<string | null>(() => savedCode.mainPath || null)
   const [diagramDraftFromAI, setDiagramDraftFromAI] = useState<boolean | null>(null)
   const [codeDraftFromAI, setCodeDraftFromAI] = useState<boolean | null>(null)
   const [draftOpen, setDraftOpen] = useState(false)
@@ -138,7 +146,7 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
   const notesChanged = notesDraft !== null && notesDraft !== project.notes
   const savedDiagram = project.diagram ?? ''
   const diagramChanged = diagramDraft !== null && diagramDraft !== savedDiagram
-  const codeChanged = (codeDraft !== null && codeDraft !== project.code) || (filenameDraft !== null && filenameDraft !== project.code_filename)
+  const codeChanged = codeDraft !== null && !sameFolder(codeDraft, savedCode)
   const allowLeaving = useUnsavedChangesWarning(notesChanged || diagramChanged || codeChanged)
   const holdsParts = project.parts.some((part) => part.quantity_taken > 0)
 
@@ -241,14 +249,21 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
   }
 
   async function saveCode() {
-    const file = { filename: filenameDraft ?? project.code_filename, code: codeDraft ?? project.code }
-    const saved = await write((version) => saveProjectCode(project.id, version, file, file.code !== '' && (codeDraftFromAI ?? project.code_from_ai_draft)))
+    const folder = codeDraft ?? savedCode
+    const saved = await write((version) => saveProjectCode(
+      project.id, version, { files: folder.files, main_path: folder.mainPath },
+      folder.files.length > 0 && (codeDraftFromAI ?? project.code_from_ai_draft),
+    ))
     if (saved) {
       setCodeDraft(null)
-      setFilenameDraft(null)
       setCodeDraftFromAI(null)
       setDraftSaveNotice('')
     }
+  }
+
+  function showCodeFile(path: string) {
+    setOpenCodePaths([path])
+    setActiveCodePath(path)
   }
 
   async function requestDraft() {
@@ -269,13 +284,13 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
     const useWiring = part === 'wiring' || part === 'both'
     const useCode = part === 'code' || part === 'both'
     const replacesWiring = useWiring && (diagramChanged || savedDiagram !== '')
-    const replacesCode = useCode && (codeChanged || project.code !== '')
+    const replacesCode = useCode && (codeChanged || project.files.length > 0)
     if ((replacesWiring || replacesCode) && !window.confirm('Replace the current wiring or code with this AI-generated draft?')) return
     setDraftError(null)
     setApplyingDraft(true)
     let version = aiDraft.version
     let savedWiring = false
-    let savedCode = false
+    let codeWasSaved = false
     let saveError: unknown = null
     try {
       if (useWiring) {
@@ -287,11 +302,11 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
         setDiagramDraftFromAI(null)
       }
       if (useCode) {
-        const saved = await write((currentVersion) => saveProjectCode(project.id, currentVersion, { filename: aiDraft.filename, code: aiDraft.code }, true), version)
+        const saved = await write((currentVersion) => saveProjectCode(project.id, currentVersion, { files: [{ path: aiDraft.filename, content: aiDraft.code }], main_path: aiDraft.filename }, true), version)
         if (!saved) return
-        savedCode = true
+        codeWasSaved = true
         setCodeDraft(null)
-        setFilenameDraft(null)
+        showCodeFile(aiDraft.filename)
         setCodeDraftFromAI(null)
         setDraftSaveNotice('')
       }
@@ -301,9 +316,9 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
       saveError = error
       setDraftError(error)
     } finally {
-      if (savedWiring && useCode && !savedCode) {
-        setCodeDraft(aiDraft.code)
-        setFilenameDraft(aiDraft.filename)
+      if (savedWiring && useCode && !codeWasSaved) {
+        setCodeDraft({ files: [{ path: aiDraft.filename, content: aiDraft.code }], mainPath: aiDraft.filename, emptyFolders: [] })
+        showCodeFile(aiDraft.filename)
         setCodeDraftFromAI(true)
         setAIDraft(null)
         setDraftError(null)
@@ -403,7 +418,7 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
               draftError={draftError}
               saveNotice={draftSaveNotice}
               currentDiagram={diagramDraft ?? savedDiagram}
-              currentCode={codeDraft ?? project.code}
+              currentCode={(codeDraft ?? savedCode).files.find((file) => file.path === (codeDraft ?? savedCode).mainPath)?.content ?? ''}
               drawings={drawings}
               onRetryPreview={() => { setDraftError(null); void draftPreviewQuery.refetch() }}
               onDraft={() => void requestDraft()}
@@ -466,14 +481,16 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
         </TabsContent>
         <TabsContent value="code">
           <ProjectCodePanel
-            filename={filenameDraft ?? project.code_filename}
-            code={codeDraft ?? project.code}
+            folder={codeDraft ?? savedCode}
+            savedFolder={savedCode}
+            openPaths={openCodePaths}
+            activePath={activeCodePath}
             hasUnsavedChanges={codeChanged}
             fromAiDraft={codeDraftFromAI ?? project.code_from_ai_draft}
             disabled={busy}
-            onFilenameChange={setFilenameDraft}
-            onCodeChange={setCodeDraft}
-            onDiscard={() => { setCodeDraft(null); setFilenameDraft(null); setCodeDraftFromAI(null); setDraftSaveNotice('') }}
+            onFolderChange={setCodeDraft}
+            onOpenPathsChange={(openPaths, activePath) => { setOpenCodePaths(openPaths); setActiveCodePath(activePath) }}
+            onDiscard={() => { setCodeDraft(null); setCodeDraftFromAI(null); setDraftSaveNotice('') }}
             onSave={saveCode}
           />
         </TabsContent>

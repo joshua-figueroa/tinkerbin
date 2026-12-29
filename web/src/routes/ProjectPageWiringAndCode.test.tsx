@@ -34,6 +34,12 @@ async function open(tab: 'Wiring' | 'Code', initial = project) {
   return api
 }
 
+const withSavedCode = makeProject({ files: [{ path: 'sketch.ino', content: 'int saved;', is_main: true }] })
+
+function codeBox() {
+  return screen.findByRole('textbox', { name: 'Code in sketch.ino' })
+}
+
 function diagramBox() {
   return screen.getByRole('textbox', { name: 'diagram.json' })
 }
@@ -180,72 +186,18 @@ test('a diagram changed in another tab is not overwritten, and the typed text st
   expect(api.calls('PUT', diagramUrl)[1].body).toMatchObject({ version: 9, diagram: edited })
 })
 
-test('edits and saves the code file with its filename', async () => {
-  const api = await open('Code')
-  const code = screen.getByRole('textbox', { name: 'Code' })
-  const filename = screen.getByRole('textbox', { name: 'Filename' })
-  expect(filename).toHaveValue('sketch.ino')
-  expect(screen.getByRole('button', { name: 'Save code' })).toBeDisabled()
-
-  type(code, 'void setup() {}\nvoid loop() {}\n')
-  type(filename, 'parking.ino')
-  expect(screen.getByRole('tab', { name: /^Code.*unsaved changes/ })).toBeInTheDocument()
-  api.on('PUT', codeUrl, json(makeProject({ code: 'void setup() {}\nvoid loop() {}\n', code_filename: 'parking.ino', version: 4 })))
-  await userEvent.click(screen.getByRole('button', { name: 'Save code' }))
-
-  expect(await screen.findByText('Code saved')).toBeInTheDocument()
-  expect(api.calls('PUT', codeUrl)[0].body).toEqual({
-    filename: 'parking.ino', code: 'void setup() {}\nvoid loop() {}\n', from_ai_draft: false, version: 3,
-  })
-  expect(screen.getByRole('tab', { name: 'Code' })).toBeInTheDocument()
-})
-
-test('refuses an unsafe filename before sending it, and shows the server reason for refused code', async () => {
-  const api = await open('Code', makeProject({ code: 'int x;' }))
-  const filename = screen.getByRole('textbox', { name: 'Filename' })
-  type(filename, '../etc/passwd')
-  expect(filename).toBeInvalid()
-  expect(screen.getByText(/Use 1 to 64 letters, digits, dots, dashes or underscores/)).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Save code' })).toBeDisabled()
-
-  type(filename, 'main.cpp')
-  api.on('PUT', codeUrl, apiError(422, 'validation_failed', 'Some fields are not valid', { fields: { code: 'must be at most 200 KiB' } }))
-  await userEvent.click(screen.getByRole('button', { name: 'Save code' }))
-  expect(await screen.findByText('Code must be at most 200 KiB')).toBeInTheDocument()
-  expect(screen.getByRole('alert')).toHaveTextContent('Some fields are not valid')
-})
-
-test('copies and downloads the code under its filename, and discards changes', async () => {
-  const writeText = stubClipboard()
-  const { createObjectURL, downloads } = stubDownloads()
-  await open('Code', makeProject({ code: 'int saved;', code_filename: 'main.cpp', code_from_ai_draft: true }))
-  expect(screen.getByText(/AI-generated code/)).toBeInTheDocument()
-
-  const code = screen.getByRole('textbox', { name: 'Code' })
-  type(code, 'int edited;')
-  await userEvent.click(screen.getByRole('button', { name: 'Copy' }))
-  expect(writeText).toHaveBeenCalledWith('int edited;')
-  await userEvent.click(screen.getByRole('button', { name: 'Download main.cpp' }))
-  expect(downloads).toEqual(['main.cpp'])
-  expect(await createObjectURL.mock.calls[0][0].text()).toBe('int edited;')
-
-  await userEvent.click(screen.getByRole('button', { name: 'Discard changes' }))
-  expect(code).toHaveValue('int saved;')
-  expect(screen.getByRole('button', { name: 'Save code' })).toBeDisabled()
-})
-
 test('code changed in another tab is not overwritten, and the typed code stays', async () => {
-  const api = await open('Code', makeProject({ code: 'int saved;' }))
-  type(screen.getByRole('textbox', { name: 'Code' }), 'int mine;')
+  const api = await open('Code', withSavedCode)
+  type(await codeBox(), 'int mine;')
   api.on('PUT', codeUrl, apiError(409, 'project_changed', 'This project was changed somewhere else'))
   await userEvent.click(screen.getByRole('button', { name: 'Save code' }))
   expect(await screen.findByText('This project was changed in another tab or window.')).toBeInTheDocument()
-  expect(screen.getByRole('textbox', { name: 'Code' })).toHaveValue('int mine;')
+  expect(await codeBox()).toHaveValue('int mine;')
   expect(screen.getByText('Unsaved changes')).toBeInTheDocument()
 })
 
 test('warns before the tab closes while wiring or code is unsaved, and not after discarding', async () => {
-  await open('Code', makeProject({ code: 'int saved;' }))
+  await open('Code', withSavedCode)
   const closing = () => {
     const event = new Event('beforeunload', { cancelable: true })
     window.dispatchEvent(event)
@@ -253,7 +205,7 @@ test('warns before the tab closes while wiring or code is unsaved, and not after
   }
   expect(closing()).toBe(false)
 
-  type(screen.getByRole('textbox', { name: 'Code' }), 'int mine;')
+  type(await codeBox(), 'int mine;')
   expect(closing()).toBe(true)
   await userEvent.click(screen.getByRole('button', { name: 'Discard changes' }))
   expect(closing()).toBe(false)
