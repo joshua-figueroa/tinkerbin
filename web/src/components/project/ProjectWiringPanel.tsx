@@ -152,23 +152,25 @@ export function ProjectWiringPanel({ project, drawings, value, hasSavedDiagram, 
           <Dialog.Portal>
             <Dialog.Overlay className="fixed inset-0 z-50 bg-foreground/30" />
             <Dialog.Content
-              className="fixed inset-2 z-50 flex flex-col overflow-hidden rounded-lg border border-border bg-background text-foreground shadow-lg outline-none sm:inset-4"
+              className="fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-6xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-lg border border-border bg-background text-foreground shadow-lg outline-none"
               // Inside the canvas area, Escape belongs to the editor: it gives up on a wire or a
               // selection before it asks to close.
               onEscapeKeyDown={(event) => {
                 if (event.target instanceof Node && editorArea.current?.contains(event.target)) event.preventDefault()
               }}
             >
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border bg-card px-4 py-3">
-                <Dialog.Title className="text-base font-semibold">Edit wiring diagram</Dialog.Title>
-                <p className="mr-auto text-[13px] text-muted-foreground" role="status">{hasUnsavedChanges ? 'Unsaved changes' : ''}</p>
+              <div className="flex flex-wrap items-center gap-2 border-b border-border bg-card px-4 py-3">
+                <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3">
+                  <Dialog.Title className="text-base font-semibold">Edit wiring diagram</Dialog.Title>
+                  <p className="text-[13px] text-muted-foreground" role="status">{hasUnsavedChanges ? 'Unsaved changes' : ''}</p>
+                </div>
                 <Button type="button" disabled={disabled || !hasUnsavedChanges} onClick={() => void saveAndCloseEditor()}>Save wiring</Button>
                 <Button type="button" variant="outline" disabled={disabled} onClick={requestCloseEditor}>Close</Button>
               </div>
               <Dialog.Description className="sr-only">
                 Move parts, join pins and add parts to the wiring diagram. Saving closes this editor.
               </Dialog.Description>
-              <div ref={editorArea} className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
+              <div ref={editorArea} className="min-h-0 space-y-3 overflow-y-auto p-4">
                 {saveProblems}
                 <WiringEditor
                   project={project}

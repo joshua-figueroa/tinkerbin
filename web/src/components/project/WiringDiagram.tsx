@@ -1,14 +1,18 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { KeyboardEvent, PointerEvent } from 'react'
+import type { CSSProperties, KeyboardEvent, MouseEvent, PointerEvent } from 'react'
+import { ZoomInIcon, ZoomOutIcon } from 'lucide-react'
 import { cn } from 'cn'
 import { componentDrawingImageUrl } from '@/api/client'
 import type { ComponentDrawing } from '@/api/types'
 import { LoadingStatus } from '@/components/LoadingStatus'
+import { Button } from '@/components/ui/button'
+import { dragThresholdPixels, useCanvasView } from '@/hooks/useCanvasView'
 import { componentAttribute, namedPins, serialMonitorId } from '@/lib/wokwi/diagram'
 import type { Diagram, DiagramPart, DiagramWire, WireEnd } from '@/lib/wokwi/diagram'
 import { createDrawing, hasDrawingFor, loadWokwiElements, readPins } from '@/lib/wokwi/elements'
 import { boundsOf, placeholderLayout, rotateAround, rotatedCorners, wireColour, wirePoints } from '@/lib/wokwi/geometry'
 import type { Box, PinPosition, Point } from '@/lib/wokwi/geometry'
+import type { Size, View } from '@/lib/wokwi/view'
 
 /** What is picked out on the canvas. Wires are numbered as they are in `diagram.wires`. */
 export type DiagramSelection = { kind: 'part'; id: string } | { kind: 'wire'; index: number }
@@ -19,8 +23,6 @@ export interface DiagramEditing {
   /** The pin a new wire starts from, while one is being drawn. */
   wireStart: WireEnd | null
   disabled: boolean
-  /** 1 fits the whole diagram in the width available. */
-  zoom: number
   /** Told the area the parts and wires cover, so new parts can go beside them. */
   onContentBounds: (bounds: Box) => void
   onSelect: (selection: DiagramSelection | null) => void
@@ -47,9 +49,6 @@ interface PartDrag {
   startY: number
   dx: number
   dy: number
-  /** The view when the drag began. Held still, or the canvas would shift under the pointer. */
-  bounds: Box
-  scale: number
 }
 
 interface Measurement {
@@ -74,11 +73,9 @@ interface PlacedPart {
 }
 
 const diagramMargin = 24
-/** More room around the parts while editing, to drag them into. */
-const editingMargin = 72
-const minimumEditingHeight = 280
-/** Pointer travel, in screen pixels, before a press counts as a drag. */
-const dragThreshold = 3
+const gridSpacing = 20
+const strongGridSpacing = 100
+const closestGridLinesPixels = 8
 const arrowKeyDirections: Record<string, Point | undefined> = {
   ArrowLeft: { x: -1, y: 0 },
   ArrowRight: { x: 1, y: 0 },
@@ -114,12 +111,13 @@ function typeLabel(type: string): string {
 /**
  * Draws a Wokwi diagram: each part at its position and every wire between pins. There is no
  * simulation. Parts the drawing library doesn't know appear as labelled boxes, so nothing in the
- * file goes missing. With `editing`, parts can be dragged and pins and wires can be chosen.
+ * file goes missing. With `editing` it becomes a canvas to move around and zoom, where parts can be
+ * dragged and pins and wires can be chosen.
  */
 export function WiringDiagram({ diagram: savedDiagram, drawings = noDrawings, editing }: WiringDiagramProps) {
   const [library, setLibrary] = useState<'loading' | 'ready' | 'unavailable'>('loading')
   const [measurements, setMeasurements] = useState<Record<string, Measurement>>({})
-  const [availableWidth, setAvailableWidth] = useState(0)
+  const [frameSize, setFrameSize] = useState<Size>({ width: 0, height: 0 })
   const frame = useRef<HTMLDivElement>(null)
   const [drag, setDrag] = useState<PartDrag | null>(null)
   const [pointer, setPointer] = useState<Point | null>(null)
@@ -142,9 +140,13 @@ export function WiringDiagram({ diagram: savedDiagram, drawings = noDrawings, ed
   useLayoutEffect(() => {
     const element = frame.current
     if (!element) return
-    setAvailableWidth(element.clientWidth)
+    const measure = () => {
+      const { clientWidth: width, clientHeight: height } = element
+      setFrameSize((current) => current.width === width && current.height === height ? current : { width, height })
+    }
+    measure()
     if (typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(() => setAvailableWidth(element.clientWidth))
+    const observer = new ResizeObserver(measure)
     observer.observe(element)
     return () => observer.disconnect()
   }, [])
@@ -198,33 +200,53 @@ export function WiringDiagram({ diagram: savedDiagram, drawings = noDrawings, ed
     return { wire, points: from && to ? wirePoints(from, to, wire.instructions) : null }
   })
 
-  const contentBounds = boundsOf(
-    [
-      ...routes.flatMap((route) => route.points ?? []),
-      // A turned part covers a different area from its unturned box.
-      ...placed.flatMap((item) => rotatedCorners({ left: item.part.left, top: item.part.top, width: item.width, height: item.height }, item.part.rotate)),
-    ],
+  function turnedCorners(item: PlacedPart): Point[] {
+    return rotatedCorners({ left: item.part.left, top: item.part.top, width: item.width, height: item.height }, item.part.rotate)
+  }
+
+  function selectedArea(): { key: string; box: Box } | null {
+    const selection = editing?.selection
+    if (selection?.kind === 'part') {
+      const item = placedById.get(selection.id)
+      if (!item?.ready) return null
+      return { key: JSON.stringify([selection.id, item.part.left, item.part.top, item.part.rotate]), box: boundsOf(turnedCorners(item), [], 0) }
+    }
+    const points = selection?.kind === 'wire' ? routes[selection.index]?.points : null
+    return selection?.kind === 'wire' && points ? { key: `wire ${selection.index}`, box: boundsOf(points, [], 0) } : null
+  }
+
+  const bounds = boundsOf(
+    [...routes.flatMap((route) => route.points ?? []), ...placed.flatMap(turnedCorners)],
     placed.map(boxOf),
-    editing ? editingMargin : diagramMargin,
+    diagramMargin,
   )
-  const bounds = drag?.bounds ?? contentBounds
-  const fittedScale = availableWidth > 0 && bounds.width > availableWidth ? availableWidth / bounds.width : 1
-  const scale = drag?.scale ?? fittedScale * (editing?.zoom ?? 1)
-  useEffect(() => { editing?.onContentBounds(boundsWithoutMargin(contentBounds, editingMargin)) })
+  const canvasView = useCanvasView({
+    canvas: frame,
+    enabled: editing !== undefined,
+    size: frameSize,
+    content: bounds,
+    contentReady: placed.length > 0 && placed.every((item) => item.ready),
+    draggingPart: drag !== null,
+    followed: selectedArea(),
+    onPinchStart: () => setDrag(null),
+  })
+  const pictureScale = frameSize.width > 0 && bounds.width > frameSize.width ? frameSize.width / bounds.width : 1
+  const view: View = editing ? canvasView.view : { x: -bounds.left * pictureScale, y: -bounds.top * pictureScale, scale: pictureScale }
+  useEffect(() => { editing?.onContentBounds(boundsWithoutMargin(bounds, diagramMargin)) })
 
   function startDrag(event: PointerEvent<HTMLButtonElement>, partId: string) {
-    if (!editing || editing.disabled || event.button !== 0 || drag !== null) return
+    if (!editing || editing.disabled || event.button !== 0 || drag !== null || canvasView.isPinching()) return
     event.currentTarget.setPointerCapture(event.pointerId)
     editing.onSelect({ kind: 'part', id: partId })
-    setDrag({ partId, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, dx: 0, dy: 0, bounds, scale })
+    setDrag({ partId, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, dx: 0, dy: 0 })
   }
 
   function continueDrag(event: PointerEvent<HTMLButtonElement>) {
     if (drag === null || event.pointerId !== drag.pointerId) return
     const screenX = event.clientX - drag.startX
     const screenY = event.clientY - drag.startY
-    const started = drag.dx !== 0 || drag.dy !== 0 || Math.hypot(screenX, screenY) > dragThreshold
-    if (started) setDrag({ ...drag, dx: screenX / drag.scale, dy: screenY / drag.scale })
+    const started = drag.dx !== 0 || drag.dy !== 0 || Math.hypot(screenX, screenY) > dragThresholdPixels
+    if (started) setDrag({ ...drag, dx: screenX / view.scale, dy: screenY / view.scale })
   }
 
   function endDrag(event: PointerEvent<HTMLButtonElement>) {
@@ -249,7 +271,7 @@ export function WiringDiagram({ diagram: savedDiagram, drawings = noDrawings, ed
   function trackPointer(event: PointerEvent<HTMLDivElement>) {
     if (!editing?.wireStart) return
     const canvas = event.currentTarget.getBoundingClientRect()
-    setPointer({ x: (event.clientX - canvas.left) / scale + bounds.left, y: (event.clientY - canvas.top) / scale + bounds.top })
+    setPointer({ x: (event.clientX - canvas.left - view.x) / view.scale, y: (event.clientY - canvas.top - view.y) / view.scale })
   }
 
   const looseEndStart = editing?.wireStart ? positionOf(editing.wireStart) : null
@@ -258,17 +280,15 @@ export function WiringDiagram({ diagram: savedDiagram, drawings = noDrawings, ed
   const wireCount = diagram.wires.length
   const summary = `Wiring diagram with ${partCount} ${partCount === 1 ? 'part' : 'parts'} and ${wireCount} ${wireCount === 1 ? 'wire' : 'wires'}`
 
-  const canvasHeight = Math.max(bounds.height * scale, editing ? minimumEditingHeight : 0)
-
   return (
     <div>
       <div
         ref={frame}
-        className={cn('drawing-paper rounded-md border border-border bg-card', editing ? 'max-h-[75vh] overflow-auto' : 'overflow-hidden')}
+        // Not overflow-hidden while editing: browsers scroll that to reach whatever has the focus.
+        className={cn('drawing-paper relative rounded-md border border-border bg-card', editing ? 'h-[clamp(280px,55dvh,560px)] overflow-clip' : 'overflow-hidden')}
         role={library === 'loading' ? undefined : editing ? 'group' : 'img'}
         aria-label={library === 'loading' ? undefined : editing ? `Editing: ${summary}` : summary}
-        // Room for the border, or a diagram that fits exactly would still get a scrollbar.
-        style={{ height: library === 'loading' ? 120 : canvasHeight + (editing ? 2 : 0) }}
+        style={editing ? gridLines(view) : { height: library === 'loading' ? 120 : bounds.height * view.scale }}
       >
         {library === 'loading' ? (
           <LoadingStatus label="Loading part drawings…" className="p-4 text-[13.5px]" />
@@ -276,15 +296,20 @@ export function WiringDiagram({ diagram: savedDiagram, drawings = noDrawings, ed
           <div
             // Parts can react to clicks and keys in a simulator. Here they are a picture.
             inert={!editing}
-            className="relative overflow-hidden"
-            style={{ width: editing ? `max(100%, ${bounds.width * scale}px)` : undefined, height: canvasHeight }}
+            className={cn('relative h-full', editing ? 'cursor-grab touch-none overflow-clip select-none active:cursor-grabbing' : 'overflow-hidden')}
             data-canvas
-            onPointerMove={editing ? trackPointer : undefined}
-            onClick={editing ? (event) => { if (!(event.target instanceof Element && event.target.closest('[data-pickable]'))) editing.onSelect(null) } : undefined}
+            {...(editing && {
+              ...canvasView.pointerHandlers,
+              onPointerMove: (event: PointerEvent<HTMLDivElement>) => { canvasView.pointerHandlers.onPointerMove(event); trackPointer(event) },
+              onClick: (event: MouseEvent<HTMLDivElement>) => {
+                const onEmptySpace = !(event.target instanceof Element && event.target.closest('[data-pickable]'))
+                if (onEmptySpace && !canvasView.lastPressMoved()) editing.onSelect(null)
+              },
+            })}
           >
             <div
               className="relative origin-top-left"
-              style={{ width: bounds.width, height: bounds.height, transform: `scale(${scale})` }}
+              style={{ width: bounds.width, height: bounds.height, transform: `translate(${view.x + bounds.left * view.scale}px, ${view.y + bounds.top * view.scale}px) scale(${view.scale})` }}
             >
               {placed.map((item) => (
                 <div
@@ -324,7 +349,6 @@ export function WiringDiagram({ diagram: savedDiagram, drawings = noDrawings, ed
                     <button
                       type="button"
                       data-pickable
-                      // A finger on a part drags it. Anywhere else on the canvas still scrolls.
                       className={cn(
                         'absolute top-0 left-0 touch-none rounded-sm outline-offset-2 outline-primary select-none hover:outline-1 focus-visible:outline-2',
                         isSelectedPart(editing, item.part.id) && 'outline-2 hover:outline-2',
@@ -338,6 +362,7 @@ export function WiringDiagram({ diagram: savedDiagram, drawings = noDrawings, ed
                       onPointerUp={endDrag}
                       onPointerCancel={() => setDrag(null)}
                       onKeyDown={(event) => moveWithArrowKeys(event, item.part)}
+                      onFocus={() => canvasView.reveal(boundsOf(turnedCorners(item), [], 0))}
                       onClick={() => editing.onSelect({ kind: 'part', id: item.part.id })}
                     />
                   )}
@@ -355,7 +380,8 @@ export function WiringDiagram({ diagram: savedDiagram, drawings = noDrawings, ed
                 </div>
               ))}
               <svg
-                className="pointer-events-none absolute top-0 left-0"
+                // The loose end of a new wire can be outside the SVG.
+                className="pointer-events-none absolute top-0 left-0 overflow-visible"
                 width={bounds.width}
                 height={bounds.height}
                 viewBox={`${bounds.left} ${bounds.top} ${bounds.width} ${bounds.height}`}
@@ -408,10 +434,19 @@ export function WiringDiagram({ diagram: savedDiagram, drawings = noDrawings, ed
                   reachableByTab={isSelectedPart(editing, item.part.id)}
                   wireStart={editing.wireStart}
                   disabled={editing.disabled}
+                  onFocus={(pin) => canvasView.reveal({ left: pin.x, top: pin.y, width: 0, height: 0 })}
                   onChoose={(end) => { setPointer(null); editing.onChoosePin(end) }}
                 />
               ))}
             </div>
+          </div>
+        )}
+        {editing && library !== 'loading' && (
+          <div className="absolute right-2 bottom-2 flex items-center gap-1 rounded-md border border-border bg-card p-1" role="group" aria-label="Zoom">
+            <Button type="button" variant="ghost" size="icon-sm" aria-label="Zoom out" disabled={!canvasView.canZoomOut} onClick={() => canvasView.zoomStep('out')}><ZoomOutIcon /></Button>
+            <span className="w-11 text-center font-mono text-[12px]">{Math.round(view.scale * 100)}%</span>
+            <Button type="button" variant="ghost" size="icon-sm" aria-label="Zoom in" disabled={!canvasView.canZoomIn} onClick={() => canvasView.zoomStep('in')}><ZoomInIcon /></Button>
+            <Button type="button" variant="ghost" size="sm" onClick={canvasView.centre}>Centre</Button>
           </div>
         )}
       </div>
@@ -432,6 +467,16 @@ function isSelectedPart(editing: DiagramEditing, partId: string): boolean {
   return editing.selection?.kind === 'part' && editing.selection.id === partId
 }
 
+function gridLines(view: View): CSSProperties {
+  const layers = [{ spacing: strongGridSpacing * view.scale, colour: 'var(--border)' }]
+  if (gridSpacing * view.scale >= closestGridLinesPixels) layers.push({ spacing: gridSpacing * view.scale, colour: 'var(--row)' })
+  return {
+    backgroundImage: layers.flatMap(({ colour }) => ['right', 'bottom'].map((side) => `linear-gradient(to ${side}, ${colour} 1px, transparent 1px)`)).join(', '),
+    backgroundSize: layers.flatMap(({ spacing }) => [`${spacing}px ${spacing}px`, `${spacing}px ${spacing}px`]).join(', '),
+    backgroundPosition: `${view.x}px ${view.y}px`,
+  }
+}
+
 function boundsWithoutMargin(bounds: Box, margin: number): Box {
   return { left: bounds.left + margin, top: bounds.top + margin, width: bounds.width - margin * 2, height: bounds.height - margin * 2 }
 }
@@ -444,11 +489,12 @@ interface PinButtonsProps {
   reachableByTab: boolean
   wireStart: WireEnd | null
   disabled: boolean
+  onFocus: (pin: PinPosition) => void
   onChoose: (end: WireEnd) => void
 }
 
 /** A target on each pin of one part, above the wires so that a connected pin can still be chosen. */
-function PinButtons({ partId, pins, origin, reachableByTab, wireStart, disabled, onChoose }: PinButtonsProps) {
+function PinButtons({ partId, pins, origin, reachableByTab, wireStart, disabled, onFocus, onChoose }: PinButtonsProps) {
   return pins.map((pin, index) => {
     const isStart = wireStart?.partId === partId && wireStart.pin === pin.name
     return (
@@ -463,6 +509,7 @@ function PinButtons({ partId, pins, origin, reachableByTab, wireStart, disabled,
         aria-label={`Pin ${partId}:${pin.name}`}
         aria-pressed={isStart}
         disabled={disabled}
+        onFocus={() => onFocus(pin)}
         onClick={() => onChoose({ partId, pin: pin.name })}
       >
         <span

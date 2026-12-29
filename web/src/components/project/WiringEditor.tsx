@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent } from 'react'
-import { Redo2Icon, Undo2Icon, ZoomInIcon, ZoomOutIcon } from 'lucide-react'
+import { Redo2Icon, Undo2Icon } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { listComponents } from '@/api/client'
@@ -39,7 +39,6 @@ interface EditHistory {
   future: string[]
 }
 
-const zoomLevels = [1, 1.5, 2, 3]
 const wireColours = ['black', 'red', 'green', 'blue', 'yellow', 'orange', 'purple', 'white']
 const gapBesideNewPart = 40
 
@@ -47,7 +46,6 @@ const gapBesideNewPart = 40
 export function WiringEditor({ project, drawings, text, diagram, disabled, onChange, onClose, write }: WiringEditorProps) {
   const [selection, setSelection] = useState<DiagramSelection | null>(null)
   const [wireStart, setWireStart] = useState<WireEnd | null>(null)
-  const [zoomIndex, setZoomIndex] = useState(0)
   const [adding, setAdding] = useState(false)
   const [storedHistory, setHistory] = useState<EditHistory>({ current: text, past: [], future: [] })
   const contentBounds = useRef<Box | null>(null)
@@ -152,8 +150,6 @@ export function WiringEditor({ project, drawings, text, diagram, disabled, onCha
         <Button type="button" disabled={disabled || adding} onClick={() => setAdding(true)}>Add part</Button>
         <Button type="button" variant="outline" size="icon" aria-label="Undo" disabled={disabled || history.past.length === 0} onClick={undo}><Undo2Icon /></Button>
         <Button type="button" variant="outline" size="icon" aria-label="Redo" disabled={disabled || history.future.length === 0} onClick={redo}><Redo2Icon /></Button>
-        <Button type="button" variant="outline" size="icon" aria-label="Zoom out" disabled={zoomIndex === 0} onClick={() => setZoomIndex(zoomIndex - 1)}><ZoomOutIcon /></Button>
-        <Button type="button" variant="outline" size="icon" aria-label="Zoom in" disabled={zoomIndex === zoomLevels.length - 1} onClick={() => setZoomIndex(zoomIndex + 1)}><ZoomInIcon /></Button>
       </div>
 
       {adding && <AddDiagramPartForm project={project} diagram={diagram} drawings={drawings} disabled={disabled} write={write} onAdd={addToDiagram} onCancel={() => setAdding(false)} />}
@@ -186,7 +182,7 @@ export function WiringEditor({ project, drawings, text, diagram, disabled, onCha
             onRemove={removeSelected}
           />
         ) : (
-          <p className="text-muted-foreground">Drag a part to move it. To add a wire, choose a pin, then the pin it connects to.</p>
+          <p className="text-muted-foreground">Drag a part to move it, or empty space to move around. To add a wire, choose a pin, then the pin it connects to.</p>
         )}
       </div>
 
@@ -197,7 +193,6 @@ export function WiringEditor({ project, drawings, text, diagram, disabled, onCha
           selection,
           wireStart: activeWireStart,
           disabled,
-          zoom: zoomLevels[zoomIndex],
           onContentBounds: (bounds) => { contentBounds.current = bounds },
           onSelect: (next) => {
             setSelection(next)
