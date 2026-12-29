@@ -60,9 +60,9 @@ type Project struct {
 	Parts       []Part     `json:"parts"`
 	// Diagram is Wokwi diagram.json text exactly as it was saved, or nil when
 	// the project has no wiring yet.
-	Diagram      *string `json:"diagram"`
-	Code         string  `json:"code"`
-	CodeFilename string  `json:"code_filename"`
+	Diagram *string `json:"diagram"`
+	// Files is the code folder, sorted by path. It is never nil.
+	Files []CodeFile `json:"files"`
 	// The FromAIDraft flags say the saved wiring or code started as an AI draft.
 	WiringFromAIDraft bool      `json:"wiring_from_ai_draft"`
 	CodeFromAIDraft   bool      `json:"code_from_ai_draft"`
@@ -246,27 +246,20 @@ type DiagramInput struct {
 	Version     int32   `json:"version"`
 }
 
-// CodeInput replaces the project's one code file.
+// CodeInput replaces the project's whole code folder. MainPath is empty when no file is at the
+// top level.
 type CodeInput struct {
-	Filename    string `json:"filename"`
-	Code        string `json:"code"`
-	FromAIDraft bool   `json:"from_ai_draft"`
-	Version     int32  `json:"version"`
+	Files       []CodeFileInput `json:"files"`
+	MainPath    string          `json:"main_path"`
+	FromAIDraft bool            `json:"from_ai_draft"`
+	Version     int32           `json:"version"`
 }
 
 var codeFilenamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
 func (input CodeInput) Validate() error {
 	fields := make(map[string]string)
-	if !codeFilenamePattern.MatchString(input.Filename) {
-		fields["filename"] = "must be 1 to 64 letters, digits, dots, dashes or underscores, starting with a letter or digit"
-	}
-	if len(input.Code) > maxCodeBytes {
-		fields["code"] = "must be at most 200 KiB"
-	}
-	if !utf8.ValidString(input.Code) || strings.ContainsRune(input.Code, 0) {
-		fields["code"] = "must be plain text"
-	}
+	validateCodeFiles(fields, input.Files, input.MainPath)
 	return validationResult(fields)
 }
 

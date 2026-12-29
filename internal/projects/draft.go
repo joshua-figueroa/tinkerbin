@@ -320,7 +320,7 @@ func (service drafter) validateDraft(project Project, componentPins map[uuid.UUI
 		}
 		connections = append(connections, wire)
 	}
-	if err := (CodeInput{Filename: output.Filename, Code: output.Code}).Validate(); err != nil {
+	if err := (CodeInput{Files: []CodeFileInput{{Path: output.Filename, Content: output.Code}}, MainPath: output.Filename}).Validate(); err != nil {
 		return invalidDraft("use a filename matching the required pattern and plain text code within the size limit")
 	}
 	if strings.TrimSpace(output.Code) == "" {

@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"slices"
 	"context"
 	"encoding/json"
 	"errors"
@@ -176,7 +177,7 @@ func TestProjectsHTTP_RoutesDecodeAndCallTheRepository(t *testing.T) {
 		{"POST", base + "/return-parts", `{"version":4}`, 200, "ReturnParts"},
 		{"PUT", base + "/diagram", `{"diagram":"{}","version":4}`, 200, "SaveDiagram"},
 		{"PUT", base + "/diagram", `{"diagram":null,"version":4}`, 200, "SaveDiagram"},
-		{"PUT", base + "/code", `{"filename":"blink.ino","code":"void setup() {}","version":4}`, 200, "SaveCode"},
+		{"PUT", base + "/code", `{"files":[{"path":"blink.ino","content":"void setup() {}"}],"main_path":"blink.ino","version":4}`, 200, "SaveCode"},
 		{"GET", "/api/components/" + componentID.String() + "/projects", "", 200, "ListComponentUses"},
 	} {
 		t.Run(testCase.method+" "+testCase.path, func(t *testing.T) {
@@ -249,8 +250,8 @@ func TestProjectsHTTP_RejectsBadRequestsBeforeTheRepository(t *testing.T) {
 		{"bad return_parts", "DELETE", base + "?return_parts=maybe", "", 422, "validation_failed"},
 		{"diagram sent as an object", "PUT", base + "/diagram", `{"diagram":{"version":1},"version":1}`, 400, "invalid_json"},
 		{"diagram without a version", "PUT", base + "/diagram", `{"diagram":"{}"}`, 422, "validation_failed"},
-		{"code with a bad filename", "PUT", base + "/code", `{"filename":"../x","code":"","version":1}`, 422, "validation_failed"},
-		{"code without a version", "PUT", base + "/code", `{"filename":"a.ino","code":""}`, 422, "validation_failed"},
+		{"code with a bad path", "PUT", base + "/code", `{"files":[{"path":"../x","content":""}],"main_path":"","version":1}`, 422, "validation_failed"},
+		{"code without a version", "PUT", base + "/code", `{"files":[{"path":"a.ino","content":""}],"main_path":"a.ino"}`, 422, "validation_failed"},
 		{"bad project ID", "GET", "/api/projects/nope", "", 404, "not_found"},
 		{"bad part ID", "PUT", base + "/parts/nope", `{"quantity":1,"version":1}`, 404, "not_found"},
 	} {
@@ -343,9 +344,22 @@ func TestProjectsHTTP_WiringAndCode(t *testing.T) {
 	}
 
 	var code projects.CodeInput
-	serveProjects(projectsStub{code: &code}, "PUT", base+"/code", `{"filename":"blink.ino","code":"void setup() {}\n","version":8}`)
-	if code.Filename != "blink.ino" || code.Code != "void setup() {}\n" || code.Version != 8 {
+	saved := serveProjects(projectsStub{code: &code, project: projects.Project{Files: []projects.CodeFile{{Path: "blink.ino", Content: "x", IsMain: true}}}}, "PUT", base+"/code",
+		`{"files":[{"path":"blink.ino","content":"void setup() {}\n"},{"path":"src/motor.h","content":""}],"main_path":"blink.ino","from_ai_draft":true,"version":8}`)
+	wantFiles := []projects.CodeFileInput{{Path: "blink.ino", Content: "void setup() {}\n"}, {Path: "src/motor.h", Content: ""}}
+	if !slices.Equal(code.Files, wantFiles) || code.MainPath != "blink.ino" || !code.FromAIDraft || code.Version != 8 {
 		t.Errorf("code input = %+v", code)
+	}
+	var savedBody map[string]json.RawMessage
+	if err := json.Unmarshal(saved.Body.Bytes(), &savedBody); err != nil {
+		t.Fatalf("decode saved project: %v", err)
+	}
+	if string(savedBody["files"]) != `[{"path":"blink.ino","content":"x","is_main":true}]` || savedBody["code"] != nil || savedBody["code_filename"] != nil {
+		t.Errorf("saved project body = %s", saved.Body.String())
+	}
+	badPath := serveProjects(projectsStub{}, "PUT", base+"/code", `{"files":[{"path":"a.ino","content":""},{"path":"A.ino","content":""}],"main_path":"a.ino","version":1}`)
+	if badPath.Code != http.StatusUnprocessableEntity || decodeError(t, badPath).Error.Fields["files[1].path"] == "" {
+		t.Errorf("clashing paths response = %d %s", badPath.Code, badPath.Body.String())
 	}
 
 	problems := []projects.DiagramProblem{{Path: "connections[2][1]", Message: `no part with id "led2"`}}
@@ -361,7 +375,7 @@ func TestProjectsHTTP_WiringAndCode(t *testing.T) {
 		t.Fatalf("response = %d %s", response.Code, response.Body.String())
 	}
 
-	stale := serveProjects(projectsStub{err: projects.ErrProjectChanged}, "PUT", base+"/code", `{"filename":"a.ino","code":"x","version":1}`)
+	stale := serveProjects(projectsStub{err: projects.ErrProjectChanged}, "PUT", base+"/code", `{"files":[{"path":"a.ino","content":"x"}],"main_path":"a.ino","version":1}`)
 	if stale.Code != http.StatusConflict || decodeError(t, stale).Error.Code != "project_changed" {
 		t.Fatalf("stale response = %d %s", stale.Code, stale.Body.String())
 	}

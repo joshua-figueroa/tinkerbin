@@ -158,16 +158,17 @@ func TestMigrate_WiringAndCodeApplyToADatabaseThatAlreadyHasProjects(t *testing.
 		t.Fatalf("Migrate() over existing projects error = %v", err)
 	}
 
-	var notes, status, code, filename string
+	var notes, status string
 	var hasDiagram, wiringFromDraft, codeFromDraft bool
-	var partCount int
+	var partCount, fileCount int
 	err = databaseTestPool.QueryRow(ctx, `
-		select notes, status, code, code_filename, diagram is not null, wiring_from_ai_draft, code_from_ai_draft,
-		       (select count(*) from project_parts where project_id = projects.id)
+		select notes, status, diagram is not null, wiring_from_ai_draft, code_from_ai_draft,
+		       (select count(*) from project_parts where project_id = projects.id),
+		       (select count(*) from project_files where project_id = projects.id)
 		from projects where id = $1`, projectID).
-		Scan(&notes, &status, &code, &filename, &hasDiagram, &wiringFromDraft, &codeFromDraft, &partCount)
-	if err != nil || notes != "keep me" || status != "building" || code != "" || filename != "sketch.ino" || hasDiagram || wiringFromDraft || codeFromDraft || partCount != 1 {
-		t.Fatalf("project after migration = %q %q %q %q %v %v %v parts=%d, %v", notes, status, code, filename, hasDiagram, wiringFromDraft, codeFromDraft, partCount, err)
+		Scan(&notes, &status, &hasDiagram, &wiringFromDraft, &codeFromDraft, &partCount, &fileCount)
+	if err != nil || notes != "keep me" || status != "building" || hasDiagram || wiringFromDraft || codeFromDraft || partCount != 1 || fileCount != 0 {
+		t.Fatalf("project after migration = %q %q %v %v %v parts=%d files=%d, %v", notes, status, hasDiagram, wiringFromDraft, codeFromDraft, partCount, fileCount, err)
 	}
 
 	const checkViolation = "23514"
@@ -180,9 +181,6 @@ func TestMigrate_WiringAndCodeApplyToADatabaseThatAlreadyHasProjects(t *testing.
 		{"diagram that is a list", "update projects set diagram = '[]' where id = $1", []any{projectID}, checkViolation},
 		{"diagram that is not JSON", "update projects set diagram = 'nope' where id = $1", []any{projectID}, "22P02"},
 		{"oversized diagram", "update projects set diagram = json_build_object('author', repeat('a', 262144)) where id = $1", []any{projectID}, checkViolation},
-		{"oversized code", "update projects set code = repeat('x', 204801) where id = $1", []any{projectID}, checkViolation},
-		{"filename with a path", "update projects set code_filename = '../x' where id = $1", []any{projectID}, checkViolation},
-		{"empty filename", "update projects set code_filename = '' where id = $1", []any{projectID}, checkViolation},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			_, err := databaseTestPool.Exec(ctx, testCase.statement, testCase.arguments...)
@@ -194,6 +192,85 @@ func TestMigrate_WiringAndCodeApplyToADatabaseThatAlreadyHasProjects(t *testing.
 	}
 	if _, err := databaseTestPool.Exec(ctx, `update projects set diagram = '{"version":1,"parts":[],"connections":[]}' where id = $1`, projectID); err != nil {
 		t.Fatalf("valid diagram rejected: %v", err)
+	}
+}
+
+func TestMigrate_ProjectFilesCarryExistingCodeAcross(t *testing.T) {
+	ctx := context.Background()
+	databasetest.Truncate(t, databaseTestPool)
+	if err := database.MigrateDownTo(ctx, databaseTestPool, 8); err != nil {
+		t.Fatalf("roll back to the schema with one code file for each project: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := database.Migrate(ctx, databaseTestPool); err != nil {
+			t.Errorf("restore schema: %v", err)
+		}
+	})
+	var withCodeID, withoutCodeID string
+	err := databaseTestPool.QueryRow(ctx, "insert into projects (title, code, code_filename, code_from_ai_draft) values ('Blink', 'void setup() {}', 'blink.ino', true) returning id::text").Scan(&withCodeID)
+	if err != nil {
+		t.Fatalf("insert project with code before the migration: %v", err)
+	}
+	if err := databaseTestPool.QueryRow(ctx, "insert into projects (title, code_filename) values ('Empty', 'later.ino') returning id::text").Scan(&withoutCodeID); err != nil {
+		t.Fatalf("insert project without code before the migration: %v", err)
+	}
+
+	if err := database.Migrate(ctx, databaseTestPool); err != nil {
+		t.Fatalf("Migrate() over existing code error = %v", err)
+	}
+
+	var path, content string
+	var isMain, fromDraft bool
+	var fileCount, emptyProjectFileCount, oldColumnCount int
+	err = databaseTestPool.QueryRow(ctx, `
+		select min(path), min(content), bool_and(is_main), count(*),
+		       (select code_from_ai_draft from projects where id = $1),
+		       (select count(*) from project_files where project_id = $2),
+		       (select count(*) from information_schema.columns where table_name = 'projects' and column_name in ('code', 'code_filename'))
+		from project_files where project_id = $1`, withCodeID, withoutCodeID).
+		Scan(&path, &content, &isMain, &fileCount, &fromDraft, &emptyProjectFileCount, &oldColumnCount)
+	if err != nil || path != "blink.ino" || content != "void setup() {}" || !isMain || fileCount != 1 || !fromDraft || emptyProjectFileCount != 0 || oldColumnCount != 0 {
+		t.Fatalf("after migration: file %q %q main=%v count=%d fromDraft=%v, empty project files=%d, old columns=%d, %v",
+			path, content, isMain, fileCount, fromDraft, emptyProjectFileCount, oldColumnCount, err)
+	}
+
+	const checkViolation, uniqueViolation = "23514", "23505"
+	for _, testCase := range []struct {
+		name      string
+		statement string
+		wantCode  string
+	}{
+		{"path that climbs out", "insert into project_files (project_id, path) values ($1, '../x')", checkViolation},
+		{"empty path", "insert into project_files (project_id, path) values ($1, '')", checkViolation},
+		{"five folders deep", "insert into project_files (project_id, path) values ($1, 'a/b/c/d/e.h')", checkViolation},
+		{"same path in another case", "insert into project_files (project_id, path) values ($1, 'Blink.INO')", uniqueViolation},
+		{"second main file", "insert into project_files (project_id, path, is_main) values ($1, 'other.ino', true)", uniqueViolation},
+		{"main file in a folder", "insert into project_files (project_id, path, is_main) values ($1, 'src/a.ino', true)", checkViolation},
+		{"oversized content", "insert into project_files (project_id, path, content) values ($1, 'big.h', repeat('x', 204801))", checkViolation},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			_, err := databaseTestPool.Exec(ctx, testCase.statement, withCodeID)
+			var postgresError *pgconn.PgError
+			if !errors.As(err, &postgresError) || postgresError.Code != testCase.wantCode {
+				t.Fatalf("error = %v, want code %s", err, testCase.wantCode)
+			}
+		})
+	}
+	if _, err := databaseTestPool.Exec(ctx, "insert into project_files (project_id, path, content) values ($1, 'src/a/b/motor.h', 'x')", withCodeID); err != nil {
+		t.Fatalf("valid nested file rejected: %v", err)
+	}
+
+	if err := database.MigrateDownTo(ctx, databaseTestPool, 8); err != nil {
+		t.Fatalf("roll back over project files: %v", err)
+	}
+	var code, filename, emptyCode, emptyFilename string
+	err = databaseTestPool.QueryRow(ctx, `
+		select with_code.code, with_code.code_filename, without_code.code, without_code.code_filename
+		from projects with_code, projects without_code
+		where with_code.id = $1 and without_code.id = $2`, withCodeID, withoutCodeID).
+		Scan(&code, &filename, &emptyCode, &emptyFilename)
+	if err != nil || code != "void setup() {}" || filename != "blink.ino" || emptyCode != "" || emptyFilename != "sketch.ino" {
+		t.Fatalf("after rolling back: %q %q, empty project %q %q, %v", code, filename, emptyCode, emptyFilename, err)
 	}
 }
 

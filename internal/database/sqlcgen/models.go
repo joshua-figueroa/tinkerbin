@@ -73,10 +73,16 @@ type Project struct {
 	CreatedAt         pgtype.Timestamptz
 	UpdatedAt         pgtype.Timestamptz
 	Diagram           []byte
-	Code              string
-	CodeFilename      string
 	WiringFromAiDraft bool
 	CodeFromAiDraft   bool
+}
+
+type ProjectFile struct {
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+	Path      string
+	Content   string
+	IsMain    bool
 }
 
 type ProjectPart struct {

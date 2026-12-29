@@ -102,6 +102,14 @@ order by projects.title, projects.id;
 update projects set diagram = @diagram, wiring_from_ai_draft = @wiring_from_ai_draft where id = @id;
 
 -- name: UpdateProjectCode :exec
-update projects
-set code = @code, code_filename = @code_filename, code_from_ai_draft = @code_from_ai_draft
-where id = @id;
+update projects set code_from_ai_draft = @code_from_ai_draft where id = @id;
+
+-- name: ListProjectFiles :many
+select path, content, is_main from project_files where project_id = @project_id order by path;
+
+-- name: DeleteProjectFiles :exec
+delete from project_files where project_id = @project_id;
+
+-- name: InsertProjectFile :exec
+insert into project_files (project_id, path, content, is_main)
+values (@project_id, @path, @content, @is_main);

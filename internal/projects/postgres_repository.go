@@ -374,8 +374,19 @@ func (repository *PostgresRepository) SaveCode(ctx context.Context, id uuid.UUID
 		return Project{}, err
 	}
 	return repository.change(ctx, id, input.Version, func(queries *sqlcgen.Queries) (bool, error) {
+		if err := queries.DeleteProjectFiles(ctx, id); err != nil {
+			return false, fmt.Errorf("remove project files: %w", err)
+		}
+		for _, file := range input.Files {
+			err := queries.InsertProjectFile(ctx, sqlcgen.InsertProjectFileParams{
+				ProjectID: id, Path: file.Path, Content: file.Content, IsMain: file.Path == input.MainPath,
+			})
+			if err != nil {
+				return false, fmt.Errorf("save project file: %w", err)
+			}
+		}
 		err := queries.UpdateProjectCode(ctx, sqlcgen.UpdateProjectCodeParams{
-			Code: input.Code, CodeFilename: input.Filename, CodeFromAiDraft: input.FromAIDraft && input.Code != "", ID: id,
+			CodeFromAiDraft: input.FromAIDraft && len(input.Files) > 0, ID: id,
 		})
 		if err != nil {
 			return false, fmt.Errorf("save project code: %w", err)
@@ -570,13 +581,21 @@ func loadProject(ctx context.Context, queries *sqlcgen.Queries, id uuid.UUID) (P
 		}
 		parts = append(parts, part)
 	}
+	fileRows, err := queries.ListProjectFiles(ctx, id)
+	if err != nil {
+		return Project{}, fmt.Errorf("list project files: %w", err)
+	}
+	files := make([]CodeFile, 0, len(fileRows))
+	for _, fileRow := range fileRows {
+		files = append(files, CodeFile{Path: fileRow.Path, Content: fileRow.Content, IsMain: fileRow.IsMain})
+	}
 	var diagram *string
 	if row.Diagram != nil {
 		text := string(row.Diagram)
 		diagram = &text
 	}
 	return Project{
-		Diagram: diagram, Code: row.Code, CodeFilename: row.CodeFilename,
+		Diagram: diagram, Files: files,
 		WiringFromAIDraft: row.WiringFromAiDraft, CodeFromAIDraft: row.CodeFromAiDraft,
 		ID: row.ID, Title: row.Title, Description: row.Description, Difficulty: Difficulty(row.Difficulty),
 		Status: Status(row.Status), Notes: row.Notes, Version: row.Version, Parts: parts,

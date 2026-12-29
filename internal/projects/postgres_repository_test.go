@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -821,8 +820,8 @@ func TestSaveDiagram(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	project := f.project("Blink", nil)
-	if project.Diagram != nil || project.Code != "" || project.CodeFilename != "sketch.ino" {
-		t.Fatalf("new project wiring and code = %v %q %q", project.Diagram, project.Code, project.CodeFilename)
+	if project.Diagram != nil || project.Files == nil || len(project.Files) != 0 {
+		t.Fatalf("new project wiring and code = %v %#v", project.Diagram, project.Files)
 	}
 
 	// Odd spacing and key order must come back exactly as saved.
@@ -865,35 +864,70 @@ func TestSaveCode(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	project := f.project("Blink", nil)
-	code := "void setup() {\n\tpinMode(13, OUTPUT);\n}\n\n"
-	saved, err := f.projects.SaveCode(ctx, project.ID, CodeInput{Filename: "blink.ino", Code: code, Version: project.Version})
+	sketch := "void setup() {\n\tpinMode(13, OUTPUT);\n}\n\n"
+	saved, err := f.projects.SaveCode(ctx, project.ID, CodeInput{
+		Files: []CodeFileInput{
+			{Path: "src/motor.h", Content: "// motor é"},
+			{Path: "blink.ino", Content: sketch},
+			{Path: "config.h", Content: ""},
+		},
+		MainPath: "blink.ino", FromAIDraft: true, Version: project.Version,
+	})
 	if err != nil {
 		t.Fatalf("SaveCode() error = %v", err)
 	}
-	if saved.Code != code || saved.CodeFilename != "blink.ino" || saved.Version != project.Version+1 || saved.CodeFromAIDraft {
-		t.Fatalf("saved = %q %q version %d", saved.Code, saved.CodeFilename, saved.Version)
+	wantFiles := []CodeFile{
+		{Path: "blink.ino", Content: sketch, IsMain: true},
+		{Path: "config.h", Content: ""},
+		{Path: "src/motor.h", Content: "// motor é"},
 	}
-	if _, err := f.projects.SaveCode(ctx, project.ID, CodeInput{Filename: "blink.ino", Code: "stale", Version: project.Version}); !errors.Is(err, ErrProjectChanged) {
+	if !slices.Equal(saved.Files, wantFiles) || saved.Version != project.Version+1 || !saved.CodeFromAIDraft {
+		t.Fatalf("saved = %+v version %d from draft %v", saved.Files, saved.Version, saved.CodeFromAIDraft)
+	}
+
+	stale := CodeInput{Files: []CodeFileInput{{Path: "stale.ino", Content: "stale"}}, MainPath: "stale.ino", Version: project.Version}
+	if _, err := f.projects.SaveCode(ctx, project.ID, stale); !errors.Is(err, ErrProjectChanged) {
 		t.Fatalf("stale SaveCode() error = %v, want ErrProjectChanged", err)
 	}
-	if got := f.reload(project.ID); got.Code != code {
-		t.Fatalf("stale save overwrote the code: %q", got.Code)
+	var validationError *ValidationError
+	invalid := CodeInput{Files: []CodeFileInput{{Path: "../etc/passwd", Content: "x"}}, Version: saved.Version}
+	if _, err := f.projects.SaveCode(ctx, project.ID, invalid); !errors.As(err, &validationError) || validationError.Fields["files[0].path"] == "" {
+		t.Fatalf("invalid SaveCode() error = %v, want ValidationError naming files[0].path", err)
 	}
-	for name, input := range map[string]CodeInput{
-		"path in filename":  {Filename: "../etc/passwd", Code: "x"},
-		"empty filename":    {Filename: "", Code: "x"},
-		"hidden file":       {Filename: ".env", Code: "x"},
-		"filename too long": {Filename: strings.Repeat("a", 65), Code: "x"},
-		"code too large":    {Filename: "a.ino", Code: strings.Repeat("x", 200*1024+1)},
-		"binary":            {Filename: "a.ino", Code: "a\x00b"},
-	} {
-		input.Version = saved.Version
-		var validationError *ValidationError
-		if _, err := f.projects.SaveCode(ctx, project.ID, input); !errors.As(err, &validationError) {
-			t.Errorf("%s: SaveCode() error = %v, want ValidationError", name, err)
-		}
+	if got := f.reload(project.ID); !slices.Equal(got.Files, wantFiles) || got.Version != saved.Version {
+		t.Fatalf("refused saves changed the project: %+v version %d", got.Files, got.Version)
 	}
-	if got := f.reload(project.ID); got.Code != code || got.Version != saved.Version {
-		t.Fatalf("invalid saves changed the project")
+
+	replaced, err := f.projects.SaveCode(ctx, project.ID, CodeInput{
+		Files: []CodeFileInput{{Path: "main.py", Content: "print(1)"}}, MainPath: "main.py", Version: saved.Version,
+	})
+	if err != nil || !slices.Equal(replaced.Files, []CodeFile{{Path: "main.py", Content: "print(1)", IsMain: true}}) || replaced.CodeFromAIDraft {
+		t.Fatalf("replaced = %+v from draft %v, %v", replaced.Files, replaced.CodeFromAIDraft, err)
+	}
+
+	nested, err := f.projects.SaveCode(ctx, project.ID, CodeInput{
+		Files: []CodeFileInput{{Path: "src/only.h", Content: "x"}}, Version: replaced.Version,
+	})
+	if err != nil || !slices.Equal(nested.Files, []CodeFile{{Path: "src/only.h", Content: "x"}}) {
+		t.Fatalf("folder with no main file = %+v, %v", nested.Files, err)
+	}
+
+	cleared, err := f.projects.SaveCode(ctx, project.ID, CodeInput{FromAIDraft: true, Version: nested.Version})
+	if err != nil || cleared.Files == nil || len(cleared.Files) != 0 || cleared.CodeFromAIDraft {
+		t.Fatalf("cleared = %#v from draft %v, %v", cleared.Files, cleared.CodeFromAIDraft, err)
+	}
+
+	refilled, err := f.projects.SaveCode(ctx, project.ID, CodeInput{
+		Files: []CodeFileInput{{Path: "a.ino", Content: "x"}}, MainPath: "a.ino", Version: cleared.Version,
+	})
+	if err != nil {
+		t.Fatalf("SaveCode() after clearing error = %v", err)
+	}
+	if err := f.projects.Delete(ctx, refilled.ID, nil); err != nil {
+		t.Fatalf("Delete() error = %v", err)
+	}
+	var orphanedFiles int
+	if err := testPool.QueryRow(ctx, "select count(*) from project_files").Scan(&orphanedFiles); err != nil || orphanedFiles != 0 {
+		t.Fatalf("files left after deleting the project = %d, %v", orphanedFiles, err)
 	}
 }

@@ -299,8 +299,7 @@ where component_stock.component_id = $1
   and (select count(*) from component_stock other where other.component_id = $1) > 1
 `
 
-// An empty place is kept only while it is the component's only one. Run after each
-// change to one place, so there is never more than one empty place to consider.
+// Run after each change to one place, so there is never more than one empty place to consider.
 func (q *Queries) PruneEmptyComponentStock(ctx context.Context, componentID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, pruneEmptyComponentStock, componentID)
 	return err
