@@ -25,6 +25,12 @@ async function loaded() {
   return screen.findByRole('heading', { level: 1, name: project.title })
 }
 
+function partRow(name: string): HTMLElement {
+  const row = screen.getByText(name).closest('li')
+  if (!row) throw new Error(`Missing row for ${name}`)
+  return row
+}
+
 test('shows loading, then the project with needed, in stock and short for each part', async () => {
   const api = mockApi()
   let finishLoading: (response: Response) => void = () => undefined
@@ -36,12 +42,11 @@ test('shows loading, then the project with needed, in stock and short for each p
   finishLoading(json(makeProject({ parts: [makeProjectPart({ quantity_needed: 5, in_stock: 2, short: 3 }), buzzer] })))
   await loaded()
   expect(screen.getByText(project.description)).toBeInTheDocument()
-  const row = screen.getByRole('link', { name: sensorPart.name }).closest('li')
-  if (!row) throw new Error('Missing part row')
+  const row = partRow(sensorPart.name)
   expect(within(row).getByLabelText(`Needed quantity for ${sensorPart.name}`)).toHaveValue(5)
   expect(row).toHaveTextContent('In stock 2')
   expect(row).toHaveTextContent('Short 3')
-  expect(screen.getByText(buzzer.name).closest('li')).not.toHaveTextContent('In stock')
+  expect(partRow(buzzer.name)).not.toHaveTextContent('In stock')
 })
 
 test('says when a project is missing and when loading fails', async () => {
@@ -137,12 +142,23 @@ test('takes parts from stock and then shows what the project holds', async () =>
   await loaded()
   expect(screen.queryByRole('button', { name: 'Return parts to stock' })).not.toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Take parts from stock' }))
-  expect(await screen.findByText('Holding 2 of 2')).toBeInTheDocument()
+  await waitFor(() => expect(partRow(sensorPart.name)).toHaveTextContent('Holding 2 of 2'))
   expect(api.calls('POST', `${projectUrl}/take-parts`)[0]?.body).toEqual({ version: 3 })
-  expect(screen.getByText(/holds parts from stock/)).toBeInTheDocument()
+  expect(screen.getByText('1 part, held')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Return parts to stock' })).toBeEnabled()
-  // Nothing is left to take, so the take button has nothing to do.
-  expect(screen.getByRole('button', { name: 'Take parts from stock' })).toBeDisabled()
+  // Nothing is left to take, so there is no take button.
+  expect(screen.queryByRole('button', { name: /^Take/ })).not.toBeInTheDocument()
+})
+
+test('shows where held parts came from, with quantities only when there are several places', async () => {
+  setup(makeProject({ parts: [
+    makeProjectPart({ quantity_taken: 2, taken_from: [{ location: 'Main Bin', quantity: 2 }] }),
+    makeProjectPart({ id: 'led-part', component_id: led.id, name: led.name, quantity_needed: 3, quantity_taken: 3, taken_from: [{ location: 'Shield Kit', quantity: 1 }, { location: '', quantity: 2 }] }),
+  ] }))
+  await loaded()
+  expect(within(partRow(sensorPart.name)).getByTitle('Main Bin')).toBeInTheDocument()
+  expect(within(partRow(led.name)).getByTitle('1 Shield Kit, 2 no location')).toBeInTheDocument()
+  expect(screen.getByText('2 parts, all held')).toBeInTheDocument()
 })
 
 test('ignores a second click while a take is in flight', async () => {
@@ -156,7 +172,7 @@ test('ignores a second click while a take is in flight', async () => {
   await userEvent.click(button)
   expect(api.calls('POST', `${projectUrl}/take-parts`)).toHaveLength(1)
   finishTake(json(makeProject({ version: 4, parts: [makeProjectPart({ quantity_taken: 2 })] })))
-  expect(await screen.findByText('Holding 2 of 2')).toBeInTheDocument()
+  await waitFor(() => expect(partRow(sensorPart.name)).toHaveTextContent('Holding 2 of 2'))
 })
 
 test('sends one request for two clicks in the same tick', async () => {
@@ -166,7 +182,7 @@ test('sends one request for two clicks in the same tick', async () => {
   const button = screen.getByRole('button', { name: 'Take parts from stock' })
   fireEvent.click(button)
   fireEvent.click(button)
-  expect(await screen.findByText('Holding 2 of 2')).toBeInTheDocument()
+  await waitFor(() => expect(partRow(sensorPart.name)).toHaveTextContent('Holding 2 of 2'))
   expect(api.calls('POST', `${projectUrl}/take-parts`)).toHaveLength(1)
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })
@@ -182,7 +198,7 @@ test('names the short parts when a take is refused and changes nothing', async (
   const alert = await screen.findByRole('alert')
   expect(alert).toHaveTextContent('Not enough parts in stock. Nothing was taken')
   expect(alert).toHaveTextContent(`${sensorPart.name}: need 2, 1 in stock, short 1`)
-  expect(screen.queryByText(/^Holding/)).not.toBeInTheDocument()
+  expect(partRow(sensorPart.name)).not.toHaveTextContent('Holding')
 })
 
 test('offers to take the remaining parts and to return what is held', async () => {
@@ -190,12 +206,13 @@ test('offers to take the remaining parts and to return what is held', async () =
   const api = setup(holding)
   api.on('POST', `${projectUrl}/return-parts`, json(makeProject({ version: 4, parts: [makeProjectPart({ quantity_needed: 3, in_stock: 12 })] })))
   await loaded()
-  expect(screen.getByText('Holding 2 of 3')).toBeInTheDocument()
+  expect(partRow(sensorPart.name)).toHaveTextContent('Holding 2 of 3')
   expect(screen.getByRole('button', { name: 'Take remaining parts' })).toBeEnabled()
   // A held line can't be removed until its parts are returned.
   expect(screen.getByRole('button', { name: `Remove ${sensorPart.name}` })).toBeDisabled()
+  expect(screen.getByTitle('Return parts to stock before removing this part')).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Return parts to stock' }))
-  await waitFor(() => expect(screen.queryByText('Holding 2 of 3')).not.toBeInTheDocument())
+  await waitFor(() => expect(partRow(sensorPart.name)).not.toHaveTextContent('Holding'))
   expect(api.calls('POST', `${projectUrl}/return-parts`)[0]?.body).toEqual({ version: 3 })
   expect(screen.getByRole('button', { name: 'Take parts from stock' })).toBeEnabled()
 })
@@ -210,11 +227,13 @@ test('changes a needed quantity and removes a part', async () => {
   expect(screen.queryByRole('button', { name: `Update ${sensorPart.name}` })).not.toBeInTheDocument()
   await userEvent.clear(quantity)
   await userEvent.type(quantity, '4')
+  // Update takes the place of Remove until the new quantity is saved.
+  expect(screen.queryByRole('button', { name: `Remove ${sensorPart.name}` })).not.toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: `Update ${sensorPart.name}` }))
   await waitFor(() => expect(api.calls('PUT', partUrl)).toHaveLength(1))
   expect(api.calls('PUT', partUrl)[0]?.body).toEqual({ quantity: 4, version: 3 })
 
-  await userEvent.click(screen.getByRole('button', { name: `Remove ${sensorPart.name}` }))
+  await userEvent.click(await screen.findByRole('button', { name: `Remove ${sensorPart.name}` }))
   await waitFor(() => expect(screen.queryByRole('link', { name: sensorPart.name })).not.toBeInTheDocument())
   expect(api.calls('DELETE', `${partUrl}?version=4`)).toHaveLength(1)
 })

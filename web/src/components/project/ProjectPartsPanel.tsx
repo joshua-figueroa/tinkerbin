@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { useState } from 'react'
-import type { FormEvent } from 'react'
+import { XIcon } from 'lucide-react'
+import { useRef, useState } from 'react'
+import type { FormEvent, ReactNode } from 'react'
 import {
   addProjectPart,
   addProjectPartToInventory,
@@ -20,7 +21,9 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { useRowMotion } from '@/hooks/useRowMotion'
 import { errorMessage } from '@/lib/projectLabels'
+import { cn } from '@/lib/utils'
 
 interface ProjectPartsPanelProps {
   project: Project
@@ -38,8 +41,17 @@ interface PanelError {
 // Fields stack with `gap`, not sibling margins: a Radix select renders a hidden native select
 // after its trigger, and a margin there would lift the trigger off its neighbours' baseline.
 const numberClass = 'font-mono text-[12.5px] tracking-[-0.01em]'
-const radioClass = 'flex min-h-9 cursor-pointer items-center gap-2 rounded-md border border-border px-3 text-sm has-checked:border-primary has-checked:bg-muted'
+const radioClass = 'flex min-h-9 cursor-pointer items-center gap-2 rounded-md border border-border bg-card px-3 text-sm has-checked:border-primary has-checked:bg-muted'
+// One set of columns for the headings, the rows and the add form, so they line up.
+const columnsClass = 'grid grid-cols-[6px_minmax(0,1fr)_4.5rem_4rem] gap-x-3 pr-3 md:grid-cols-[6px_minmax(0,2fr)_minmax(0,1fr)_4rem_5rem_4.5rem_5.5rem]'
+const stripClass = 'h-[34px] items-center border-row bg-header text-[12.5px] font-semibold text-muted-foreground'
+const appearClass = 'animate-in fade-in duration-200'
 const radioInputClass = 'accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
+
+// The part that failed can be a long way down the list from the alert.
+function scrollToAlert(alert: HTMLElement | null) {
+  alert?.scrollIntoView({ block: 'nearest' })
+}
 
 function parseQuantity(text: string): number | undefined {
   const quantity = Number(text)
@@ -69,57 +81,47 @@ export function ProjectPartsPanel({ project, busy, write }: ProjectPartsPanelPro
     }
   }
 
+  const list = useRef<HTMLDivElement>(null)
+  useRowMotion(list, [...inventoryParts.map((part) => part.id), 'to-buy', ...purchases.map((part) => part.id)].join())
+
+  function rowProps(part: ProjectPart) {
+    return {
+      part,
+      busy,
+      onChangeQuantity: (quantity: number) => attempt((version) => changeProjectPart(project.id, version, part.id, { quantity })),
+      onRemove: () => attempt((version) => removeProjectPart(project.id, version, part.id)),
+    }
+  }
+
   return (
-    <div className="space-y-4">
-      {project.parts.length === 0 && (
-        <p className="text-muted-foreground">No parts yet. Add parts from your inventory, or list parts to buy.</p>
-      )}
-
+    <section aria-label="Parts list">
       {inventoryParts.length > 0 && (
-        <section aria-labelledby="project-inventory-parts">
-          <h2 id="project-inventory-parts" className="mb-1.5 text-[13px] font-semibold text-muted-foreground">From your inventory</h2>
-          <ul className="overflow-hidden rounded-md border border-border bg-card">
-            {inventoryParts.map((part) => (
-              <PartRow
-                key={`${part.id}:${part.quantity_needed}`}
-                part={part}
-                busy={busy}
-                onChangeQuantity={(quantity) => attempt((version) => changeProjectPart(project.id, version, part.id, { quantity }))}
-                onRemove={() => attempt((version) => removeProjectPart(project.id, version, part.id))}
-              />
-            ))}
-          </ul>
-        </section>
-      )}
-
-      {purchases.length > 0 && (
-        <section aria-labelledby="project-purchases">
-          <h2 id="project-purchases" className="mb-1.5 text-[13px] font-semibold text-muted-foreground">To buy</h2>
-          <ul className="overflow-hidden rounded-md border border-border bg-card">
-            {purchases.map((part) => (
-              <PartRow
-                key={`${part.id}:${part.quantity_needed}`}
-                part={part}
-                busy={busy}
-                onChangeQuantity={(quantity) => attempt((version) => changeProjectPart(project.id, version, part.id, { quantity }))}
-                onRemove={() => attempt((version) => removeProjectPart(project.id, version, part.id))}
-                inventoryForm={(close) => (
-                  <AddToInventoryForm
-                    part={part}
-                    busy={busy}
-                    components={unlistedComponents}
-                    onCancel={close}
-                    onSubmit={(input) => attempt((version) => addProjectPartToInventory(project.id, version, part.id, input))}
-                  />
-                )}
-              />
-            ))}
-          </ul>
-        </section>
+        <div className="mb-2 flex min-h-[34px] flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <div className="flex flex-wrap items-baseline gap-x-3">
+            <h2 id="project-inventory-parts" className="text-sm font-semibold">From your inventory</h2>
+            <p className="text-[13px] text-muted-foreground">{stockSummary(inventoryParts.length, holdsParts, hasOutstanding)}</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {hasOutstanding && (
+              <Button type="button" className={`cursor-pointer ${appearClass}`} disabled={busy} onClick={() => void attempt((version) => takeProjectParts(project.id, version))}>
+                {holdsParts ? 'Take remaining parts' : 'Take parts from stock'}
+              </Button>
+            )}
+            {holdsParts && (
+              <Button type="button" variant="outline" className={`cursor-pointer ${appearClass}`} disabled={busy} onClick={() => void attempt((version) => returnProjectParts(project.id, version))}>
+                Return parts to stock
+              </Button>
+            )}
+          </div>
+        </div>
       )}
 
       {error && (
-        <div className="rounded-md border border-destructive/40 bg-card p-3 text-[13.5px] text-destructive" role="alert">
+        <div
+          ref={scrollToAlert}
+          className={`mb-2 rounded-md border border-destructive/40 bg-card p-3 text-[13.5px] text-destructive ${appearClass}`}
+          role="alert"
+        >
           <p className="font-semibold">{error.message}</p>
           {error.shortParts.length > 0 && (
             <ul className="mt-1.5 list-disc space-y-0.5 pl-5">
@@ -131,35 +133,75 @@ export function ProjectPartsPanel({ project, busy, write }: ProjectPartsPanelPro
         </div>
       )}
 
-      {inventoryParts.length > 0 && (
-        <section className="rounded-md border border-border bg-card p-4" aria-label="Stock">
-          <p className="text-[13.5px] text-muted-foreground">
-            {holdsParts
-              ? 'This project holds parts from stock. Returning puts back exactly what it holds.'
-              : 'Saving this list does not change your stock. Taking parts does, and only if every part is available.'}
-          </p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <Button type="button" disabled={busy || !hasOutstanding} onClick={() => void attempt((version) => takeProjectParts(project.id, version))}>
-              {holdsParts && hasOutstanding ? 'Take remaining parts' : 'Take parts from stock'}
-            </Button>
-            {holdsParts && (
-              <Button type="button" variant="outline" disabled={busy} onClick={() => void attempt((version) => returnProjectParts(project.id, version))}>
-                Return parts to stock
-              </Button>
-            )}
-          </div>
-        </section>
-      )}
+      <div ref={list} className="relative overflow-hidden rounded-md border border-border bg-card">
+        {project.parts.length === 0 && (
+          <p className="px-4 py-5 text-muted-foreground">No parts yet. Add parts from your inventory, or list parts to buy.</p>
+        )}
 
-      <AddPartForm
-        busy={busy}
-        components={unlistedComponents}
-        componentsLoading={componentsQuery.isPending}
-        componentsFailed={componentsQuery.isError}
-        onAdd={(input) => attempt((version) => addProjectPart(project.id, version, input))}
-      />
-    </div>
+        {inventoryParts.length > 0 && (
+          <>
+            <div aria-hidden="true" className={cn(columnsClass, stripClass, 'border-b')}>
+              <span className="col-start-2">Part</span>
+              <span className="hidden md:block">Taken from</span>
+              <span className="hidden text-right md:block">In stock</span>
+              <span className="hidden pl-2 md:block">Held</span>
+              <span>Needed</span>
+            </div>
+            <ul aria-labelledby="project-inventory-parts">
+              {inventoryParts.map((part) => <PartRow key={part.id} {...rowProps(part)} />)}
+            </ul>
+          </>
+        )}
+
+        {purchases.length > 0 && (
+          <>
+            <div data-row="to-buy" className={cn(columnsClass, stripClass, 'border-b', inventoryParts.length > 0 && 'border-t')}>
+              <h2 id="project-purchases" className="col-start-2">To buy</h2>
+              <span aria-hidden="true" className="md:col-start-6">Needed</span>
+            </div>
+            <ul aria-labelledby="project-purchases">
+              {purchases.map((part) => (
+                <PartRow
+                  key={part.id}
+                  {...rowProps(part)}
+                  inventoryForm={(close) => (
+                    <AddToInventoryForm
+                      part={part}
+                      busy={busy}
+                      components={unlistedComponents}
+                      onCancel={close}
+                      onSubmit={(input) => attempt((version) => addProjectPartToInventory(project.id, version, part.id, input))}
+                    />
+                  )}
+                />
+              ))}
+            </ul>
+          </>
+        )}
+
+        <AddPartForm
+          busy={busy}
+          components={unlistedComponents}
+          componentsLoading={componentsQuery.isPending}
+          componentsFailed={componentsQuery.isError}
+          onAdd={(input) => attempt((version) => addProjectPart(project.id, version, input))}
+        />
+      </div>
+    </section>
   )
+}
+
+function stockSummary(partCount: number, holdsParts: boolean, hasOutstanding: boolean): string {
+  if (!holdsParts) return 'Your stock stays the same until you take the parts.'
+  if (hasOutstanding) return 'Some parts still to take'
+  return partCount === 1 ? '1 part, held' : `${partCount} parts, all held`
+}
+
+/** Where the held parts came from. Empty when none of those places has a name. */
+function takenFromText({ taken_from: sources }: ProjectPart): string {
+  if (!sources.some((source) => source.location)) return ''
+  if (sources.length === 1) return sources[0]?.location ?? ''
+  return sources.map((source) => `${source.quantity} ${source.location || 'no location'}`).join(', ')
 }
 
 interface PartRowProps {
@@ -168,95 +210,118 @@ interface PartRowProps {
   onChangeQuantity: (quantity: number) => Promise<boolean>
   onRemove: () => Promise<boolean>
   /** Given for a part to buy: renders the form that turns it into an inventory part. */
-  inventoryForm?: (close: () => void) => React.ReactNode
+  inventoryForm?: (close: () => void) => ReactNode
 }
 
 function PartRow({ part, busy, onChangeQuantity, onRemove, inventoryForm }: PartRowProps) {
   const [quantityText, setQuantityText] = useState(String(part.quantity_needed))
+  const [savedQuantity, setSavedQuantity] = useState(part.quantity_needed)
   const [addingToInventory, setAddingToInventory] = useState(false)
+  if (savedQuantity !== part.quantity_needed) {
+    setSavedQuantity(part.quantity_needed)
+    setQuantityText(String(part.quantity_needed))
+  }
   const quantity = parseQuantity(quantityText)
   const quantityChanged = quantityText !== String(part.quantity_needed)
   const held = part.quantity_taken > 0
-  const quantityId = `needed-${part.id}`
 
   return (
-    <li className="border-b border-row last:border-b-0">
-      <div className="flex items-stretch gap-3">
-        {part.category ? <CategoryBand category={part.category} /> : <span className="w-1.5 flex-none" aria-hidden="true" />}
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-2 py-2.5 pr-3">
-          <div className="min-w-0 flex-[1_1_12rem]">
-            {part.component_id ? (
-              <Link
-                className="rounded-sm font-medium wrap-break-word underline-offset-4 outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                to="/components/$componentId"
-                params={{ componentId: part.component_id }}
-              >
-                {part.name}
-              </Link>
-            ) : <p className="font-medium wrap-break-word">{part.name}</p>}
-            <p className="mt-0.5 flex flex-wrap gap-x-3 text-[13px] text-muted-foreground">
-              {part.in_stock !== null && <span>In stock <span className={`${numberClass} text-foreground`}>{part.in_stock}</span></span>}
-              {part.short > 0 && <span className="font-semibold text-destructive">Short <span className={numberClass}>{part.short}</span></span>}
-              {held && <span className="font-semibold text-primary">Holding {part.quantity_taken} of {part.quantity_needed}</span>}
-              {part.taken_from.some((source) => source.location) && (
-                <span>
-                  {part.taken_from.map((source, index) => (
-                    <span key={source.location}>
-                      {index > 0 && ', '}
-                      <span className={numberClass}>{source.quantity}</span> from {source.location
-                        ? <span className={`${numberClass} text-foreground`}>{source.location}</span>
-                        : 'no location'}
-                    </span>
-                  ))}
-                </span>
+    <li data-row={part.id} className="border-b border-row bg-card last:border-b-0">
+      <div className={cn(columnsClass, 'min-h-10 items-center')}>
+        {part.category && <CategoryBand category={part.category} className="col-start-1 row-span-2 row-start-1 md:row-span-1" />}
+        <div className="col-start-2 row-start-1 min-w-0 py-1.5">
+          {part.component_id ? (
+            <Link
+              className="rounded-sm font-medium wrap-break-word underline-offset-4 outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              to="/components/$componentId"
+              params={{ componentId: part.component_id }}
+            >
+              {part.name}
+            </Link>
+          ) : <p className="font-medium wrap-break-word">{part.name}</p>}
+        </div>
+        <div className="col-span-3 col-start-2 row-start-2 flex min-w-0 flex-wrap items-center gap-x-3 pb-2 text-[13px] text-muted-foreground md:contents">
+          {inventoryForm ? (
+            <div className="md:col-span-3 md:col-start-3 md:row-start-1 md:justify-self-end">
+              {!addingToInventory && (
+                <Button type="button" size="sm" variant="outline" className={`cursor-pointer ${appearClass}`} aria-label={`Add ${part.name} to inventory`} onClick={() => setAddingToInventory(true)}>
+                  Add to inventory
+                </Button>
               )}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="text-[13px] text-muted-foreground" htmlFor={quantityId}>Needed</label>
-            <Input
-              id={quantityId}
-              className={`h-8 w-20 ${numberClass}`}
-              type="number"
-              min={Math.max(1, part.quantity_taken)}
-              max={100000}
-              aria-label={`Needed quantity for ${part.name}`}
-              aria-invalid={quantity === undefined}
-              value={quantityText}
-              onChange={(event) => setQuantityText(event.currentTarget.value)}
-            />
-            {quantityChanged && (
-              <Button
-                type="button"
-                size="sm"
-                disabled={busy || quantity === undefined}
-                aria-label={`Update ${part.name}`}
-                onClick={() => { if (quantity !== undefined) void onChangeQuantity(quantity) }}
-              >
-                Update
-              </Button>
-            )}
-            {inventoryForm && !addingToInventory && (
-              <Button type="button" size="sm" variant="outline" aria-label={`Add ${part.name} to inventory`} onClick={() => setAddingToInventory(true)}>
-                Add to inventory
-              </Button>
-            )}
+            </div>
+          ) : <StockCells part={part} />}
+        </div>
+        <Input
+          className={`col-start-3 row-start-1 mt-1.5 h-8 px-2 md:col-start-6 md:mt-0 ${numberClass}`}
+          type="number"
+          min={Math.max(1, part.quantity_taken)}
+          max={100000}
+          aria-label={`Needed quantity for ${part.name}`}
+          aria-invalid={quantity === undefined}
+          value={quantityText}
+          onChange={(event) => setQuantityText(event.currentTarget.value)}
+        />
+        <div className="col-start-4 row-start-1 mt-1.5 flex justify-end md:col-start-7 md:mt-0">
+          {quantityChanged ? (
             <Button
+              key="update"
               type="button"
               size="sm"
-              variant="outline"
-              disabled={busy || held}
-              title={held ? 'Return parts to stock before removing this part' : undefined}
-              aria-label={`Remove ${part.name}`}
-              onClick={() => void onRemove()}
+              className={`cursor-pointer ${appearClass}`}
+              disabled={busy || quantity === undefined}
+              aria-label={`Update ${part.name}`}
+              onClick={() => { if (quantity !== undefined) void onChangeQuantity(quantity) }}
             >
-              Remove
+              Update
             </Button>
-          </div>
+          ) : (
+            // A disabled button gets no pointer events, so the reason has to sit outside it.
+            <span key="remove" className={held ? 'cursor-not-allowed' : undefined} title={held ? 'Return parts to stock before removing this part' : undefined}>
+              <Button
+                type="button"
+                size="icon-sm"
+                variant="ghost"
+                className={`cursor-pointer text-muted-foreground ${appearClass}`}
+                disabled={busy || held}
+                aria-label={`Remove ${part.name}`}
+                onClick={() => void onRemove()}
+              >
+                <XIcon aria-hidden="true" />
+              </Button>
+            </span>
+          )}
         </div>
       </div>
-      {inventoryForm && addingToInventory && inventoryForm(() => setAddingToInventory(false))}
+      {inventoryForm && addingToInventory && <div className={appearClass}>{inventoryForm(() => setAddingToInventory(false))}</div>}
     </li>
+  )
+}
+
+/** Columns on a wide screen, where the headings name them. On a phone, a line under the part's name with its own labels. */
+function StockCells({ part }: { part: ProjectPart }) {
+  const takenFrom = takenFromText(part)
+  const held = part.quantity_taken > 0
+  const noValue = <span aria-hidden="true" className="hidden md:inline">—</span>
+
+  return (
+    <>
+      <span className={cn('order-last max-w-full truncate md:order-none md:col-start-3 md:row-start-1', numberClass, takenFrom && 'text-foreground')} title={takenFrom || undefined}>
+        {takenFrom ? <><span className="sr-only">Taken from </span>{takenFrom}</> : noValue}
+      </span>
+      <span className="md:col-start-4 md:row-start-1 md:text-right">
+        <span className="md:sr-only">In stock </span>
+        <span className={`${numberClass} text-foreground`}>{part.in_stock}</span>
+      </span>
+      <span className="flex flex-wrap gap-x-3 font-semibold md:col-start-5 md:row-start-1 md:pl-2">
+        {held && (
+          <span key={part.quantity_taken} className={`whitespace-nowrap text-primary ${appearClass}`}>
+            <span className="md:sr-only">Holding </span>{part.quantity_taken} of {part.quantity_needed}
+          </span>
+        )}
+        {part.short > 0 && <span className="whitespace-nowrap text-destructive">Short <span className={numberClass}>{part.short}</span></span>}
+        {!held && part.short === 0 && noValue}
+      </span>
+    </>
   )
 }
 
@@ -288,52 +353,52 @@ function AddPartForm({ busy, components, componentsLoading, componentsFailed, on
   }
 
   return (
-    <form className="space-y-3 rounded-md border border-border bg-card p-4" onSubmit={submit}>
-      <fieldset className="space-y-2">
-        <legend className="text-sm font-semibold">Add a part</legend>
-        <div className="flex flex-wrap gap-2">
-          <label className={radioClass}>
-            <input className={radioInputClass} type="radio" name="part-source" checked={source === 'inventory'} onChange={() => setSource('inventory')} />
-            From my inventory
-          </label>
-          <label className={radioClass}>
-            <input className={radioInputClass} type="radio" name="part-source" checked={source === 'buy'} onChange={() => setSource('buy')} />
-            To buy
-          </label>
-        </div>
-      </fieldset>
-      <div className="flex flex-wrap items-end gap-3">
-        {source === 'inventory' ? (
-          <div className="flex min-w-0 flex-[1_1_14rem] flex-col gap-1.5">
-            <Label htmlFor="new-part-component">Component</Label>
-            <ComponentSelect id="new-part-component" components={components} value={componentId} onChange={setComponentId} />
-            {componentsLoading && <LoadingStatus label="Loading inventory…" className="text-[13px]" />}
-            {componentsFailed && <p className="text-[13px] text-destructive">Could not load your inventory.</p>}
-            {!componentsLoading && !componentsFailed && components.length === 0 && (
-              <p className="text-[13px] text-muted-foreground">Every component in your inventory is already on this list.</p>
-            )}
+    <form data-row="add-part" className={cn(columnsClass, 'items-start gap-y-2 border-t border-border bg-header py-2.5')} onSubmit={submit}>
+      <div className="col-span-3 col-start-2 flex flex-wrap items-start gap-2 md:col-span-4 md:col-start-2">
+        <fieldset>
+          <legend className="sr-only">Add a part</legend>
+          <div className="flex gap-2">
+            <label className={radioClass}>
+              <input className={radioInputClass} type="radio" name="part-source" checked={source === 'inventory'} onChange={() => setSource('inventory')} />
+              In my inventory
+            </label>
+            <label className={radioClass}>
+              <input className={radioInputClass} type="radio" name="part-source" checked={source === 'buy'} onChange={() => setSource('buy')} />
+              To buy
+            </label>
           </div>
-        ) : (
-          <div className="flex min-w-0 flex-[1_1_14rem] flex-col gap-1.5">
-            <Label htmlFor="new-part-name">Part name</Label>
-            <Input id="new-part-name" maxLength={120} value={name} onChange={(event) => setName(event.currentTarget.value)} />
-          </div>
-        )}
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="new-part-quantity">Quantity</Label>
-          <Input
-            id="new-part-quantity"
-            className={`w-24 ${numberClass}`}
-            type="number"
-            min={1}
-            max={100000}
-            aria-invalid={quantity === undefined}
-            value={quantityText}
-            onChange={(event) => setQuantityText(event.currentTarget.value)}
-          />
+        </fieldset>
+        <div key={source} className={`flex min-w-0 flex-[1_1_14rem] flex-col gap-1 ${appearClass}`}>
+          {source === 'inventory' ? (
+            <>
+              <Label className="sr-only" htmlFor="new-part-component">Component</Label>
+              <ComponentSelect id="new-part-component" components={components} value={componentId} onChange={setComponentId} />
+              {componentsLoading && <LoadingStatus label="Loading inventory…" className="text-[13px]" />}
+              {componentsFailed && <p className="text-[13px] text-destructive">Could not load your inventory.</p>}
+              {!componentsLoading && !componentsFailed && components.length === 0 && (
+                <p className="text-[13px] text-muted-foreground">Every component in your inventory is already on this list.</p>
+              )}
+            </>
+          ) : (
+            <>
+              <Label className="sr-only" htmlFor="new-part-name">Part name</Label>
+              <Input id="new-part-name" placeholder="Part name" maxLength={120} value={name} onChange={(event) => setName(event.currentTarget.value)} />
+            </>
+          )}
         </div>
-        <Button type="submit" disabled={busy || !ready}>Add part</Button>
       </div>
+      <Label className="sr-only" htmlFor="new-part-quantity">Quantity</Label>
+      <Input
+        id="new-part-quantity"
+        className={`col-start-2 w-[4.5rem] px-2 md:col-start-6 md:w-full ${numberClass}`}
+        type="number"
+        min={1}
+        max={100000}
+        aria-invalid={quantity === undefined}
+        value={quantityText}
+        onChange={(event) => setQuantityText(event.currentTarget.value)}
+      />
+      <Button type="submit" className="col-span-2 col-start-3 h-9 cursor-pointer px-2.5 md:col-span-1 md:col-start-7" disabled={busy || !ready}>Add part</Button>
     </form>
   )
 }
@@ -398,11 +463,11 @@ function AddToInventoryForm({ part, busy, components, onCancel, onSubmit }: AddT
       <fieldset className="space-y-2">
         <legend className="text-sm font-semibold">Add {part.name} to inventory</legend>
         <div className="flex flex-wrap gap-2">
-          <label className={`${radioClass} bg-card`}>
+          <label className={radioClass}>
             <input className={radioInputClass} type="radio" name={`${prefix}-mode`} checked={mode === 'create'} onChange={() => setMode('create')} />
             Create a new component
           </label>
-          <label className={`${radioClass} bg-card`}>
+          <label className={radioClass}>
             <input className={radioInputClass} type="radio" name={`${prefix}-mode`} checked={mode === 'link'} onChange={() => setMode('link')} />
             It is already in my inventory
           </label>
