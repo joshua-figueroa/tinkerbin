@@ -73,6 +73,15 @@ make dev-web       # web UI on :5173, in a second terminal
 
 `make test` runs all the tests.
 
+### UI conventions
+
+- **Look like a parts drawer.** Prefer something from the workbench (drawers, paper labels, resistor bands) to a stock control. The project tabs are the example: a row of drawers, each labelled with what it holds.
+- **Make a state look deliberate.** If the selected item changes size or position, change it enough that it can't be mistaken for a misalignment. Don't rely on colour alone.
+- **Animate wherever something changes.** Opening, closing, selecting, adding and removing should all show what moved.
+- **Keep animation lightweight.** Use CSS transitions of about 200 ms, with no animation library. Prefer `transform` and `opacity`; animate size only on small elements. Never make anyone wait for an animation to finish. Everything must still work with "reduce motion" on, which `web/src/index.css` handles for CSS animations and transitions.
+- **Show a pointer cursor** on anything clickable.
+- **Use the colour tokens** in `web/src/index.css`, and check both themes and a 360px wide screen.
+
 ### Logs
 
 The server logs JSON, or readable text under `make dev`. Set `TINKERBIN_LOG_LEVEL` (`debug`, `info`, `warn` or `error`) and `TINKERBIN_LOG_FORMAT` (`json` or `text`) to change that. `debug` adds health checks, web UI files and the reason the vision service is offline.
