@@ -11,7 +11,7 @@ import { componentAttribute, namedPins, serialMonitorId } from '@/lib/wokwi/diag
 import type { Diagram, DiagramPart, DiagramWire, WireEnd } from '@/lib/wokwi/diagram'
 import { createDrawing, hasDrawingFor, loadWokwiElements, readPins } from '@/lib/wokwi/elements'
 import { boundsOf, placeholderLayout, rotateAround, rotatedCorners, wireColour, wirePoints } from '@/lib/wokwi/geometry'
-import type { Box, PinPosition, Point } from '@/lib/wokwi/geometry'
+import type { Box, PinPosition, PlaceholderLayout, PlaceholderPin, Point } from '@/lib/wokwi/geometry'
 import type { Size, View } from '@/lib/wokwi/view'
 
 /** What is picked out on the canvas. Wires are numbered as they are in `diagram.wires`. */
@@ -63,6 +63,8 @@ interface PlacedPart {
   kind: 'drawing' | 'placeholder'
   /** The matched component's own drawing, shown instead of either. */
   componentDrawing?: ComponentDrawing
+  /** Set for a placeholder. */
+  layout?: PlaceholderLayout
   /** False while a drawing is still being measured. */
   ready: boolean
   width: number
@@ -102,6 +104,43 @@ function pinNamesByPart(wires: DiagramWire[]): Map<string, string[]> {
     }
   }
   return names
+}
+
+function centreOf(item: PlacedPart): Point {
+  return { x: item.part.left + item.width / 2, y: item.part.top + item.height / 2 }
+}
+
+function pinPoint(item: PlacedPart, pin: Point): Point {
+  return rotateAround({ x: item.part.left + pin.x, y: item.part.top + pin.y }, centreOf(item), item.part.rotate)
+}
+
+function placeholderFor(part: DiagramPart, wiredPins: string[], wireDirections?: ReadonlyMap<string, Point>): PlacedPart {
+  const layout = placeholderLayout([...namedPins(part), ...wiredPins], wireDirections)
+  return { part, kind: 'placeholder', layout, ready: true, width: layout.width, height: layout.height, pins: layout.pins, unknownPins: [] }
+}
+
+/**
+ * Which way each wire of a placeholder box heads, from the box's centre and before the box is
+ * turned. Pins on other boxes may still move, so a wire to one is taken to go to its centre.
+ */
+function wireDirectionsFrom(item: PlacedPart, wires: DiagramWire[], placedById: ReadonlyMap<string, PlacedPart>): Map<string, Point> {
+  const centre = centreOf(item)
+  const directions = new Map<string, Point>()
+  for (const wire of wires) {
+    const outgoing = wire.from.partId === item.part.id
+    if (outgoing === (wire.to.partId === item.part.id)) continue
+    const [near, far] = outgoing ? [wire.from, wire.to] : [wire.to, wire.from]
+    const farItem = placedById.get(far.partId)
+    if (directions.has(near.pin) || !farItem?.ready) continue
+    const farPin = farItem.kind === 'placeholder' ? undefined : [...farItem.pins, ...farItem.unknownPins].find((pin) => pin.name === far.pin)
+    const farPoint = farPin ? pinPoint(farItem, farPin) : centreOf(farItem)
+    const points = outgoing ? wirePoints(centre, farPoint, wire.instructions) : wirePoints(farPoint, centre, wire.instructions).reverse()
+    const next = points.find((point) => point.x !== centre.x || point.y !== centre.y)
+    if (!next) continue
+    const unturned = rotateAround(next, centre, -item.part.rotate)
+    directions.set(near.pin, { x: unturned.x - centre.x, y: unturned.y - centre.y })
+  }
+  return directions
 }
 
 function typeLabel(type: string): string {
@@ -154,7 +193,7 @@ export function WiringDiagram({ diagram: savedDiagram, drawings = noDrawings, ed
   const placed = useMemo<PlacedPart[]>(() => {
     if (library === 'loading') return []
     const wiredPins = pinNamesByPart(diagram.wires)
-    return diagram.parts.map((part) => {
+    const items = diagram.parts.map((part): PlacedPart => {
       const wanted = wiredPins.get(part.id) ?? []
       const unknownPinsFor = (pins: PinPosition[], height: number) => wanted
         .filter((name) => !pins.some((pin) => pin.name === name))
@@ -165,13 +204,16 @@ export function WiringDiagram({ diagram: savedDiagram, drawings = noDrawings, ed
         return { part, kind: 'drawing', componentDrawing, ready: true, width, height, pins, unknownPins: unknownPinsFor(pins, height) }
       }
       if (library === 'unavailable' || !hasDrawingFor(part.type)) {
-        const layout = placeholderLayout([...namedPins(part), ...wanted])
-        return { part, kind: 'placeholder', ready: true, width: layout.width, height: layout.height, pins: layout.pins, unknownPins: [] }
+        return placeholderFor(part, wanted)
       }
       const measurement = measurements[measurementKey(part)]
       if (!measurement) return { part, kind: 'drawing', ready: false, width: 0, height: 0, pins: [], unknownPins: [] }
       return { part, kind: 'drawing', ready: true, ...measurement, unknownPins: unknownPinsFor(measurement.pins, measurement.height) }
     })
+    const itemsById = new Map(items.map((item) => [item.part.id, item]))
+    return items.map((item) => item.kind === 'placeholder'
+      ? placeholderFor(item.part, wiredPins.get(item.part.id) ?? [], wireDirectionsFrom(item, diagram.wires, itemsById))
+      : item)
   }, [diagram, drawings, library, measurements])
 
   const placedById = useMemo(() => new Map(placed.map((item) => [item.part.id, item])), [placed])
@@ -187,11 +229,6 @@ export function WiringDiagram({ diagram: savedDiagram, drawings = noDrawings, ed
     if (!item || !item.ready) return null
     const pin = item.pins.find((candidate) => candidate.name === end.pin) ?? item.unknownPins.find((candidate) => candidate.name === end.pin)
     return pin ? pinPoint(item, pin) : null
-  }
-
-  function pinPoint(item: PlacedPart, pin: Point): Point {
-    const centre = { x: item.part.left + item.width / 2, y: item.part.top + item.height / 2 }
-    return rotateAround({ x: item.part.left + pin.x, y: item.part.top + pin.y }, centre, item.part.rotate)
   }
 
   const routes = diagram.wires.map((wire) => {
@@ -336,8 +373,8 @@ export function WiringDiagram({ diagram: savedDiagram, drawings = noDrawings, ed
                         style={{ width: item.width, height: item.height }}
                         data-component-drawing={item.componentDrawing.component_id}
                       />
-                    ) : item.kind === 'placeholder' ? (
-                      <PlaceholderPart item={item} />
+                    ) : item.layout ? (
+                      <PlaceholderPart part={item.part} layout={item.layout} />
                     ) : (
                       <PartDrawing
                         part={item.part}
@@ -529,20 +566,30 @@ function PinButtons({ partId, pins, origin, reachableByTab, wireStart, disabled,
   })
 }
 
-function PlaceholderPart({ item }: { item: PlacedPart }) {
+// Each puts the middle of the pin's dot on the pin's position, with the name inside the box.
+const pinSideStyles: Record<PlaceholderPin['side'], string> = {
+  left: '-ml-[3px] -translate-y-1/2',
+  right: 'ml-[3px] -translate-x-full -translate-y-1/2 flex-row-reverse',
+  top: '-mt-[3px] -translate-x-1/2 flex-col',
+  bottom: 'mt-[3px] -translate-x-1/2 -translate-y-full flex-col-reverse',
+}
+
+function PlaceholderPart({ part, layout }: { part: DiagramPart; layout: PlaceholderLayout }) {
   return (
     <div
-      className="relative rounded-sm border border-dashed border-foreground/60 bg-muted leading-tight"
-      data-placeholder-for={item.part.type}
-      style={{ width: item.width, height: item.height }}
+      // An outline takes no room, so pins are placed from the box's true edge.
+      className="relative rounded-sm bg-muted leading-tight outline-1 -outline-offset-1 outline-foreground/60 outline-dashed"
+      data-placeholder-for={part.type}
+      style={{ width: layout.width, height: layout.height, paddingTop: layout.headerTop }}
     >
-      <p className="truncate px-2 pt-1.5 text-[12px] font-semibold">{typeLabel(item.part.type)}</p>
-      <p className="truncate px-2 font-mono text-[10px] text-muted-foreground">{item.part.id} · no drawing</p>
-      {item.pins.map((pin) => (
+      <p className="truncate px-2 pt-1.5 text-[12px] font-semibold">{typeLabel(part.type)}</p>
+      <p className="truncate px-2 font-mono text-[10px] text-muted-foreground">{part.id} · no drawing</p>
+      {layout.pins.map((pin) => (
         <span
           key={pin.name}
-          className="absolute flex -translate-y-1/2 items-center gap-1 font-mono text-[10px] whitespace-nowrap"
-          style={{ left: -3, top: pin.y }}
+          className={cn('absolute flex items-center gap-1 font-mono text-[10px] whitespace-nowrap', pinSideStyles[pin.side])}
+          style={{ left: pin.x, top: pin.y }}
+          data-pin-side={pin.side}
         >
           <span className="size-1.5 rounded-full border border-foreground bg-card" />
           {pin.name}

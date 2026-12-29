@@ -66,27 +66,89 @@ export function rotateAround(point: Point, centre: Point, degrees: number): Poin
   return { x: centre.x + dx * cos - dy * sin, y: centre.y + dx * sin + dy * cos }
 }
 
-export const placeholderWidth = 150
+export type PinSide = 'left' | 'right' | 'top' | 'bottom'
+
+export interface PlaceholderPin extends PinPosition {
+  side: PinSide
+}
+
+export interface PlaceholderLayout {
+  width: number
+  height: number
+  /** How far down the part's name starts, to leave room for the pins along the top. */
+  headerTop: number
+  pins: PlaceholderPin[]
+}
+
+const placeholderWidth = 150
 const placeholderHeaderHeight = 40
 const placeholderPinSpacing = 18
 const placeholderPadding = 8
+const pinNameCharacterWidth = 7
+const pinNameGap = 10
+
+function pinNameWidth(name: string): number {
+  return name.length * pinNameCharacterWidth + pinNameGap
+}
+
+/** Which side of a box a line from its centre leaves by, and how far along that side. */
+function exitSide(direction: Point, width: number, height: number): { side: PinSide; along: number } {
+  const across = direction.x / width
+  const down = direction.y / height
+  if (Math.abs(across) > Math.abs(down)) return { side: across > 0 ? 'right' : 'left', along: down / Math.abs(across) }
+  return { side: down > 0 ? 'bottom' : 'top', along: across / Math.abs(down) }
+}
 
 /**
- * Where a placeholder box puts its pins: one row each down the left edge, under the label. The
- * pins are the ones the diagram's wires name, since nothing else is known about the part.
+ * Where a placeholder box puts its pins, which are the ones the diagram names, since nothing else
+ * is known about the part. Each pin goes on the side its wire leaves by, so the wire doesn't cross
+ * the box. `wireDirections` has the way each wired pin's wire heads from the centre of the box.
  */
-export function placeholderLayout(pinNames: string[]): { width: number; height: number; pins: PinPosition[] } {
-  const unique = [...new Set(pinNames)]
-  const pins = unique.map((name, index) => ({
-    name,
-    x: 0,
-    y: placeholderHeaderHeight + index * placeholderPinSpacing + placeholderPinSpacing / 2,
-  }))
-  return {
-    width: placeholderWidth,
-    height: placeholderHeaderHeight + unique.length * placeholderPinSpacing + placeholderPadding,
-    pins,
+export function placeholderLayout(pinNames: string[], wireDirections: ReadonlyMap<string, Point> = new Map()): PlaceholderLayout {
+  const names = [...new Set(pinNames)]
+  const tallest = placeholderHeaderHeight + names.length * placeholderPinSpacing + placeholderPadding
+
+  const wired: { name: string; side: PinSide; along: number }[] = []
+  const unwired: string[] = []
+  for (const name of names) {
+    const direction = wireDirections.get(name)
+    if (direction && (direction.x !== 0 || direction.y !== 0)) wired.push({ name, ...exitSide(direction, placeholderWidth, tallest) })
+    else unwired.push(name)
   }
+  wired.sort((a, b) => a.along - b.along)
+  const namesOn = (side: PinSide) => wired.filter((pin) => pin.side === side).map((pin) => pin.name)
+  const left = [...namesOn('left'), ...unwired]
+  const right = namesOn('right')
+  const top = namesOn('top')
+  const bottom = namesOn('bottom')
+
+  const rowWidth = (row: string[]) => row.reduce((total, name) => total + pinNameWidth(name), 0)
+  const widest = (column: string[]) => Math.max(0, ...column.map(pinNameWidth))
+  const width = Math.max(placeholderWidth, rowWidth(top), rowWidth(bottom), widest(left) + widest(right))
+  const headerTop = top.length > 0 ? placeholderPinSpacing : 0
+  const columnTop = headerTop + placeholderHeaderHeight
+  const height = columnTop
+    + Math.max(left.length, right.length) * placeholderPinSpacing
+    + (bottom.length > 0 ? placeholderPinSpacing : 0)
+    + placeholderPadding
+
+  const placed = new Map<string, PlaceholderPin>()
+  const placeColumn = (column: string[], side: PinSide, x: number) => column.forEach((name, index) => {
+    placed.set(name, { name, side, x, y: columnTop + (index + 0.5) * placeholderPinSpacing })
+  })
+  const placeRow = (row: string[], side: PinSide, y: number) => {
+    let start = (width - rowWidth(row)) / 2
+    for (const name of row) {
+      placed.set(name, { name, side, x: start + pinNameWidth(name) / 2, y })
+      start += pinNameWidth(name)
+    }
+  }
+  placeColumn(left, 'left', 0)
+  placeColumn(right, 'right', width)
+  placeRow(top, 'top', 0)
+  placeRow(bottom, 'bottom', height)
+
+  return { width, height, headerTop, pins: names.flatMap((name) => placed.get(name) ?? []) }
 }
 
 /** The smallest area that holds every point and box, plus a margin on each side. */

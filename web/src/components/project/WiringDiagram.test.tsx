@@ -66,6 +66,32 @@ test('shows a part the library does not know as a labelled box with the pins its
   expect(wire(container, 'laser:S uno:7')).not.toBeNull()
 })
 
+test.each([
+  ['above', { left: 0, top: -400 }, 0, ['bottom', 'top']],
+  ['to the right', { left: 500, top: 0 }, 0, ['left', 'right']],
+  ['above a part turned a quarter clockwise', { left: 0, top: -400 }, 90, ['bottom', 'left']],
+])('a box puts its pins on the side facing a part %s', async (_where, place, rotate, sides) => {
+  const { container } = render(<WiringDiagram diagram={diagramFrom({
+    parts: [{ id: 'board', type: 'custom-board', ...place }, { id: 'batt', type: 'custom-battery-4aa', left: 0, top: 0, rotate }],
+    connections: [['board:VIN', 'batt:+', 'red'], ['batt:-', 'board:GND', 'black']],
+  })} />)
+
+  await waitFor(() => expect(wire(container, 'board:VIN batt:+')).not.toBeNull())
+  const sidesOf = (type: string) => Array.from(container.querySelectorAll(`[data-placeholder-for="${type}"] [data-pin-side]`), (pin) => pin.getAttribute('data-pin-side'))
+  expect(sidesOf('custom-board')).toEqual([sides[0], sides[0]])
+  expect(sidesOf('custom-battery-4aa')).toEqual([sides[1], sides[1]])
+})
+
+test('a box follows the first step of a wire that has its own route', async () => {
+  const { container } = render(<WiringDiagram diagram={diagramFrom({
+    parts: [{ id: 'board', type: 'custom-board', left: 0, top: -400 }, { id: 'batt', type: 'custom-battery-4aa', left: 0, top: 0 }],
+    connections: [['board:VIN', 'batt:+', 'red', ['*', 'h40']]],
+  })} />)
+
+  await waitFor(() => expect(wire(container, 'board:VIN batt:+')).not.toBeNull())
+  expect(container.querySelector('[data-placeholder-for="custom-battery-4aa"] [data-pin-side]')).toHaveAttribute('data-pin-side', 'right')
+})
+
 test('marks a pin the part does not have instead of dropping the wire', async () => {
   const { container } = render(<WiringDiagram diagram={diagramFrom({
     parts: [{ id: 'uno', type: 'wokwi-arduino-uno' }, { id: 'led1', type: 'wokwi-led', left: 300 }],

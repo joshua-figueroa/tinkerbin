@@ -68,6 +68,48 @@ describe('placeholderLayout', () => {
     expect(three.height).toBeGreaterThan(none.height)
     expect(three.pins[2].y).toBeLessThan(three.height)
   })
+
+  it.each([
+    ['left', { x: -300, y: 20 }],
+    ['right', { x: 300, y: -20 }],
+    ['top', { x: 60, y: -300 }],
+    ['bottom', { x: -60, y: 300 }],
+  ])('puts a pin on the %s when its wire leaves that way', (side, direction) => {
+    const { width, height, pins: [pin] } = placeholderLayout(['+'], new Map([['+', direction]]))
+    expect(pin.side).toBe(side)
+    if (side === 'left') expect(pin.x).toBe(0)
+    if (side === 'right') expect(pin.x).toBe(width)
+    if (side === 'top') expect(pin.y).toBe(0)
+    if (side === 'bottom') expect(pin.y).toBe(height)
+  })
+
+  it('orders the pins on a side by where their wires go, so the wires do not cross', () => {
+    const { pins } = placeholderLayout(['+', '-'], new Map([['+', { x: 80, y: -300 }], ['-', { x: -80, y: -300 }]]))
+    const [plus, minus] = pins
+    expect([plus.name, minus.name]).toEqual(['+', '-'])
+    expect(minus.x).toBeLessThan(plus.x)
+  })
+
+  it('keeps pins with no wire on the left, below the ones with a wire', () => {
+    const { pins: [spare, wired, away] } = placeholderLayout(['NC', 'OUT', 'VCC'], new Map([['OUT', { x: -300, y: 0 }], ['VCC', { x: 300, y: 0 }]]))
+    expect(spare.side).toBe('left')
+    expect(spare.y).toBeGreaterThan(wired.y)
+    expect(away.y).toBe(wired.y)
+  })
+
+  it('widens the box for a long row of pins instead of letting their names overlap', () => {
+    const names = Array.from({ length: 10 }, (_, index) => `GPIO${index}`)
+    const { width, pins } = placeholderLayout(names, new Map(names.map((name, index) => [name, { x: index, y: -300 }])))
+    expect(width).toBeGreaterThan(150)
+    expect(pins[0].x).toBeGreaterThan(0)
+    expect(pins[9].x).toBeLessThan(width)
+    expect(pins[1].x - pins[0].x).toBeGreaterThan(30)
+  })
+
+  it('never grows taller than it would be with every pin on the left', () => {
+    const everySide = new Map([['A', { x: 0, y: -300 }], ['B', { x: 0, y: 300 }], ['C', { x: 300, y: 0 }]])
+    expect(placeholderLayout(['A', 'B', 'C'], everySide).height).toBeLessThanOrEqual(placeholderLayout(['A', 'B', 'C']).height)
+  })
 })
 
 describe('boundsOf', () => {
