@@ -80,9 +80,16 @@ type Part struct {
 	PartNumber     string              `json:"part_number"`
 	QuantityNeeded int32               `json:"quantity_needed"`
 	QuantityTaken  int32               `json:"quantity_taken"`
-	InStock        *int32              `json:"in_stock"`
+	// Returning parts puts them back in these places.
+	TakenFrom []TakenFrom `json:"taken_from"`
+	InStock   *int32      `json:"in_stock"`
 	// Short is how many more are needed than the project holds plus what is in stock.
 	Short int32 `json:"short"`
+}
+
+type TakenFrom struct {
+	Location string `json:"location"`
+	Quantity int32  `json:"quantity"`
 }
 
 type Summary struct {

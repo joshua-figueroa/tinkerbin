@@ -23,9 +23,9 @@ type componentInputRequest struct {
 	Category     inventory.Category `json:"category"`
 	Manufacturer string             `json:"manufacturer"`
 	PartNumber   string             `json:"part_number"`
-	// Quantity is nil when it was left out, which an update requires.
+	// Quantity and Location are nil when they were left out, which an update requires.
 	Quantity *int32          `json:"quantity"`
-	Location string          `json:"location"`
+	Location *string         `json:"location"`
 	Specs    json.RawMessage `json:"specs"`
 	Notes    string          `json:"notes"`
 }
@@ -36,8 +36,10 @@ func (request componentInputRequest) input() (inventory.ComponentInput, error) {
 		Category:     request.Category,
 		Manufacturer: request.Manufacturer,
 		PartNumber:   request.PartNumber,
-		Location:     request.Location,
 		Notes:        request.Notes,
+	}
+	if request.Location != nil {
+		input.Location = *request.Location
 	}
 	if request.Quantity != nil {
 		input.Quantity = *request.Quantity
@@ -64,6 +66,7 @@ func (handlers componentHandlers) register(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/components/{id}", handlers.updateComponent)
 	mux.HandleFunc("DELETE /api/components/{id}", handlers.deleteComponent)
 	mux.HandleFunc("POST /api/components/{id}/quantity-adjustments", handlers.adjustQuantity)
+	mux.HandleFunc("POST /api/components/{id}/stock-moves", handlers.moveStock)
 }
 
 func (handlers componentHandlers) listCategories(w http.ResponseWriter, _ *http.Request) {
@@ -186,6 +189,10 @@ func (handlers componentHandlers) updateComponent(w http.ResponseWriter, r *http
 		writeInventoryError(w, r, &inventory.ValidationError{Fields: map[string]string{"quantity": "can't be changed here. Adjust the stock instead"}})
 		return
 	}
+	if request.Location != nil {
+		writeInventoryError(w, r, &inventory.ValidationError{Fields: map[string]string{"location": "can't be changed here. Move the stock instead"}})
+		return
+	}
 	input, ok := validComponentInput(w, r, request)
 	if !ok {
 		return
@@ -216,7 +223,8 @@ func (handlers componentHandlers) adjustQuantity(w http.ResponseWriter, r *http.
 		return
 	}
 	var request struct {
-		Delta int64 `json:"delta"`
+		Delta    int64  `json:"delta"`
+		Location string `json:"location"`
 	}
 	if err := decodeJSON(w, r, &request); err != nil {
 		writeDecodeError(w, err)
@@ -226,9 +234,35 @@ func (handlers componentHandlers) adjustQuantity(w http.ResponseWriter, r *http.
 		writeError(w, http.StatusUnprocessableEntity, "validation_failed", "Quantity adjustment is invalid", map[string]string{"delta": "must be nonzero and between -100000 and 100000"})
 		return
 	}
-	component, err := handlers.repository.AdjustQuantity(r.Context(), id, int32(request.Delta))
+	if err := inventory.ValidateLocation(request.Location); err != nil {
+		writeInventoryError(w, r, err)
+		return
+	}
+	component, err := handlers.repository.AdjustQuantity(r.Context(), id, request.Location, int32(request.Delta))
 	if err != nil {
 		handlers.writeRepositoryError(w, r, "adjust component quantity", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, component)
+}
+
+func (handlers componentHandlers) moveStock(w http.ResponseWriter, r *http.Request) {
+	id, ok := componentID(w, r)
+	if !ok {
+		return
+	}
+	var move inventory.StockMove
+	if err := decodeJSON(w, r, &move); err != nil {
+		writeDecodeError(w, err)
+		return
+	}
+	if err := move.Validate(); err != nil {
+		writeInventoryError(w, r, err)
+		return
+	}
+	component, err := handlers.repository.MoveStock(r.Context(), id, move)
+	if err != nil {
+		handlers.writeRepositoryError(w, r, "move component stock", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, component)
@@ -285,6 +319,16 @@ func (handlers componentHandlers) writeRepositoryError(w http.ResponseWriter, r 
 	}
 	if errors.Is(err, inventory.ErrInUse) {
 		writeError(w, http.StatusConflict, "component_in_use", "A project holds parts from this component. Return them to stock first", nil)
+		return
+	}
+	var nameTaken *inventory.NameTakenError
+	if errors.As(err, &nameTaken) {
+		writeJSON(w, http.StatusConflict, errorEnvelope{Error: apiError{
+			Code:    "component_exists",
+			Message: "You already have a component with this name",
+			Fields:  map[string]string{"name": "is already in your inventory"},
+			Details: map[string]uuid.UUID{"existing_component_id": nameTaken.ExistingID},
+		}})
 		return
 	}
 	var validationError *inventory.ValidationError

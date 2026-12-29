@@ -26,7 +26,7 @@ function componentInput(component: Component): ComponentInput {
     manufacturer: component.manufacturer,
     part_number: component.part_number,
     quantity: component.quantity,
-    location: component.location,
+    location: '',
     specs: component.specs,
     notes: component.notes,
   }
@@ -50,8 +50,8 @@ export function EditComponentPage({ componentId }: EditComponentPageProps) {
   })
 
   async function save(input: ComponentInput) {
-    // The count may have changed since this page loaded, so it is never sent.
-    const { quantity: _quantity, ...details } = input
+    // Stock may have changed since this page loaded, so it is never sent.
+    const { quantity: _quantity, location: _location, ...details } = input
     const updated = await updateComponent(componentId, details)
     queryClient.setQueryData(['component', componentId], updated)
     await queryClient.invalidateQueries({ queryKey: ['components'] })

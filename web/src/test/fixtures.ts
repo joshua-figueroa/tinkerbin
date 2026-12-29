@@ -1,14 +1,16 @@
 import type { Component, ComponentDrawing, Project, ProjectPart } from '@/api/types'
 
+/** `stock` defaults to the whole `quantity` in drawer B1. */
 export function makeComponent(overrides: Partial<Component> = {}): Component {
+  const quantity = overrides.quantity ?? 12
   return {
     id: '11111111-1111-4111-8111-111111111111',
     name: 'Ultrasonic distance sensor',
     category: 'sensor',
     manufacturer: 'Elecfreaks',
     part_number: 'HC-SR04',
-    quantity: 12,
-    location: 'B1',
+    quantity,
+    stock: [{ location: 'B1', quantity }],
     specs: {},
     notes: '',
     created_at: '2026-12-01T10:00:00Z',
@@ -38,6 +40,7 @@ export function makeProjectPart(overrides: Partial<ProjectPart> = {}): ProjectPa
     category: 'sensor',
     quantity_needed: 2,
     quantity_taken: 0,
+    taken_from: [],
     in_stock: 12,
     short: 0,
     ...overrides,

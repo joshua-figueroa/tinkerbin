@@ -28,19 +28,18 @@ group by category;
 select * from components where id = @id;
 
 -- name: CreateComponent :one
-insert into components (name, category, manufacturer, part_number, quantity, location, specs, notes)
-values (@name, @category, @manufacturer, @part_number, @quantity, @location, @specs, @notes)
+insert into components (name, category, manufacturer, part_number, specs, notes)
+values (@name, @category, @manufacturer, @part_number, @specs, @notes)
 returning *;
 
--- Leaves quantity alone. Stock moves only through AdjustComponentQuantity and
--- projects, so a page that was loaded before it moved can't put it back.
+-- Leaves quantity alone. Stock moves only through component_stock, so a page
+-- that was loaded before it moved can't put it back.
 -- name: UpdateComponent :one
 update components
 set name = @name,
     category = @category,
     manufacturer = @manufacturer,
     part_number = @part_number,
-    location = @location,
     specs = @specs,
     notes = @notes,
     updated_at = now()
@@ -50,17 +49,38 @@ returning *;
 -- name: DeleteComponent :execrows
 delete from components where id = @id;
 
--- name: AdjustComponentQuantity :one
-update components
-set quantity = quantity + @delta::integer, updated_at = now()
-where id = @id and quantity + @delta::integer between 0 and 100000
-returning *;
+-- name: GetComponentIDByName :one
+select id from components where lower(name) = lower(@name::text);
 
--- name: ComponentExists :one
-select exists(select 1 from components where id = @id);
-
+-- Every change to a component's stock locks the component first, so two never interleave.
 -- name: LockComponent :one
-select id from components where id = @id for update;
+select id, quantity from components where id = @id for update;
+
+-- Fullest place first: the order they are shown in, and the order a project takes from.
+-- name: ListStockForComponents :many
+select * from component_stock
+where component_id = any(@component_ids::uuid[])
+order by component_id, quantity desc, location;
+
+-- name: AddComponentStock :exec
+insert into component_stock (component_id, location, quantity)
+values (@component_id, @location, @quantity)
+on conflict (component_id, location) do update set quantity = component_stock.quantity + excluded.quantity;
+
+-- name: TakeComponentStock :execrows
+update component_stock
+set quantity = quantity - @quantity::integer
+where component_id = @component_id and location = @location and quantity >= @quantity::integer;
+
+-- name: RenameComponentStockLocation :exec
+update component_stock set location = @new_location where component_id = @component_id and location = @location;
+
+-- Run after each change to one place, so there is never more than one empty place to consider.
+-- name: PruneEmptyComponentStock :exec
+delete from component_stock
+where component_stock.component_id = @component_id
+  and component_stock.quantity = 0
+  and (select count(*) from component_stock other where other.component_id = @component_id) > 1;
 
 -- name: ComponentIsHeldByProject :one
 select exists(select 1 from project_parts where component_id = @component_id and quantity_taken > 0);

@@ -3,6 +3,7 @@ package inventorytest
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -89,6 +90,11 @@ func (repository *FakeRepository) Get(_ context.Context, id uuid.UUID) (inventor
 
 func (repository *FakeRepository) Create(_ context.Context, input inventory.ComponentInput) (inventory.Component, error) {
 	input = input.Normalized()
+	repository.mu.Lock()
+	defer repository.mu.Unlock()
+	if existingID, taken := repository.nameOwner(input.Name, uuid.Nil); taken {
+		return inventory.Component{}, &inventory.NameTakenError{ExistingID: existingID}
+	}
 	now := time.Now().UTC()
 	component := inventory.Component{
 		ID:           uuid.New(),
@@ -97,16 +103,24 @@ func (repository *FakeRepository) Create(_ context.Context, input inventory.Comp
 		Manufacturer: input.Manufacturer,
 		PartNumber:   input.PartNumber,
 		Quantity:     input.Quantity,
-		Location:     input.Location,
+		Stock:        []inventory.StockLine{{Location: input.Location, Quantity: input.Quantity}},
 		Specs:        cloneSpecs(input.Specs),
 		Notes:        input.Notes,
 		CreatedAt:    now,
 		UpdatedAt:    now,
 	}
-	repository.mu.Lock()
 	repository.components[component.ID] = component
-	repository.mu.Unlock()
 	return cloneComponent(component), nil
+}
+
+// The caller holds the lock.
+func (repository *FakeRepository) nameOwner(name string, except uuid.UUID) (uuid.UUID, bool) {
+	for id, component := range repository.components {
+		if id != except && strings.EqualFold(component.Name, name) {
+			return id, true
+		}
+	}
+	return uuid.Nil, false
 }
 
 func (repository *FakeRepository) Update(_ context.Context, id uuid.UUID, input inventory.ComponentInput) (inventory.Component, error) {
@@ -117,11 +131,13 @@ func (repository *FakeRepository) Update(_ context.Context, id uuid.UUID, input 
 	if !ok {
 		return inventory.Component{}, inventory.ErrNotFound
 	}
+	if existingID, taken := repository.nameOwner(input.Name, id); taken {
+		return inventory.Component{}, &inventory.NameTakenError{ExistingID: existingID}
+	}
 	component.Name = input.Name
 	component.Category = input.Category
 	component.Manufacturer = input.Manufacturer
 	component.PartNumber = input.PartNumber
-	component.Location = input.Location
 	component.Specs = cloneSpecs(input.Specs)
 	component.Notes = input.Notes
 	component.UpdatedAt = time.Now().UTC()
@@ -139,18 +155,73 @@ func (repository *FakeRepository) Delete(_ context.Context, id uuid.UUID) error 
 	return nil
 }
 
-func (repository *FakeRepository) AdjustQuantity(_ context.Context, id uuid.UUID, delta int32) (inventory.Component, error) {
+func (repository *FakeRepository) AdjustQuantity(_ context.Context, id uuid.UUID, location string, delta int32) (inventory.Component, error) {
+	return repository.changeStock(id, func(stock map[string]int32, total int32) error {
+		location = strings.TrimSpace(location)
+		if total+delta > inventory.MaxQuantity || stock[location]+delta < 0 {
+			return inventory.ErrInsufficientQuantity
+		}
+		stock[location] += delta
+		return nil
+	})
+}
+
+func (repository *FakeRepository) MoveStock(_ context.Context, id uuid.UUID, move inventory.StockMove) (inventory.Component, error) {
+	move = move.Normalized()
+	return repository.changeStock(id, func(stock map[string]int32, _ int32) error {
+		held, ok := stock[move.From]
+		if !ok {
+			return &inventory.ValidationError{Fields: map[string]string{"from": "is not a place this component is in"}}
+		}
+		if held == 0 {
+			delete(stock, move.From)
+			stock[move.To] = 0
+			return nil
+		}
+		if move.Quantity < 1 {
+			return &inventory.ValidationError{Fields: map[string]string{"quantity": "must be at least 1"}}
+		}
+		if move.Quantity > held {
+			return inventory.ErrInsufficientQuantity
+		}
+		stock[move.From] -= move.Quantity
+		stock[move.To] += move.Quantity
+		return nil
+	})
+}
+
+// Rebuilds the stock the way the database keeps it: fullest first, an empty place only when alone.
+func (repository *FakeRepository) changeStock(id uuid.UUID, change func(stock map[string]int32, total int32) error) (inventory.Component, error) {
 	repository.mu.Lock()
 	defer repository.mu.Unlock()
 	component, ok := repository.components[id]
 	if !ok {
 		return inventory.Component{}, inventory.ErrNotFound
 	}
-	nextQuantity := component.Quantity + delta
-	if nextQuantity < 0 || nextQuantity > 100000 {
-		return inventory.Component{}, inventory.ErrInsufficientQuantity
+	stock := make(map[string]int32, len(component.Stock))
+	for _, line := range component.Stock {
+		stock[line.Location] = line.Quantity
 	}
-	component.Quantity = nextQuantity
+	if err := change(stock, component.Quantity); err != nil {
+		return inventory.Component{}, err
+	}
+	lines := make([]inventory.StockLine, 0, len(stock))
+	var total int32
+	for location, quantity := range stock {
+		lines = append(lines, inventory.StockLine{Location: location, Quantity: quantity})
+		total += quantity
+	}
+	sort.Slice(lines, func(left, right int) bool {
+		if lines[left].Quantity != lines[right].Quantity {
+			return lines[left].Quantity > lines[right].Quantity
+		}
+		return lines[left].Location < lines[right].Location
+	})
+	for len(lines) > 1 && lines[len(lines)-1].Quantity == 0 {
+		lines = lines[:len(lines)-1]
+	}
+	component.Stock = lines
+	component.Quantity = total
 	component.UpdatedAt = time.Now().UTC()
 	repository.components[id] = component
 	return cloneComponent(component), nil
@@ -158,6 +229,7 @@ func (repository *FakeRepository) AdjustQuantity(_ context.Context, id uuid.UUID
 
 func cloneComponent(component inventory.Component) inventory.Component {
 	component.Specs = cloneSpecs(component.Specs)
+	component.Stock = slices.Clone(component.Stock)
 	return component
 }
 

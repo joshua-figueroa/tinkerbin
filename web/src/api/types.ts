@@ -29,11 +29,18 @@ export interface Component {
   manufacturer: string
   part_number: string
   quantity: number
-  location: string
+  /** At least one place, fullest first. A place holding nothing is only ever the last one left. */
+  stock: StockLine[]
   specs: Record<string, unknown>
   notes: string
   created_at: string
   updated_at: string
+}
+
+/** An empty `location` is stock with no place written down. */
+export interface StockLine {
+  location: string
+  quantity: number
 }
 
 export interface ComponentInput {
@@ -47,8 +54,8 @@ export interface ComponentInput {
   notes: string
 }
 
-/** What saving a component's details sends. Stock is left out: it moves only through adjustments and projects. */
-export type ComponentDetails = Omit<ComponentInput, 'quantity'>
+/** What saving a component's details sends. Stock is left out: it moves only through the stock panel and projects. */
+export type ComponentDetails = Omit<ComponentInput, 'quantity' | 'location'>
 
 export function isCategory(value: unknown): value is Category {
   return typeof value === 'string' && categoryValues.some((category) => category === value)
@@ -137,6 +144,7 @@ export interface ProjectPart {
   quantity_needed: number
   /** How many this project currently holds from stock. */
   quantity_taken: number
+  taken_from: StockLine[]
   in_stock: number | null
   short: number
 }

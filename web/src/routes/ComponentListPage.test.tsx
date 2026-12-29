@@ -70,6 +70,35 @@ test('marks zero stock', async () => {
   expect(within(stockedRow).queryByText(/out of stock/)).not.toBeInTheDocument()
 })
 
+test('lists the places a component is in, naming two and counting the rest', async () => {
+  const wires = makeComponent({
+    id: 'c',
+    name: 'Jumper wire',
+    quantity: 12,
+    stock: [
+      { location: 'Main Bin', quantity: 6 },
+      { location: 'Shield Kit', quantity: 3 },
+      { location: '', quantity: 2 },
+      { location: 'Desk', quantity: 1 },
+    ],
+  })
+  const loose = makeComponent({ id: 'd', name: 'Loose LED', quantity: 2, stock: [{ location: '', quantity: 2 }] })
+  vi.mocked(listComponentPage).mockResolvedValue(pageOf([nano, wires, loose]))
+  renderList()
+
+  const placesOf = (name: string) => {
+    const cell = screen.getByRole('link', { name }).closest('tr')?.querySelectorAll('td')[3]
+    if (!cell) throw new Error(`no places cell for ${name}`)
+    return cell
+  }
+  await screen.findByRole('link', { name: 'Jumper wire' })
+  expect(placesOf('Arduino Nano')).toHaveTextContent(/^B1$/)
+  expect(placesOf('Arduino Nano')).not.toHaveAttribute('title')
+  expect(placesOf('Jumper wire')).toHaveTextContent(/^Main Bin · Shield Kit\+1$/)
+  expect(placesOf('Jumper wire')).toHaveAttribute('title', 'Main Bin 6, Shield Kit 3, No location 2, Desk 1')
+  expect(placesOf('Loose LED')).toHaveTextContent(/^—$/)
+})
+
 test('shows the drawing of a component that has one', async () => {
   const nanoDrawing: ComponentDrawing = {
     component_id: nano.id,

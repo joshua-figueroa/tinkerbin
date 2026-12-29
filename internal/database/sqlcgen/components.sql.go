@@ -12,46 +12,21 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const adjustComponentQuantity = `-- name: AdjustComponentQuantity :one
-update components
-set quantity = quantity + $1::integer, updated_at = now()
-where id = $2 and quantity + $1::integer between 0 and 100000
-returning id, name, category, manufacturer, part_number, quantity, location, specs, notes, created_at, updated_at
+const addComponentStock = `-- name: AddComponentStock :exec
+insert into component_stock (component_id, location, quantity)
+values ($1, $2, $3)
+on conflict (component_id, location) do update set quantity = component_stock.quantity + excluded.quantity
 `
 
-type AdjustComponentQuantityParams struct {
-	Delta int32
-	ID    uuid.UUID
+type AddComponentStockParams struct {
+	ComponentID uuid.UUID
+	Location    string
+	Quantity    int32
 }
 
-func (q *Queries) AdjustComponentQuantity(ctx context.Context, arg AdjustComponentQuantityParams) (Component, error) {
-	row := q.db.QueryRow(ctx, adjustComponentQuantity, arg.Delta, arg.ID)
-	var i Component
-	err := row.Scan(
-		&i.ID,
-		&i.Name,
-		&i.Category,
-		&i.Manufacturer,
-		&i.PartNumber,
-		&i.Quantity,
-		&i.Location,
-		&i.Specs,
-		&i.Notes,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const componentExists = `-- name: ComponentExists :one
-select exists(select 1 from components where id = $1)
-`
-
-func (q *Queries) ComponentExists(ctx context.Context, id uuid.UUID) (bool, error) {
-	row := q.db.QueryRow(ctx, componentExists, id)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
+func (q *Queries) AddComponentStock(ctx context.Context, arg AddComponentStockParams) error {
+	_, err := q.db.Exec(ctx, addComponentStock, arg.ComponentID, arg.Location, arg.Quantity)
+	return err
 }
 
 const componentIsHeldByProject = `-- name: ComponentIsHeldByProject :one
@@ -111,9 +86,9 @@ func (q *Queries) CountComponentsByCategory(ctx context.Context, arg CountCompon
 }
 
 const createComponent = `-- name: CreateComponent :one
-insert into components (name, category, manufacturer, part_number, quantity, location, specs, notes)
-values ($1, $2, $3, $4, $5, $6, $7, $8)
-returning id, name, category, manufacturer, part_number, quantity, location, specs, notes, created_at, updated_at
+insert into components (name, category, manufacturer, part_number, specs, notes)
+values ($1, $2, $3, $4, $5, $6)
+returning id, name, category, manufacturer, part_number, quantity, specs, notes, created_at, updated_at
 `
 
 type CreateComponentParams struct {
@@ -121,8 +96,6 @@ type CreateComponentParams struct {
 	Category     string
 	Manufacturer string
 	PartNumber   string
-	Quantity     int32
-	Location     string
 	Specs        []byte
 	Notes        string
 }
@@ -133,8 +106,6 @@ func (q *Queries) CreateComponent(ctx context.Context, arg CreateComponentParams
 		arg.Category,
 		arg.Manufacturer,
 		arg.PartNumber,
-		arg.Quantity,
-		arg.Location,
 		arg.Specs,
 		arg.Notes,
 	)
@@ -146,7 +117,6 @@ func (q *Queries) CreateComponent(ctx context.Context, arg CreateComponentParams
 		&i.Manufacturer,
 		&i.PartNumber,
 		&i.Quantity,
-		&i.Location,
 		&i.Specs,
 		&i.Notes,
 		&i.CreatedAt,
@@ -181,7 +151,7 @@ func (q *Queries) DetachComponentFromProjects(ctx context.Context, componentID u
 }
 
 const getComponent = `-- name: GetComponent :one
-select id, name, category, manufacturer, part_number, quantity, location, specs, notes, created_at, updated_at from components where id = $1
+select id, name, category, manufacturer, part_number, quantity, specs, notes, created_at, updated_at from components where id = $1
 `
 
 func (q *Queries) GetComponent(ctx context.Context, id uuid.UUID) (Component, error) {
@@ -194,7 +164,6 @@ func (q *Queries) GetComponent(ctx context.Context, id uuid.UUID) (Component, er
 		&i.Manufacturer,
 		&i.PartNumber,
 		&i.Quantity,
-		&i.Location,
 		&i.Specs,
 		&i.Notes,
 		&i.CreatedAt,
@@ -203,8 +172,19 @@ func (q *Queries) GetComponent(ctx context.Context, id uuid.UUID) (Component, er
 	return i, err
 }
 
+const getComponentIDByName = `-- name: GetComponentIDByName :one
+select id from components where lower(name) = lower($1::text)
+`
+
+func (q *Queries) GetComponentIDByName(ctx context.Context, name string) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, getComponentIDByName, name)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const listComponents = `-- name: ListComponents :many
-select id, name, category, manufacturer, part_number, quantity, location, specs, notes, created_at, updated_at from components
+select id, name, category, manufacturer, part_number, quantity, specs, notes, created_at, updated_at from components
 where ($1::text = ''
        or name ilike $2::text escape '\'
        or part_number ilike $2::text escape '\'
@@ -247,7 +227,6 @@ func (q *Queries) ListComponents(ctx context.Context, arg ListComponentsParams) 
 			&i.Manufacturer,
 			&i.PartNumber,
 			&i.Quantity,
-			&i.Location,
 			&i.Specs,
 			&i.Notes,
 			&i.CreatedAt,
@@ -263,14 +242,103 @@ func (q *Queries) ListComponents(ctx context.Context, arg ListComponentsParams) 
 	return items, nil
 }
 
-const lockComponent = `-- name: LockComponent :one
-select id from components where id = $1 for update
+const listStockForComponents = `-- name: ListStockForComponents :many
+select id, component_id, location, quantity, created_at from component_stock
+where component_id = any($1::uuid[])
+order by component_id, quantity desc, location
 `
 
-func (q *Queries) LockComponent(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+// Fullest place first: the order they are shown in, and the order a project takes from.
+func (q *Queries) ListStockForComponents(ctx context.Context, componentIds []uuid.UUID) ([]ComponentStock, error) {
+	rows, err := q.db.Query(ctx, listStockForComponents, componentIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ComponentStock
+	for rows.Next() {
+		var i ComponentStock
+		if err := rows.Scan(
+			&i.ID,
+			&i.ComponentID,
+			&i.Location,
+			&i.Quantity,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockComponent = `-- name: LockComponent :one
+select id, quantity from components where id = $1 for update
+`
+
+type LockComponentRow struct {
+	ID       uuid.UUID
+	Quantity int32
+}
+
+// Every change to a component's stock locks the component first, so two never interleave.
+func (q *Queries) LockComponent(ctx context.Context, id uuid.UUID) (LockComponentRow, error) {
 	row := q.db.QueryRow(ctx, lockComponent, id)
-	err := row.Scan(&id)
-	return id, err
+	var i LockComponentRow
+	err := row.Scan(&i.ID, &i.Quantity)
+	return i, err
+}
+
+const pruneEmptyComponentStock = `-- name: PruneEmptyComponentStock :exec
+delete from component_stock
+where component_stock.component_id = $1
+  and component_stock.quantity = 0
+  and (select count(*) from component_stock other where other.component_id = $1) > 1
+`
+
+// An empty place is kept only while it is the component's only one. Run after each
+// change to one place, so there is never more than one empty place to consider.
+func (q *Queries) PruneEmptyComponentStock(ctx context.Context, componentID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, pruneEmptyComponentStock, componentID)
+	return err
+}
+
+const renameComponentStockLocation = `-- name: RenameComponentStockLocation :exec
+update component_stock set location = $1 where component_id = $2 and location = $3
+`
+
+type RenameComponentStockLocationParams struct {
+	NewLocation string
+	ComponentID uuid.UUID
+	Location    string
+}
+
+func (q *Queries) RenameComponentStockLocation(ctx context.Context, arg RenameComponentStockLocationParams) error {
+	_, err := q.db.Exec(ctx, renameComponentStockLocation, arg.NewLocation, arg.ComponentID, arg.Location)
+	return err
+}
+
+const takeComponentStock = `-- name: TakeComponentStock :execrows
+update component_stock
+set quantity = quantity - $1::integer
+where component_id = $2 and location = $3 and quantity >= $1::integer
+`
+
+type TakeComponentStockParams struct {
+	Quantity    int32
+	ComponentID uuid.UUID
+	Location    string
+}
+
+func (q *Queries) TakeComponentStock(ctx context.Context, arg TakeComponentStockParams) (int64, error) {
+	result, err := q.db.Exec(ctx, takeComponentStock, arg.Quantity, arg.ComponentID, arg.Location)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const updateComponent = `-- name: UpdateComponent :one
@@ -279,12 +347,11 @@ set name = $1,
     category = $2,
     manufacturer = $3,
     part_number = $4,
-    location = $5,
-    specs = $6,
-    notes = $7,
+    specs = $5,
+    notes = $6,
     updated_at = now()
-where id = $8
-returning id, name, category, manufacturer, part_number, quantity, location, specs, notes, created_at, updated_at
+where id = $7
+returning id, name, category, manufacturer, part_number, quantity, specs, notes, created_at, updated_at
 `
 
 type UpdateComponentParams struct {
@@ -292,21 +359,19 @@ type UpdateComponentParams struct {
 	Category     string
 	Manufacturer string
 	PartNumber   string
-	Location     string
 	Specs        []byte
 	Notes        string
 	ID           uuid.UUID
 }
 
-// Leaves quantity alone. Stock moves only through AdjustComponentQuantity and
-// projects, so a page that was loaded before it moved can't put it back.
+// Leaves quantity alone. Stock moves only through component_stock, so a page
+// that was loaded before it moved can't put it back.
 func (q *Queries) UpdateComponent(ctx context.Context, arg UpdateComponentParams) (Component, error) {
 	row := q.db.QueryRow(ctx, updateComponent,
 		arg.Name,
 		arg.Category,
 		arg.Manufacturer,
 		arg.PartNumber,
-		arg.Location,
 		arg.Specs,
 		arg.Notes,
 		arg.ID,
@@ -319,7 +384,6 @@ func (q *Queries) UpdateComponent(ctx context.Context, arg UpdateComponentParams
 		&i.Manufacturer,
 		&i.PartNumber,
 		&i.Quantity,
-		&i.Location,
 		&i.Specs,
 		&i.Notes,
 		&i.CreatedAt,

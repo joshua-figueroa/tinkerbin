@@ -73,8 +73,20 @@ where project_parts.project_id = @project_id
 order by components.id
 for update of components;
 
--- name: ChangeComponentStock :exec
-update components set quantity = quantity + @delta::integer, updated_at = now() where id = @id;
+-- name: ListProjectPartSources :many
+select project_part_sources.*
+from project_part_sources
+join project_parts on project_parts.id = project_part_sources.project_part_id
+where project_parts.project_id = @project_id
+order by project_part_sources.quantity desc, project_part_sources.location;
+
+-- name: AddProjectPartSource :exec
+insert into project_part_sources (project_part_id, location, quantity)
+values (@project_part_id, @location, @quantity)
+on conflict (project_part_id, location) do update set quantity = project_part_sources.quantity + excluded.quantity;
+
+-- name: DeleteProjectPartSources :exec
+delete from project_part_sources where project_part_id = @project_part_id;
 
 -- name: SetProjectPartTaken :exec
 update project_parts set quantity_taken = @quantity_taken where id = @id;

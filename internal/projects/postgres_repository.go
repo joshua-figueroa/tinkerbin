@@ -125,7 +125,7 @@ func (repository *PostgresRepository) Delete(ctx context.Context, id uuid.UUID, 
 			return ErrHoldsParts
 		}
 		if holdsParts && *returnParts {
-			if err := returnStock(ctx, queries, stock); err != nil {
+			if err := returnStock(ctx, queries, id, stock); err != nil {
 				return err
 			}
 		}
@@ -250,10 +250,17 @@ func (repository *PostgresRepository) AddPartToInventory(ctx context.Context, id
 				return false, err
 			}
 			component, err = queries.CreateComponent(ctx, sqlcgen.CreateComponentParams{
-				Name: componentInput.Name, Category: string(componentInput.Category), Quantity: componentInput.Quantity, Specs: []byte("{}"),
+				Name: componentInput.Name, Category: string(componentInput.Category), Specs: []byte("{}"),
 			})
+			if isUniqueViolation(err) {
+				return false, &ValidationError{Fields: map[string]string{"name": "is already in your inventory. Link this part to it instead"}}
+			}
 			if err != nil {
 				return false, fmt.Errorf("create component from project part: %w", err)
+			}
+			err = queries.AddComponentStock(ctx, sqlcgen.AddComponentStockParams{ComponentID: component.ID, Quantity: componentInput.Quantity})
+			if err != nil {
+				return false, fmt.Errorf("create stock for component from project part: %w", err)
 			}
 		}
 		err = queries.LinkProjectPartToComponent(ctx, sqlcgen.LinkProjectPartToComponentParams{
@@ -296,8 +303,8 @@ func (repository *PostgresRepository) TakeParts(ctx context.Context, id uuid.UUI
 			if outstanding <= 0 {
 				continue
 			}
-			if err := queries.ChangeComponentStock(ctx, sqlcgen.ChangeComponentStockParams{Delta: -outstanding, ID: line.ComponentID}); err != nil {
-				return false, fmt.Errorf("take component stock: %w", err)
+			if err := takeFromFullestPlaces(ctx, queries, line.ComponentID, line.PartID, outstanding); err != nil {
+				return false, err
 			}
 			if err := queries.SetProjectPartTaken(ctx, sqlcgen.SetProjectPartTakenParams{QuantityTaken: line.QuantityNeeded, ID: line.PartID}); err != nil {
 				return false, fmt.Errorf("record taken parts: %w", err)
@@ -322,7 +329,7 @@ func (repository *PostgresRepository) ReturnParts(ctx context.Context, id uuid.U
 		if !holdsParts {
 			return false, nil
 		}
-		return true, returnStock(ctx, queries, stock)
+		return true, returnStock(ctx, queries, id, stock)
 	})
 }
 
@@ -421,7 +428,35 @@ func (repository *PostgresRepository) inTransaction(ctx context.Context, work fu
 	return nil
 }
 
-func returnStock(ctx context.Context, queries *sqlcgen.Queries, stock []sqlcgen.LockProjectStockRow) error {
+func takeFromFullestPlaces(ctx context.Context, queries *sqlcgen.Queries, componentID, partID uuid.UUID, quantity int32) error {
+	places, err := queries.ListStockForComponents(ctx, []uuid.UUID{componentID})
+	if err != nil {
+		return fmt.Errorf("list component stock: %w", err)
+	}
+	for _, place := range places {
+		taking := min(quantity, place.Quantity)
+		if taking == 0 {
+			continue
+		}
+		_, err := queries.TakeComponentStock(ctx, sqlcgen.TakeComponentStockParams{Quantity: taking, ComponentID: componentID, Location: place.Location})
+		if err != nil {
+			return fmt.Errorf("take component stock: %w", err)
+		}
+		if err := queries.AddProjectPartSource(ctx, sqlcgen.AddProjectPartSourceParams{ProjectPartID: partID, Location: place.Location, Quantity: taking}); err != nil {
+			return fmt.Errorf("record where parts were taken from: %w", err)
+		}
+		if err := queries.PruneEmptyComponentStock(ctx, componentID); err != nil {
+			return fmt.Errorf("prune empty component stock: %w", err)
+		}
+		quantity -= taking
+	}
+	if quantity > 0 {
+		return fmt.Errorf("component %s has %d fewer in its places than its total", componentID, quantity)
+	}
+	return nil
+}
+
+func returnStock(ctx context.Context, queries *sqlcgen.Queries, projectID uuid.UUID, stock []sqlcgen.LockProjectStockRow) error {
 	var overLimit []string
 	for _, line := range stock {
 		if line.InStock+line.QuantityTaken > maxComponentStock {
@@ -431,16 +466,46 @@ func returnStock(ctx context.Context, queries *sqlcgen.Queries, stock []sqlcgen.
 	if len(overLimit) > 0 {
 		return &StockLimitError{ComponentNames: overLimit}
 	}
+	sources, err := queries.ListProjectPartSources(ctx, projectID)
+	if err != nil {
+		return fmt.Errorf("list where parts were taken from: %w", err)
+	}
 	for _, line := range stock {
 		if line.QuantityTaken == 0 {
 			continue
 		}
-		if err := queries.ChangeComponentStock(ctx, sqlcgen.ChangeComponentStockParams{Delta: line.QuantityTaken, ID: line.ComponentID}); err != nil {
-			return fmt.Errorf("return component stock: %w", err)
+		// Anything with no recorded place goes back as stock with no place.
+		unplaced := line.QuantityTaken
+		for _, source := range sources {
+			if source.ProjectPartID != line.PartID {
+				continue
+			}
+			if err := returnToPlace(ctx, queries, line.ComponentID, source.Location, source.Quantity); err != nil {
+				return err
+			}
+			unplaced -= source.Quantity
+		}
+		if unplaced > 0 {
+			if err := returnToPlace(ctx, queries, line.ComponentID, "", unplaced); err != nil {
+				return err
+			}
+		}
+		if err := queries.DeleteProjectPartSources(ctx, line.PartID); err != nil {
+			return fmt.Errorf("forget where parts were taken from: %w", err)
 		}
 		if err := queries.SetProjectPartTaken(ctx, sqlcgen.SetProjectPartTakenParams{QuantityTaken: 0, ID: line.PartID}); err != nil {
 			return fmt.Errorf("record returned parts: %w", err)
 		}
+	}
+	return nil
+}
+
+func returnToPlace(ctx context.Context, queries *sqlcgen.Queries, componentID uuid.UUID, location string, quantity int32) error {
+	if err := queries.AddComponentStock(ctx, sqlcgen.AddComponentStockParams{ComponentID: componentID, Location: location, Quantity: quantity}); err != nil {
+		return fmt.Errorf("return component stock: %w", err)
+	}
+	if err := queries.PruneEmptyComponentStock(ctx, componentID); err != nil {
+		return fmt.Errorf("prune empty component stock: %w", err)
 	}
 	return nil
 }
@@ -479,9 +544,20 @@ func loadProject(ctx context.Context, queries *sqlcgen.Queries, id uuid.UUID) (P
 	if err != nil {
 		return Project{}, fmt.Errorf("list project parts: %w", err)
 	}
+	sourceRows, err := queries.ListProjectPartSources(ctx, id)
+	if err != nil {
+		return Project{}, fmt.Errorf("list where parts were taken from: %w", err)
+	}
+	takenFrom := make(map[uuid.UUID][]TakenFrom)
+	for _, sourceRow := range sourceRows {
+		takenFrom[sourceRow.ProjectPartID] = append(takenFrom[sourceRow.ProjectPartID], TakenFrom{Location: sourceRow.Location, Quantity: sourceRow.Quantity})
+	}
 	parts := make([]Part, 0, len(partRows))
 	for _, partRow := range partRows {
-		part := Part{ID: partRow.ID, Name: partRow.Name, QuantityNeeded: partRow.QuantityNeeded, QuantityTaken: partRow.QuantityTaken}
+		part := Part{ID: partRow.ID, Name: partRow.Name, QuantityNeeded: partRow.QuantityNeeded, QuantityTaken: partRow.QuantityTaken, TakenFrom: takenFrom[partRow.ID]}
+		if part.TakenFrom == nil {
+			part.TakenFrom = []TakenFrom{}
+		}
 		if partRow.ComponentID.Valid {
 			componentID := uuid.UUID(partRow.ComponentID.Bytes)
 			category := inventory.Category(partRow.ComponentCategory.String)

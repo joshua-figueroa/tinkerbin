@@ -16,7 +16,7 @@ interface LocationInputProps {
 }
 
 function distinctLocations(components: Component[]): string[] {
-  const locations = new Set(components.map((component) => component.location).filter(Boolean))
+  const locations = new Set(components.flatMap((component) => component.stock.map((line) => line.location)).filter(Boolean))
   return [...locations].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
 }
 

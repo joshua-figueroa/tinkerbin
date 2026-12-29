@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -61,11 +62,11 @@ func (repository injectedRepository) Delete(ctx context.Context, id uuid.UUID) e
 	return repository.Repository.Delete(ctx, id)
 }
 
-func (repository injectedRepository) AdjustQuantity(ctx context.Context, id uuid.UUID, delta int32) (inventory.Component, error) {
+func (repository injectedRepository) AdjustQuantity(ctx context.Context, id uuid.UUID, location string, delta int32) (inventory.Component, error) {
 	if repository.adjustError != nil {
 		return inventory.Component{}, repository.adjustError
 	}
-	return repository.Repository.AdjustQuantity(ctx, id, delta)
+	return repository.Repository.AdjustQuantity(ctx, id, location, delta)
 }
 
 func newComponentRouter(repository inventory.Repository) http.Handler {
@@ -314,6 +315,89 @@ func TestUpdateComponent_RefusesQuantity(t *testing.T) {
 	if unchanged, err := repository.Get(t.Context(), component.ID); err != nil || unchanged.Name != "Old" {
 		t.Errorf("component after refused update = %+v, %v", unchanged, err)
 	}
+}
+
+func TestUpdateComponent_RefusesLocation(t *testing.T) {
+	repository := inventorytest.NewFakeRepository()
+	component := seedComponent(t, repository, inventory.ComponentInput{Name: "Old", Category: inventory.CategorySensor, Quantity: 1})
+	response := request(t, newComponentRouter(repository), http.MethodPut, "/api/components/"+component.ID.String(), `{"name":"New","category":"sensor","location":"Desk"}`)
+	body := assertAPIError(t, response, http.StatusUnprocessableEntity, "validation_failed")
+	if body.Error.Fields["location"] == "" {
+		t.Errorf("error fields = %#v, want location", body.Error.Fields)
+	}
+}
+
+func TestCreateComponent_NameAlreadyInInventory(t *testing.T) {
+	repository := inventorytest.NewFakeRepository()
+	existing := seedComponent(t, repository, inventory.ComponentInput{Name: "Arduino UNO R3", Category: inventory.CategoryMicrocontroller, Quantity: 1, Location: "Main Bin"})
+	response := request(t, newComponentRouter(repository), http.MethodPost, "/api/components", `{"name":"arduino uno r3","category":"microcontroller","quantity":1,"location":"Shield Kit"}`)
+	body := assertAPIError(t, response, http.StatusConflict, "component_exists")
+	if body.Error.Fields["name"] == "" {
+		t.Errorf("error fields = %#v, want name", body.Error.Fields)
+	}
+	var envelope struct {
+		Error struct {
+			Details struct {
+				ExistingComponentID uuid.UUID `json:"existing_component_id"`
+			} `json:"details"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &envelope); err != nil || envelope.Error.Details.ExistingComponentID != existing.ID {
+		t.Errorf("existing_component_id = %s, %v; want %s", envelope.Error.Details.ExistingComponentID, err, existing.ID)
+	}
+}
+
+func TestAdjustQuantity_InOnePlace(t *testing.T) {
+	repository := inventorytest.NewFakeRepository()
+	component := seedComponent(t, repository, inventory.ComponentInput{Name: "Arduino UNO R3", Category: inventory.CategoryMicrocontroller, Quantity: 1, Location: "Main Bin"})
+	router := newComponentRouter(repository)
+	target := "/api/components/" + component.ID.String() + "/quantity-adjustments"
+
+	response := request(t, router, http.MethodPost, target, `{"delta":1,"location":"Shield Kit"}`)
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", response.Code, response.Body.String())
+	}
+	var updated inventory.Component
+	if err := json.Unmarshal(response.Body.Bytes(), &updated); err != nil {
+		t.Fatalf("decode adjusted component: %v", err)
+	}
+	want := []inventory.StockLine{{Location: "Main Bin", Quantity: 1}, {Location: "Shield Kit", Quantity: 1}}
+	if updated.Quantity != 2 || !slices.Equal(updated.Stock, want) {
+		t.Errorf("adjusted component = quantity %d, stock %+v; want 2, %+v", updated.Quantity, updated.Stock, want)
+	}
+
+	assertAPIError(t, request(t, router, http.MethodPost, target, `{"delta":-2,"location":"Shield Kit"}`), http.StatusConflict, "insufficient_quantity")
+	tooLong := strings.Repeat("l", 121)
+	body := assertAPIError(t, request(t, router, http.MethodPost, target, `{"delta":1,"location":"`+tooLong+`"}`), http.StatusUnprocessableEntity, "validation_failed")
+	if body.Error.Fields["location"] == "" {
+		t.Errorf("error fields = %#v, want location", body.Error.Fields)
+	}
+}
+
+func TestMoveStock(t *testing.T) {
+	repository := inventorytest.NewFakeRepository()
+	component := seedComponent(t, repository, inventory.ComponentInput{Name: "LED", Category: inventory.CategoryPassive, Quantity: 10, Location: "Main Bin"})
+	router := newComponentRouter(repository)
+	target := "/api/components/" + component.ID.String() + "/stock-moves"
+
+	response := request(t, router, http.MethodPost, target, `{"from":"Main Bin","to":"Desk","quantity":4}`)
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", response.Code, response.Body.String())
+	}
+	var moved inventory.Component
+	if err := json.Unmarshal(response.Body.Bytes(), &moved); err != nil {
+		t.Fatalf("decode moved component: %v", err)
+	}
+	want := []inventory.StockLine{{Location: "Main Bin", Quantity: 6}, {Location: "Desk", Quantity: 4}}
+	if moved.Quantity != 10 || !slices.Equal(moved.Stock, want) {
+		t.Errorf("moved component = quantity %d, stock %+v; want 10, %+v", moved.Quantity, moved.Stock, want)
+	}
+
+	body := assertAPIError(t, request(t, router, http.MethodPost, target, `{"from":"Desk","to":"Desk","quantity":1}`), http.StatusUnprocessableEntity, "validation_failed")
+	if body.Error.Fields["to"] == "" {
+		t.Errorf("error fields = %#v, want to", body.Error.Fields)
+	}
+	assertAPIError(t, request(t, router, http.MethodPost, target, `{"from":"Desk","to":"Shelf","quantity":5}`), http.StatusConflict, "insufficient_quantity")
 }
 
 func TestDeleteComponent_NoContent(t *testing.T) {

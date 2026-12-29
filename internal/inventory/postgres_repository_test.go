@@ -61,7 +61,7 @@ func TestCreateAndGet_RoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Create() error = %v", err)
 	}
-	if created.Name != "Arduino Nano" || created.Manufacturer != "Acme" || created.PartNumber != "A-1" || created.Location != "Drawer 2" || created.Notes != "tested" {
+	if created.Name != "Arduino Nano" || created.Manufacturer != "Acme" || created.PartNumber != "A-1" || !reflect.DeepEqual(created.Stock, []StockLine{{Location: "Drawer 2", Quantity: 4}}) || created.Notes != "tested" {
 		t.Errorf("Create() did not normalize text: %+v", created)
 	}
 	if !created.CreatedAt.Equal(created.UpdatedAt) {
@@ -173,9 +173,8 @@ func TestList_FilterByCategory(t *testing.T) {
 
 func TestList_PagesDoNotOverlapAndTotalsCoverEveryMatch(t *testing.T) {
 	repository := newTestRepository(t)
-	// Two components share a name, so only the id tiebreak keeps them on separate pages.
-	createTestComponent(t, repository, "Jumper wire", CategoryOther, 10)
-	createTestComponent(t, repository, "Jumper wire", CategoryOther, 20)
+	createTestComponent(t, repository, "Jumper wire F-F", CategoryOther, 10)
+	createTestComponent(t, repository, "Jumper wire M-M", CategoryOther, 20)
 	createTestComponent(t, repository, "Arduino Nano", CategoryMicrocontroller, 1)
 	createTestComponent(t, repository, "Arduino Uno", CategoryMicrocontroller, 2)
 	createTestComponent(t, repository, "SG90 Servo", CategoryActuator, 4)
@@ -195,7 +194,7 @@ func TestList_PagesDoNotOverlapAndTotalsCoverEveryMatch(t *testing.T) {
 			names = append(names, component.Name)
 		}
 	}
-	if want := []string{"Arduino Nano", "Arduino Uno", "Jumper wire", "Jumper wire", "SG90 Servo"}; !reflect.DeepEqual(names, want) {
+	if want := []string{"Arduino Nano", "Arduino Uno", "Jumper wire F-F", "Jumper wire M-M", "SG90 Servo"}; !reflect.DeepEqual(names, want) {
 		t.Errorf("paged names = %#v, want %#v", names, want)
 	}
 
@@ -263,7 +262,7 @@ func TestUpdate_ChangesFieldsAndBumpsUpdatedAt(t *testing.T) {
 func TestUpdate_LeavesStockAlone(t *testing.T) {
 	repository := newTestRepository(t)
 	component := createTestComponent(t, repository, "Uno", CategoryMicrocontroller, 5)
-	if _, err := repository.AdjustQuantity(t.Context(), component.ID, -3); err != nil {
+	if _, err := repository.AdjustQuantity(t.Context(), component.ID, "", -3); err != nil {
 		t.Fatalf("AdjustQuantity() error = %v", err)
 	}
 	updated, err := repository.Update(t.Context(), component.ID, ComponentInput{Name: "Uno R3", Category: CategoryMicrocontroller, Quantity: 5})
@@ -296,18 +295,18 @@ func TestDelete_Missing(t *testing.T) {
 func TestAdjustQuantity(t *testing.T) {
 	repository := newTestRepository(t)
 	component := createTestComponent(t, repository, "Sensor", CategorySensor, 3)
-	updated, err := repository.AdjustQuantity(context.Background(), component.ID, -2)
+	updated, err := repository.AdjustQuantity(context.Background(), component.ID, "", -2)
 	if err != nil || updated.Quantity != 1 {
 		t.Fatalf("AdjustQuantity(-2) = %+v, %v; want quantity 1", updated, err)
 	}
-	if _, err := repository.AdjustQuantity(context.Background(), component.ID, -2); !errors.Is(err, ErrInsufficientQuantity) {
+	if _, err := repository.AdjustQuantity(context.Background(), component.ID, "", -2); !errors.Is(err, ErrInsufficientQuantity) {
 		t.Fatalf("AdjustQuantity() error = %v, want ErrInsufficientQuantity", err)
 	}
 	unchanged, err := repository.Get(context.Background(), component.ID)
 	if err != nil || unchanged.Quantity != 1 {
 		t.Fatalf("Get() after rejected adjustment = %+v, %v; want quantity 1", unchanged, err)
 	}
-	if _, err := repository.AdjustQuantity(context.Background(), uuid.New(), -1); !errors.Is(err, ErrNotFound) {
+	if _, err := repository.AdjustQuantity(context.Background(), uuid.New(), "", -1); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("AdjustQuantity(missing) error = %v, want ErrNotFound", err)
 	}
 }
@@ -325,7 +324,7 @@ func TestAdjustQuantity_ConcurrentDecrementsNeverGoNegative(t *testing.T) {
 		waitGroup.Add(1)
 		go func() {
 			defer waitGroup.Done()
-			_, err := repository.AdjustQuantity(context.Background(), component.ID, -1)
+			_, err := repository.AdjustQuantity(context.Background(), component.ID, "", -1)
 			resultMutex.Lock()
 			defer resultMutex.Unlock()
 			switch {
@@ -351,5 +350,142 @@ func TestAdjustQuantity_ConcurrentDecrementsNeverGoNegative(t *testing.T) {
 	}
 	if final.Quantity != 0 {
 		t.Errorf("final quantity = %d, want 0", final.Quantity)
+	}
+}
+
+func stockOf(t *testing.T, repository *PostgresRepository, id uuid.UUID) []StockLine {
+	t.Helper()
+	component, err := repository.Get(t.Context(), id)
+	if err != nil {
+		t.Fatalf("Get() error = %v", err)
+	}
+	total := int32(0)
+	for _, line := range component.Stock {
+		total += line.Quantity
+	}
+	if component.Quantity != total {
+		t.Errorf("quantity = %d, but the places hold %d", component.Quantity, total)
+	}
+	return component.Stock
+}
+
+func TestCreateAndUpdate_RefuseANameAnotherComponentHas(t *testing.T) {
+	repository := newTestRepository(t)
+	uno := createTestComponent(t, repository, "Arduino UNO R3", CategoryMicrocontroller, 1)
+	nano := createTestComponent(t, repository, "Arduino Nano", CategoryMicrocontroller, 1)
+
+	var nameTaken *NameTakenError
+	_, err := repository.Create(t.Context(), ComponentInput{Name: " arduino uno r3 ", Category: CategoryMicrocontroller, Quantity: 1, Location: "Shield Kit"})
+	if !errors.As(err, &nameTaken) || nameTaken.ExistingID != uno.ID {
+		t.Fatalf("Create() with a taken name error = %v, want NameTakenError for %s", err, uno.ID)
+	}
+	_, err = repository.Update(t.Context(), nano.ID, ComponentInput{Name: "ARDUINO UNO R3", Category: CategoryMicrocontroller})
+	if !errors.As(err, &nameTaken) || nameTaken.ExistingID != uno.ID {
+		t.Fatalf("Update() to a taken name error = %v, want NameTakenError for %s", err, uno.ID)
+	}
+	if _, err := repository.Update(t.Context(), uno.ID, ComponentInput{Name: "Arduino Uno R3", Category: CategoryMicrocontroller}); err != nil {
+		t.Fatalf("Update() changing only the case of its own name error = %v", err)
+	}
+}
+
+func TestAdjustQuantity_CountsEachPlaceSeparately(t *testing.T) {
+	repository := newTestRepository(t)
+	created, err := repository.Create(t.Context(), ComponentInput{Name: "Arduino UNO R3", Category: CategoryMicrocontroller, Quantity: 1, Location: "Main Bin"})
+	if err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+	for _, step := range []struct {
+		name     string
+		location string
+		delta    int32
+		wantErr  error
+		want     []StockLine
+	}{
+		{"a new place is started by adding to it", " Shield Kit ", 2, nil, []StockLine{{"Shield Kit", 2}, {"Main Bin", 1}}},
+		{"a place can't give more than it holds", "Main Bin", -2, ErrInsufficientQuantity, []StockLine{{"Shield Kit", 2}, {"Main Bin", 1}}},
+		{"a place the component isn't in has nothing to take", "Desk", -1, ErrInsufficientQuantity, []StockLine{{"Shield Kit", 2}, {"Main Bin", 1}}},
+		{"an emptied place is dropped", "Main Bin", -1, nil, []StockLine{{"Shield Kit", 2}}},
+		{"the last place stays when it is emptied", "Shield Kit", -2, nil, []StockLine{{"Shield Kit", 0}}},
+		{"adding elsewhere drops the empty place", "", 3, nil, []StockLine{{"", 3}}},
+		{"the total can't pass the limit", "Desk", MaxQuantity - 2, ErrInsufficientQuantity, []StockLine{{"", 3}}},
+	} {
+		_, err := repository.AdjustQuantity(t.Context(), created.ID, step.location, step.delta)
+		if !errors.Is(err, step.wantErr) {
+			t.Fatalf("%s: AdjustQuantity() error = %v, want %v", step.name, err, step.wantErr)
+		}
+		if got := stockOf(t, repository, created.ID); !reflect.DeepEqual(got, step.want) {
+			t.Fatalf("%s: stock = %+v, want %+v", step.name, got, step.want)
+		}
+	}
+}
+
+func TestMoveStock(t *testing.T) {
+	repository := newTestRepository(t)
+	created, err := repository.Create(t.Context(), ComponentInput{Name: "LED", Category: CategoryPassive, Quantity: 10, Location: "Main Bin"})
+	if err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+	var validationError *ValidationError
+	for _, step := range []struct {
+		name          string
+		move          StockMove
+		wantErr       error
+		wantFieldName string
+		want          []StockLine
+	}{
+		{name: "part of a place moves to a new one", move: StockMove{From: "Main Bin", To: "Desk", Quantity: 4}, want: []StockLine{{"Main Bin", 6}, {"Desk", 4}}},
+		{name: "moving into a place that exists adds to it", move: StockMove{From: "Main Bin", To: "Desk", Quantity: 6}, want: []StockLine{{"Desk", 10}}},
+		{name: "more than the place holds is refused", move: StockMove{From: "Desk", To: "Shelf", Quantity: 11}, wantErr: ErrInsufficientQuantity, want: []StockLine{{"Desk", 10}}},
+		{name: "a place the component isn't in is refused", move: StockMove{From: "Attic", To: "Shelf", Quantity: 1}, wantFieldName: "from", want: []StockLine{{"Desk", 10}}},
+		{name: "moving nothing is refused", move: StockMove{From: "Desk", To: "Shelf"}, wantFieldName: "quantity", want: []StockLine{{"Desk", 10}}},
+	} {
+		_, err := repository.MoveStock(t.Context(), created.ID, step.move)
+		switch {
+		case step.wantFieldName != "":
+			if !errors.As(err, &validationError) || validationError.Fields[step.wantFieldName] == "" {
+				t.Fatalf("%s: MoveStock() error = %v, want a %s validation error", step.name, err, step.wantFieldName)
+			}
+		case !errors.Is(err, step.wantErr):
+			t.Fatalf("%s: MoveStock() error = %v, want %v", step.name, err, step.wantErr)
+		}
+		if got := stockOf(t, repository, created.ID); !reflect.DeepEqual(got, step.want) {
+			t.Fatalf("%s: stock = %+v, want %+v", step.name, got, step.want)
+		}
+	}
+
+	if _, err := repository.AdjustQuantity(t.Context(), created.ID, "Desk", -10); err != nil {
+		t.Fatalf("empty the last place: %v", err)
+	}
+	if _, err := repository.MoveStock(t.Context(), created.ID, StockMove{From: "Desk", To: "Shelf"}); err != nil {
+		t.Fatalf("MoveStock() from an empty place error = %v", err)
+	}
+	if got, want := stockOf(t, repository, created.ID), []StockLine{{"Shelf", 0}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("stock after renaming the empty place = %+v, want %+v", got, want)
+	}
+	if _, err := repository.MoveStock(t.Context(), uuid.New(), StockMove{From: "Desk", To: "Shelf", Quantity: 1}); !errors.Is(err, ErrNotFound) {
+		t.Errorf("MoveStock(missing) error = %v, want ErrNotFound", err)
+	}
+}
+
+func TestList_IncludesEachComponentsStock(t *testing.T) {
+	repository := newTestRepository(t)
+	uno, err := repository.Create(t.Context(), ComponentInput{Name: "Arduino UNO R3", Category: CategoryMicrocontroller, Quantity: 1, Location: "Main Bin"})
+	if err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+	if _, err := repository.AdjustQuantity(t.Context(), uno.ID, "Shield Kit", 1); err != nil {
+		t.Fatalf("AdjustQuantity() error = %v", err)
+	}
+	createTestComponent(t, repository, "Buzzer", CategoryActuator, 0)
+
+	listed, err := repository.List(t.Context(), ListFilter{})
+	if err != nil || len(listed) != 2 {
+		t.Fatalf("List() = %+v, %v; want two components", listed, err)
+	}
+	if want := []StockLine{{"Main Bin", 1}, {"Shield Kit", 1}}; listed[0].Quantity != 2 || !reflect.DeepEqual(listed[0].Stock, want) {
+		t.Errorf("listed UNO = quantity %d, stock %+v; want 2, %+v", listed[0].Quantity, listed[0].Stock, want)
+	}
+	if want := []StockLine{{"", 0}}; !reflect.DeepEqual(listed[1].Stock, want) {
+		t.Errorf("listed buzzer stock = %+v, want %+v", listed[1].Stock, want)
 	}
 }

@@ -198,6 +198,18 @@ function PartRow({ part, busy, onChangeQuantity, onRemove, inventoryForm }: Part
               {part.in_stock !== null && <span>In stock <span className={`${numberClass} text-foreground`}>{part.in_stock}</span></span>}
               {part.short > 0 && <span className="font-semibold text-destructive">Short <span className={numberClass}>{part.short}</span></span>}
               {held && <span className="font-semibold text-primary">Holding {part.quantity_taken} of {part.quantity_needed}</span>}
+              {part.taken_from.some((source) => source.location) && (
+                <span>
+                  {part.taken_from.map((source, index) => (
+                    <span key={source.location}>
+                      {index > 0 && ', '}
+                      <span className={numberClass}>{source.quantity}</span> from {source.location
+                        ? <span className={`${numberClass} text-foreground`}>{source.location}</span>
+                        : 'no location'}
+                    </span>
+                  ))}
+                </span>
+              )}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">

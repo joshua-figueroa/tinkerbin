@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, test, vi } from 'vitest'
-import { adjustQuantity, deleteComponent, getComponent, listCategories, listComponentProjects, listComponents, updateComponent } from '@/api/client'
+import { adjustQuantity, ApiError, deleteComponent, getComponent, listCategories, listComponentProjects, listComponents, updateComponent } from '@/api/client'
 import { makeComponent } from '@/test/fixtures'
 import { renderWithProviders } from '@/test/renderWithProviders'
 import { EditComponentPage } from './EditComponentPage'
@@ -25,7 +25,7 @@ beforeEach(() => {
   vi.mocked(adjustQuantity).mockReset()
   vi.mocked(getComponent).mockReset().mockResolvedValue(sensor)
   vi.mocked(listCategories).mockReset().mockResolvedValue(['sensor', 'passive'])
-  vi.mocked(listComponents).mockReset().mockResolvedValue([sensor, makeComponent({ id: 'other', location: 'Main Bin' })])
+  vi.mocked(listComponents).mockReset().mockResolvedValue([sensor, makeComponent({ id: 'other', stock: [{ location: 'Main Bin', quantity: 12 }] })])
   vi.mocked(updateComponent).mockReset().mockResolvedValue(sensor)
   vi.mocked(deleteComponent).mockReset().mockResolvedValue(undefined)
   vi.mocked(listComponentProjects).mockReset().mockResolvedValue([])
@@ -36,13 +36,14 @@ async function renderEditPage() {
   return screen.findByRole('heading', { level: 1, name: 'Ultrasonic distance sensor' })
 }
 
-test('titles the page with the component name and hides the quantity field', async () => {
+test('titles the page with the component name and leaves stock to the stock panel', async () => {
   await renderEditPage()
   expect(screen.queryByRole('spinbutton', { name: 'Quantity' })).not.toBeInTheDocument()
   expect(screen.queryByLabelText('Quantity')).not.toBeInTheDocument()
+  expect(screen.queryByRole('combobox', { name: 'Location' })).not.toBeInTheDocument()
 })
 
-test('saves the details without a stock count, which may have changed since the page loaded', async () => {
+test('saves the details without any stock, which may have changed since the page loaded', async () => {
   await renderEditPage()
   const nameInput = screen.getByRole('textbox', { name: 'Name' })
   await userEvent.clear(nameInput)
@@ -55,27 +56,39 @@ test('saves the details without a stock count, which may have changed since the 
     category: sensor.category,
     manufacturer: sensor.manufacturer,
     part_number: sensor.part_number,
-    location: sensor.location,
     specs: sensor.specs,
     notes: sensor.notes,
   })
 })
 
-test('saves a location chosen from the ones already in use', async () => {
+test('links to the component that already has the name', async () => {
+  vi.mocked(updateComponent).mockRejectedValue(
+    new ApiError(409, 'component_exists', 'You already have a component with this name', { name: 'is already in your inventory' }, { existing_component_id: 'other' }),
+  )
   await renderEditPage()
-  await userEvent.click(screen.getByRole('combobox', { name: 'Location' }))
-  await userEvent.click(await screen.findByRole('option', { name: 'Main Bin' }))
   await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
 
-  await waitFor(() => expect(updateComponent).toHaveBeenCalledWith(sensor.id, expect.objectContaining({ location: 'Main Bin' })))
+  expect(await screen.findByText('is already in your inventory')).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Open the one you have' })).toHaveAttribute('href', '/components/other')
 })
 
 test('the stock buttons still change the count shown', async () => {
-  vi.mocked(adjustQuantity).mockResolvedValue({ ...sensor, quantity: 13 })
+  vi.mocked(adjustQuantity).mockResolvedValue({ ...sensor, quantity: 13, stock: [{ location: 'B1', quantity: 13 }] })
   await renderEditPage()
-  await userEvent.click(screen.getByRole('button', { name: 'Increase quantity' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Increase quantity in B1' }))
   expect(await screen.findByText('13')).toBeInTheDocument()
-  expect(adjustQuantity).toHaveBeenCalledWith(sensor.id, 1)
+  expect(adjustQuantity).toHaveBeenCalledWith(sensor.id, 'B1', 1)
+})
+
+test('adds stock in a place chosen from the ones already in use', async () => {
+  vi.mocked(adjustQuantity).mockResolvedValue(sensor)
+  await renderEditPage()
+  await userEvent.click(screen.getByRole('button', { name: 'Add a place' }))
+  await userEvent.click(screen.getByRole('combobox', { name: 'Location' }))
+  await userEvent.click(await screen.findByRole('option', { name: 'Main Bin' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Add' }))
+
+  await waitFor(() => expect(adjustQuantity).toHaveBeenCalledWith(sensor.id, 'Main Bin', 1))
 })
 
 test('does not delete when the dialog is dismissed', async () => {

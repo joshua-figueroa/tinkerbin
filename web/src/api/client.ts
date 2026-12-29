@@ -162,10 +162,19 @@ export async function removeComponentDrawing(componentId: string): Promise<void>
   await request<void>(`/api/components/${encodeURIComponent(componentId)}/drawing`, { method: 'DELETE' })
 }
 
-export function adjustQuantity(id: string, delta: number): Promise<Component> {
+/** Adding to a place the component isn't in yet starts it. */
+export function adjustQuantity(id: string, location: string, delta: number): Promise<Component> {
   return request<Component>(`/api/components/${encodeURIComponent(id)}/quantity-adjustments`, {
     method: 'POST',
-    body: JSON.stringify({ delta }),
+    body: JSON.stringify({ location, delta }),
+  })
+}
+
+/** A place holding nothing is renamed instead, and `quantity` is ignored. */
+export function moveStock(id: string, move: { from: string; to: string; quantity: number }): Promise<Component> {
+  return request<Component>(`/api/components/${encodeURIComponent(id)}/stock-moves`, {
+    method: 'POST',
+    body: JSON.stringify(move),
   })
 }
 

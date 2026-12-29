@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
+import { Link } from '@tanstack/react-router'
 import { ApiError } from '@/api/client'
 import type { Category, ComponentInput } from '@/api/types'
 import { LoadingStatus } from '@/components/LoadingStatus'
@@ -19,8 +20,8 @@ interface ComponentFormProps {
   submitLabel: string
   formId: string
   /**
-   * `editable` shows the Quantity field (add screen). `hidden` leaves it out because the stock
-   * panel owns the count (edit screen); the page must then ignore the submitted quantity.
+   * `editable` shows the Quantity and Location fields (add screen). `hidden` leaves them out
+   * because the stock panel owns them (edit screen); the page must then ignore what is submitted.
    */
   quantityField: 'editable' | 'hidden'
   /**
@@ -58,6 +59,7 @@ export function ComponentForm({
   const [input, setInput] = useState<ComponentInput>(() => initial ?? emptyInput())
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [formError, setFormError] = useState('')
+  const [existingComponentId, setExistingComponentId] = useState('')
   const [specsValid, setSpecsValid] = useState(true)
   const [pending, setPending] = useState(false)
 
@@ -77,6 +79,7 @@ export function ComponentForm({
     setPending(true)
     setFormError('')
     setFieldErrors({})
+    setExistingComponentId('')
     const normalized: ComponentInput = {
       ...input,
       name: input.name.trim(),
@@ -92,6 +95,7 @@ export function ComponentForm({
       if (error instanceof ApiError) {
         setFieldErrors(error.fields)
         setFormError(error.fields.name ? '' : error.message)
+        setExistingComponentId(existingComponentIdFrom(error))
       } else {
         setFormError(error instanceof Error ? error.message : 'Unable to save component')
       }
@@ -103,12 +107,6 @@ export function ComponentForm({
   // The current category stays selectable while the category list is loading, or if the server
   // sent one this build does not list.
   const categoryOptions = categories.includes(input.category) ? categories : [input.category, ...categories]
-
-  const locationField = (
-    <Field id="component-location" label="Location" error={fieldErrors.location}>
-      <LocationInput id="component-location" value={input.location} invalid={Boolean(fieldErrors.location)} onChange={(location) => update('location', location)} />
-    </Field>
-  )
 
   return (
     <form className="space-y-3.5" id={formId} onSubmit={submit}>
@@ -122,6 +120,14 @@ export function ComponentForm({
           aria-invalid={Boolean(fieldErrors.name)}
           onChange={(event) => update('name', event.currentTarget.value)}
         />
+        {existingComponentId && fieldErrors.name && (
+          <p className="mt-1 text-[13px] text-muted-foreground">
+            <Link className="font-medium text-foreground underline underline-offset-4" to="/components/$componentId" params={{ componentId: existingComponentId }}>
+              Open the one you have
+            </Link>
+            {' '}to add stock to it.
+          </p>
+        )}
       </Field>
       <Field id="component-category" label="Category" error={fieldErrors.category}>
         <Select value={input.category} onValueChange={(category) => update('category', category as Category)}>
@@ -153,14 +159,16 @@ export function ComponentForm({
           <Input id="component-part-number" className="font-mono text-[13px]" maxLength={120} value={input.part_number} aria-invalid={Boolean(fieldErrors.part_number)} onChange={(event) => update('part_number', event.currentTarget.value)} />
         </Field>
       </div>
-      {quantityField === 'editable' ? (
+      {quantityField === 'editable' && (
         <div className="grid gap-x-3 gap-y-3.5 sm:grid-cols-2">
           <Field id="component-quantity" label="Quantity" error={fieldErrors.quantity}>
             <Input id="component-quantity" className="font-mono text-[13px]" type="number" min={0} max={100000} step={1} value={input.quantity} aria-invalid={Boolean(fieldErrors.quantity)} onChange={(event) => update('quantity', Number(event.currentTarget.value))} />
           </Field>
-          {locationField}
+          <Field id="component-location" label="Location" error={fieldErrors.location}>
+            <LocationInput id="component-location" value={input.location} invalid={Boolean(fieldErrors.location)} onChange={(location) => update('location', location)} />
+          </Field>
         </div>
-      ) : locationField}
+      )}
       <Field label="Specifications" error={fieldErrors.specs}>
         <SpecsEditor value={input.specs} onChange={(specs) => update('specs', specs)} onValidityChange={setSpecsValid} />
       </Field>
@@ -177,6 +185,12 @@ export function ComponentForm({
       )}
     </form>
   )
+}
+
+function existingComponentIdFrom(error: ApiError): string {
+  if (error.code !== 'component_exists' || typeof error.details !== 'object' || error.details === null) return ''
+  const id = (error.details as { existing_component_id?: unknown }).existing_component_id
+  return typeof id === 'string' ? id : ''
 }
 
 interface FieldProps {

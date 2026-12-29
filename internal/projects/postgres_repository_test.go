@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -246,6 +247,77 @@ func TestTakeAndReturn_MoveStockOnce(t *testing.T) {
 	}
 	if f.stock(board.ID) != 2 || f.stock(led.ID) != 10 {
 		t.Fatalf("stock after repeated return = %d, %d, want 2, 10", f.stock(board.ID), f.stock(led.ID))
+	}
+}
+
+func TestTakeAndReturn_UseTheFullestPlaceFirstAndPutPartsBackWhereTheyWere(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	led, err := f.components.Create(ctx, inventory.ComponentInput{Name: "LED", Category: inventory.CategoryPassive, Quantity: 2, Location: "Shield Kit"})
+	if err != nil {
+		t.Fatalf("create component: %v", err)
+	}
+	if _, err := f.components.AdjustQuantity(ctx, led.ID, "Main Bin", 5); err != nil {
+		t.Fatalf("add a second place: %v", err)
+	}
+	places := func() []inventory.StockLine {
+		t.Helper()
+		component, err := f.components.Get(ctx, led.ID)
+		if err != nil {
+			t.Fatalf("get component: %v", err)
+		}
+		return component.Stock
+	}
+
+	project := f.project("Lamp", map[uuid.UUID]int32{led.ID: 6})
+	taken, err := f.projects.TakeParts(ctx, project.ID, project.Version)
+	if err != nil {
+		t.Fatalf("TakeParts() error = %v", err)
+	}
+	if got, want := partFor(t, taken, led.ID).TakenFrom, []TakenFrom{{"Main Bin", 5}, {"Shield Kit", 1}}; !slices.Equal(got, want) {
+		t.Errorf("taken from = %+v, want %+v", got, want)
+	}
+	if got, want := places(), []inventory.StockLine{{Location: "Shield Kit", Quantity: 1}}; !slices.Equal(got, want) {
+		t.Errorf("stock after take = %+v, want %+v", got, want)
+	}
+
+	// Stock that moved while the project held its parts doesn't change where they go back to.
+	if _, err := f.components.MoveStock(ctx, led.ID, inventory.StockMove{From: "Shield Kit", To: "Desk", Quantity: 1}); err != nil {
+		t.Fatalf("MoveStock() error = %v", err)
+	}
+	returned, err := f.projects.ReturnParts(ctx, project.ID, taken.Version)
+	if err != nil {
+		t.Fatalf("ReturnParts() error = %v", err)
+	}
+	if got := partFor(t, returned, led.ID).TakenFrom; len(got) != 0 {
+		t.Errorf("taken from after return = %+v, want none", got)
+	}
+	want := []inventory.StockLine{{Location: "Main Bin", Quantity: 5}, {Location: "Desk", Quantity: 1}, {Location: "Shield Kit", Quantity: 1}}
+	if got := places(); !slices.Equal(got, want) {
+		t.Errorf("stock after return = %+v, want %+v", got, want)
+	}
+}
+
+func TestTakeParts_EmptyingEveryPlaceKeepsOneToReturnTo(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	board, err := f.components.Create(ctx, inventory.ComponentInput{Name: "Arduino UNO R3", Category: inventory.CategoryMicrocontroller, Quantity: 1, Location: "Main Bin"})
+	if err != nil {
+		t.Fatalf("create component: %v", err)
+	}
+	if _, err := f.components.AdjustQuantity(ctx, board.ID, "Shield Kit", 1); err != nil {
+		t.Fatalf("add a second place: %v", err)
+	}
+	project := f.project("Robot", map[uuid.UUID]int32{board.ID: 2})
+	if _, err := f.projects.TakeParts(ctx, project.ID, project.Version); err != nil {
+		t.Fatalf("TakeParts() error = %v", err)
+	}
+	emptied, err := f.components.Get(ctx, board.ID)
+	if err != nil {
+		t.Fatalf("get component: %v", err)
+	}
+	if want := []inventory.StockLine{{Location: "Shield Kit", Quantity: 0}}; emptied.Quantity != 0 || !slices.Equal(emptied.Stock, want) {
+		t.Errorf("after taking everything = quantity %d, stock %+v; want 0, %+v", emptied.Quantity, emptied.Stock, want)
 	}
 }
 
@@ -594,6 +666,11 @@ func TestAddPartToInventory(t *testing.T) {
 	created, err := f.components.Get(ctx, *converted.ComponentID)
 	if err != nil || created.Quantity != 3 || created.Category != inventory.CategoryActuator {
 		t.Fatalf("created component = %+v, %v", created, err)
+	}
+
+	_, err = f.projects.AddPartToInventory(ctx, project.ID, piezo.ID, AddToInventoryInput{Name: "piezo", Category: inventory.CategoryActuator, Quantity: 1, Version: project.Version})
+	if !errors.As(err, &validationError) || validationError.Fields["name"] == "" {
+		t.Fatalf("adding a part whose name is taken error = %v, want a name validation error", err)
 	}
 
 	// Linking an existing component leaves its stock alone.

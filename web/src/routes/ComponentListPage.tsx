@@ -12,6 +12,7 @@ import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useComponentDrawings } from '@/hooks/useComponentDrawings'
 import { inventorySummaryText } from '@/lib/inventorySummary'
+import { stockBreakdown } from '@/lib/stockPlaces'
 
 /** How many components one page of the list shows. The server allows up to 100. */
 export const componentsPerPage = 25
@@ -222,7 +223,11 @@ interface ComponentRowProps {
   showPicture: boolean
 }
 
+/** The rest are counted, and the cell's tooltip lists them all. */
+const placesShownInRow = 2
+
 function ComponentRow({ component, drawing, showPicture }: ComponentRowProps) {
+  const places = component.stock.map((line) => line.location).filter(Boolean)
   return (
     // `relative` makes the row the box that the name link's overlay stretches across.
     <TableRow className="relative h-[52px] border-row hover:bg-muted/60">
@@ -248,14 +253,27 @@ function ComponentRow({ component, drawing, showPicture }: ComponentRowProps) {
         <span className="block truncate text-[12.5px] text-muted-foreground">
           {component.category}
           {component.part_number && <> · <span className={monoClassName}>{component.part_number}</span></>}
-          {/* The location has its own column from the `sm` breakpoint up. */}
-          {component.location && (
-            <span className="sm:hidden"> · drawer <span className={monoClassName}>{component.location}</span></span>
+          {/* The places have their own column from the `sm` breakpoint up. */}
+          {places.length > 0 && (
+            <span className="sm:hidden">
+              {' · '}<span className={monoClassName}>{places[0]}</span>
+              {places.length > 1 && ` +${places.length - 1}`}
+            </span>
           )}
         </span>
       </TableCell>
-      <TableCell className={`hidden truncate py-0 pr-3.5 pl-1.5 sm:table-cell ${monoClassName}`}>
-        {component.location || <span className="text-muted-foreground">—</span>}
+      <TableCell
+        className={`hidden py-0 pr-3.5 pl-1.5 sm:table-cell ${monoClassName}`}
+        title={places.length > 1 ? stockBreakdown(component.stock) : undefined}
+      >
+        {places.length === 0 ? <span className="text-muted-foreground">—</span> : (
+          <span className="flex gap-1.5">
+            <span className="truncate">{places.slice(0, placesShownInRow).join(' · ')}</span>
+            {places.length > placesShownInRow && (
+              <span className="flex-none text-muted-foreground">+{places.length - placesShownInRow}</span>
+            )}
+          </span>
+        )}
       </TableCell>
       {showPicture && (
         <TableCell className="py-0 pr-2 pl-0">

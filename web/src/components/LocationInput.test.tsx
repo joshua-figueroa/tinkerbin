@@ -17,11 +17,11 @@ const submitted = vi.fn()
 beforeEach(() => {
   submitted.mockReset()
   vi.mocked(listComponents).mockReset().mockResolvedValue([
-    makeComponent({ id: '1', location: 'Yellow Bin' }),
-    makeComponent({ id: '2', location: 'Main Bin' }),
-    makeComponent({ id: '3', location: 'Main Bin' }),
-    makeComponent({ id: '4', location: '' }),
-    makeComponent({ id: '5', location: 'Resurgence' }),
+    makeComponent({ id: '1', stock: [{ location: 'Yellow Bin', quantity: 12 }] }),
+    makeComponent({ id: '2', stock: [{ location: 'Main Bin', quantity: 12 }] }),
+    makeComponent({ id: '3', stock: [{ location: 'Main Bin', quantity: 8 }, { location: 'Shield Kit', quantity: 4 }] }),
+    makeComponent({ id: '4', stock: [{ location: '', quantity: 12 }] }),
+    makeComponent({ id: '5', stock: [{ location: 'Resurgence', quantity: 12 }] }),
   ])
 })
 
@@ -51,7 +51,7 @@ test('lists each existing location once, in order, and fills in the chosen one',
   expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
 
   await userEvent.click(input)
-  await waitFor(() => expect(optionNames()).toEqual(['Main Bin', 'Resurgence', 'Yellow Bin']))
+  await waitFor(() => expect(optionNames()).toEqual(['Main Bin', 'Resurgence', 'Shield Kit', 'Yellow Bin']))
   await userEvent.click(screen.getByRole('option', { name: 'Resurgence' }))
 
   expect(input).toHaveValue('Resurgence')
@@ -62,7 +62,7 @@ test('lists each existing location once, in order, and fills in the chosen one',
 test('offers every location when one is already filled in', async () => {
   const input = await renderLocationInput('Main Bin')
   await userEvent.click(input)
-  await waitFor(() => expect(optionNames()).toEqual(['Main Bin', 'Resurgence', 'Yellow Bin']))
+  await waitFor(() => expect(optionNames()).toEqual(['Main Bin', 'Resurgence', 'Shield Kit', 'Yellow Bin']))
   expect(screen.getByRole('option', { name: 'Main Bin' })).toHaveAttribute('aria-selected', 'true')
 })
 

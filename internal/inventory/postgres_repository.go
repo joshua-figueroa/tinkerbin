@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/joshua-figueroa/tinkerbin/internal/database/sqlcgen"
@@ -33,9 +35,21 @@ func (repository *PostgresRepository) List(ctx context.Context, filter ListFilte
 	if err != nil {
 		return nil, fmt.Errorf("list components: %w", err)
 	}
+	componentIDs := make([]uuid.UUID, 0, len(rows))
+	for _, row := range rows {
+		componentIDs = append(componentIDs, row.ID)
+	}
+	stockRows, err := repository.queries.ListStockForComponents(ctx, componentIDs)
+	if err != nil {
+		return nil, fmt.Errorf("list component stock: %w", err)
+	}
+	stockByComponent := make(map[uuid.UUID][]StockLine, len(rows))
+	for _, stockRow := range stockRows {
+		stockByComponent[stockRow.ComponentID] = append(stockByComponent[stockRow.ComponentID], StockLine{Location: stockRow.Location, Quantity: stockRow.Quantity})
+	}
 	components := make([]Component, 0, len(rows))
 	for _, row := range rows {
-		component, err := componentFromRow(row)
+		component, err := componentFromRow(row, stockByComponent[row.ID])
 		if err != nil {
 			return nil, err
 		}
@@ -72,14 +86,26 @@ func listLimit(requested int32) int32 {
 }
 
 func (repository *PostgresRepository) Get(ctx context.Context, id uuid.UUID) (Component, error) {
-	row, err := repository.queries.GetComponent(ctx, id)
+	return loadComponent(ctx, repository.queries, id)
+}
+
+func loadComponent(ctx context.Context, queries *sqlcgen.Queries, id uuid.UUID) (Component, error) {
+	row, err := queries.GetComponent(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Component{}, ErrNotFound
 	}
 	if err != nil {
 		return Component{}, fmt.Errorf("get component: %w", err)
 	}
-	return componentFromRow(row)
+	stockRows, err := queries.ListStockForComponents(ctx, []uuid.UUID{id})
+	if err != nil {
+		return Component{}, fmt.Errorf("list component stock: %w", err)
+	}
+	stock := make([]StockLine, 0, len(stockRows))
+	for _, stockRow := range stockRows {
+		stock = append(stock, StockLine{Location: stockRow.Location, Quantity: stockRow.Quantity})
+	}
+	return componentFromRow(row, stock)
 }
 
 func (repository *PostgresRepository) Create(ctx context.Context, input ComponentInput) (Component, error) {
@@ -88,20 +114,30 @@ func (repository *PostgresRepository) Create(ctx context.Context, input Componen
 	if err != nil {
 		return Component{}, fmt.Errorf("encode component specs: %w", err)
 	}
-	row, err := repository.queries.CreateComponent(ctx, sqlcgen.CreateComponentParams{
-		Name:         input.Name,
-		Category:     string(input.Category),
-		Manufacturer: input.Manufacturer,
-		PartNumber:   input.PartNumber,
-		Quantity:     input.Quantity,
-		Location:     input.Location,
-		Specs:        specs,
-		Notes:        input.Notes,
+	var created Component
+	err = repository.inTransaction(ctx, func(queries *sqlcgen.Queries) error {
+		row, err := queries.CreateComponent(ctx, sqlcgen.CreateComponentParams{
+			Name:         input.Name,
+			Category:     string(input.Category),
+			Manufacturer: input.Manufacturer,
+			PartNumber:   input.PartNumber,
+			Specs:        specs,
+			Notes:        input.Notes,
+		})
+		if err != nil {
+			return fmt.Errorf("create component: %w", err)
+		}
+		err = queries.AddComponentStock(ctx, sqlcgen.AddComponentStockParams{ComponentID: row.ID, Location: input.Location, Quantity: input.Quantity})
+		if err != nil {
+			return fmt.Errorf("create component stock: %w", err)
+		}
+		created, err = loadComponent(ctx, queries, row.ID)
+		return err
 	})
 	if err != nil {
-		return Component{}, fmt.Errorf("create component: %w", err)
+		return Component{}, repository.nameTakenOr(ctx, input.Name, err)
 	}
-	return componentFromRow(row)
+	return created, nil
 }
 
 func (repository *PostgresRepository) Update(ctx context.Context, id uuid.UUID, input ComponentInput) (Component, error) {
@@ -110,12 +146,11 @@ func (repository *PostgresRepository) Update(ctx context.Context, id uuid.UUID, 
 	if err != nil {
 		return Component{}, fmt.Errorf("encode component specs: %w", err)
 	}
-	row, err := repository.queries.UpdateComponent(ctx, sqlcgen.UpdateComponentParams{
+	_, err = repository.queries.UpdateComponent(ctx, sqlcgen.UpdateComponentParams{
 		Name:         input.Name,
 		Category:     string(input.Category),
 		Manufacturer: input.Manufacturer,
 		PartNumber:   input.PartNumber,
-		Location:     input.Location,
 		Specs:        specs,
 		Notes:        input.Notes,
 		ID:           id,
@@ -124,9 +159,21 @@ func (repository *PostgresRepository) Update(ctx context.Context, id uuid.UUID, 
 		return Component{}, ErrNotFound
 	}
 	if err != nil {
-		return Component{}, fmt.Errorf("update component: %w", err)
+		return Component{}, repository.nameTakenOr(ctx, input.Name, fmt.Errorf("update component: %w", err))
 	}
-	return componentFromRow(row)
+	return loadComponent(ctx, repository.queries, id)
+}
+
+func (repository *PostgresRepository) nameTakenOr(ctx context.Context, name string, err error) error {
+	var postgresError *pgconn.PgError
+	if !errors.As(err, &postgresError) || postgresError.ConstraintName != "components_name_unique_idx" {
+		return err
+	}
+	existingID, lookupErr := repository.queries.GetComponentIDByName(ctx, name)
+	if lookupErr != nil {
+		return fmt.Errorf("find component with the same name: %w", lookupErr)
+	}
+	return &NameTakenError{ExistingID: existingID}
 }
 
 // Delete refuses with ErrInUse while a project holds parts taken from the
@@ -166,25 +213,110 @@ func (repository *PostgresRepository) Delete(ctx context.Context, id uuid.UUID) 
 	return nil
 }
 
-func (repository *PostgresRepository) AdjustQuantity(ctx context.Context, id uuid.UUID, delta int32) (Component, error) {
-	row, err := repository.queries.AdjustComponentQuantity(ctx, sqlcgen.AdjustComponentQuantityParams{Delta: delta, ID: id})
-	if errors.Is(err, pgx.ErrNoRows) {
-		exists, existsErr := repository.queries.ComponentExists(ctx, id)
-		if existsErr != nil {
-			return Component{}, fmt.Errorf("check component after quantity adjustment: %w", existsErr)
+func (repository *PostgresRepository) AdjustQuantity(ctx context.Context, id uuid.UUID, location string, delta int32) (Component, error) {
+	location = strings.TrimSpace(location)
+	return repository.changeStock(ctx, id, func(queries *sqlcgen.Queries, total int32) error {
+		if delta > 0 {
+			if total+delta > MaxQuantity {
+				return ErrInsufficientQuantity
+			}
+			err := queries.AddComponentStock(ctx, sqlcgen.AddComponentStockParams{ComponentID: id, Location: location, Quantity: delta})
+			if err != nil {
+				return fmt.Errorf("add component stock: %w", err)
+			}
+			return nil
 		}
-		if !exists {
-			return Component{}, ErrNotFound
-		}
-		return Component{}, ErrInsufficientQuantity
-	}
-	if err != nil {
-		return Component{}, fmt.Errorf("adjust component quantity: %w", err)
-	}
-	return componentFromRow(row)
+		return takeStock(ctx, queries, id, location, -delta)
+	})
 }
 
-func componentFromRow(row sqlcgen.Component) (Component, error) {
+func (repository *PostgresRepository) MoveStock(ctx context.Context, id uuid.UUID, move StockMove) (Component, error) {
+	move = move.Normalized()
+	return repository.changeStock(ctx, id, func(queries *sqlcgen.Queries, _ int32) error {
+		stockRows, err := queries.ListStockForComponents(ctx, []uuid.UUID{id})
+		if err != nil {
+			return fmt.Errorf("list component stock: %w", err)
+		}
+		for _, stockRow := range stockRows {
+			if stockRow.Location != move.From {
+				continue
+			}
+			if stockRow.Quantity == 0 {
+				err := queries.RenameComponentStockLocation(ctx, sqlcgen.RenameComponentStockLocationParams{
+					NewLocation: move.To, ComponentID: id, Location: move.From,
+				})
+				if err != nil {
+					return fmt.Errorf("rename component stock location: %w", err)
+				}
+				return nil
+			}
+			if move.Quantity < 1 {
+				return &ValidationError{Fields: map[string]string{"quantity": "must be at least 1"}}
+			}
+			if err := takeStock(ctx, queries, id, move.From, move.Quantity); err != nil {
+				return err
+			}
+			err := queries.AddComponentStock(ctx, sqlcgen.AddComponentStockParams{ComponentID: id, Location: move.To, Quantity: move.Quantity})
+			if err != nil {
+				return fmt.Errorf("add moved component stock: %w", err)
+			}
+			return nil
+		}
+		return &ValidationError{Fields: map[string]string{"from": "is not a place this component is in"}}
+	})
+}
+
+func takeStock(ctx context.Context, queries *sqlcgen.Queries, id uuid.UUID, location string, quantity int32) error {
+	taken, err := queries.TakeComponentStock(ctx, sqlcgen.TakeComponentStockParams{Quantity: quantity, ComponentID: id, Location: location})
+	if err != nil {
+		return fmt.Errorf("take component stock: %w", err)
+	}
+	if taken == 0 {
+		return ErrInsufficientQuantity
+	}
+	return nil
+}
+
+// change runs with the component locked and is given the total in stock.
+func (repository *PostgresRepository) changeStock(ctx context.Context, id uuid.UUID, change func(queries *sqlcgen.Queries, total int32) error) (Component, error) {
+	var component Component
+	err := repository.inTransaction(ctx, func(queries *sqlcgen.Queries) error {
+		locked, err := queries.LockComponent(ctx, id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("lock component: %w", err)
+		}
+		if err := change(queries, locked.Quantity); err != nil {
+			return err
+		}
+		if err := queries.PruneEmptyComponentStock(ctx, id); err != nil {
+			return fmt.Errorf("prune empty component stock: %w", err)
+		}
+		component, err = loadComponent(ctx, queries, id)
+		return err
+	})
+	return component, err
+}
+
+func (repository *PostgresRepository) inTransaction(ctx context.Context, work func(*sqlcgen.Queries) error) error {
+	transaction, err := repository.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin component transaction: %w", err)
+	}
+	// Rollback after a successful commit is a no-op.
+	defer func() { _ = transaction.Rollback(context.WithoutCancel(ctx)) }()
+	if err := work(repository.queries.WithTx(transaction)); err != nil {
+		return err
+	}
+	if err := transaction.Commit(ctx); err != nil {
+		return fmt.Errorf("commit component transaction: %w", err)
+	}
+	return nil
+}
+
+func componentFromRow(row sqlcgen.Component, stock []StockLine) (Component, error) {
 	var specs map[string]any
 	if err := json.Unmarshal(row.Specs, &specs); err != nil {
 		return Component{}, fmt.Errorf("decode component specs: %w", err)
@@ -199,7 +331,7 @@ func componentFromRow(row sqlcgen.Component) (Component, error) {
 		Manufacturer: row.Manufacturer,
 		PartNumber:   row.PartNumber,
 		Quantity:     row.Quantity,
-		Location:     row.Location,
+		Stock:        stock,
 		Specs:        specs,
 		Notes:        row.Notes,
 		CreatedAt:    row.CreatedAt.Time.UTC(),

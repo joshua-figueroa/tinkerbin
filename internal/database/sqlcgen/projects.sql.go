@@ -12,26 +12,29 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const addProjectPartSource = `-- name: AddProjectPartSource :exec
+insert into project_part_sources (project_part_id, location, quantity)
+values ($1, $2, $3)
+on conflict (project_part_id, location) do update set quantity = project_part_sources.quantity + excluded.quantity
+`
+
+type AddProjectPartSourceParams struct {
+	ProjectPartID uuid.UUID
+	Location      string
+	Quantity      int32
+}
+
+func (q *Queries) AddProjectPartSource(ctx context.Context, arg AddProjectPartSourceParams) error {
+	_, err := q.db.Exec(ctx, addProjectPartSource, arg.ProjectPartID, arg.Location, arg.Quantity)
+	return err
+}
+
 const bumpProjectVersion = `-- name: BumpProjectVersion :exec
 update projects set version = version + 1, updated_at = now() where id = $1
 `
 
 func (q *Queries) BumpProjectVersion(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, bumpProjectVersion, id)
-	return err
-}
-
-const changeComponentStock = `-- name: ChangeComponentStock :exec
-update components set quantity = quantity + $1::integer, updated_at = now() where id = $2
-`
-
-type ChangeComponentStockParams struct {
-	Delta int32
-	ID    uuid.UUID
-}
-
-func (q *Queries) ChangeComponentStock(ctx context.Context, arg ChangeComponentStockParams) error {
-	_, err := q.db.Exec(ctx, changeComponentStock, arg.Delta, arg.ID)
 	return err
 }
 
@@ -120,6 +123,15 @@ func (q *Queries) DeleteProjectPart(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
+const deleteProjectPartSources = `-- name: DeleteProjectPartSources :exec
+delete from project_part_sources where project_part_id = $1
+`
+
+func (q *Queries) DeleteProjectPartSources(ctx context.Context, projectPartID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteProjectPartSources, projectPartID)
+	return err
+}
+
 const getProject = `-- name: GetProject :one
 select id, title, description, difficulty, status, notes, version, created_at, updated_at, diagram, code, code_filename, wiring_from_ai_draft, code_from_ai_draft from projects where id = $1
 `
@@ -159,6 +171,34 @@ type LinkProjectPartToComponentParams struct {
 func (q *Queries) LinkProjectPartToComponent(ctx context.Context, arg LinkProjectPartToComponentParams) error {
 	_, err := q.db.Exec(ctx, linkProjectPartToComponent, arg.ComponentID, arg.Name, arg.ID)
 	return err
+}
+
+const listProjectPartSources = `-- name: ListProjectPartSources :many
+select project_part_sources.project_part_id, project_part_sources.location, project_part_sources.quantity
+from project_part_sources
+join project_parts on project_parts.id = project_part_sources.project_part_id
+where project_parts.project_id = $1
+order by project_part_sources.quantity desc, project_part_sources.location
+`
+
+func (q *Queries) ListProjectPartSources(ctx context.Context, projectID uuid.UUID) ([]ProjectPartSource, error) {
+	rows, err := q.db.Query(ctx, listProjectPartSources, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ProjectPartSource
+	for rows.Next() {
+		var i ProjectPartSource
+		if err := rows.Scan(&i.ProjectPartID, &i.Location, &i.Quantity); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listProjectParts = `-- name: ListProjectParts :many

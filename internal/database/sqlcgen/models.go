@@ -25,7 +25,6 @@ type Component struct {
 	Manufacturer string
 	PartNumber   string
 	Quantity     int32
-	Location     string
 	Specs        []byte
 	Notes        string
 	CreatedAt    pgtype.Timestamptz
@@ -40,6 +39,19 @@ type ComponentDrawing struct {
 	Width       float64
 	Height      float64
 	Pins        []byte
+	CreatedAt   pgtype.Timestamptz
+}
+
+type ComponentMerge struct {
+	MergedID uuid.UUID
+	KeptID   interface{}
+}
+
+type ComponentStock struct {
+	ID          uuid.UUID
+	ComponentID uuid.UUID
+	Location    string
+	Quantity    int32
 	CreatedAt   pgtype.Timestamptz
 }
 
@@ -75,4 +87,16 @@ type ProjectPart struct {
 	QuantityNeeded int32
 	QuantityTaken  int32
 	CreatedAt      pgtype.Timestamptz
+}
+
+type ProjectPartMerge struct {
+	MergedPartID    uuid.UUID
+	KeptPartID      interface{}
+	KeptComponentID interface{}
+}
+
+type ProjectPartSource struct {
+	ProjectPartID uuid.UUID
+	Location      string
+	Quantity      int32
 }
