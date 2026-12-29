@@ -8,6 +8,8 @@ export interface ArrangeablePart {
   footprint: Box
   /** Empty for a box, whose pins move to face their wires. */
   pins: PinPosition[]
+  /** Parts stacked on this one, such as a shield. They move with it. */
+  riders?: ArrangeablePart[]
 }
 
 /** For each part, how many wires join it to each other part. */
@@ -26,7 +28,8 @@ const gridStep = 10
 const sidesByPreference: PinSide[] = ['right', 'left', 'bottom', 'top']
 
 /** How far to move each part to tidy the diagram. Parts that can stay where they are are left out. */
-export function arrangeParts(parts: ArrangeablePart[], wires: DiagramWire[]): Map<string, Point> {
+export function arrangeParts(separateParts: ArrangeablePart[], wires: DiagramWire[]): Map<string, Point> {
+  const parts = separateParts.map((part) => ({ ...part, footprint: areaOf(membersOf(part)) }))
   const links = linksBetween(parts, wires)
   const placed: ArrangeablePart[] = []
   for (const group of groupsOf(parts, links)) {
@@ -43,17 +46,23 @@ export function arrangeParts(parts: ArrangeablePart[], wires: DiagramWire[]): Ma
 
   const shifts = new Map<string, Point>()
   // The first one placed is what the rest are arranged around, so it stays.
-  for (const { id, footprint } of placed.slice(1)) {
-    const before = parts.find((part) => part.id === id)?.footprint ?? footprint
+  for (const part of placed.slice(1)) {
+    const { footprint } = part
+    const before = parts.find((candidate) => candidate.id === part.id)?.footprint ?? footprint
     const shift = { x: onGrid(footprint.left) - before.left, y: onGrid(footprint.top) - before.top }
     // Positions are saved as whole pixels, so a smaller shift would come back on every run.
-    if (Math.abs(shift.x) >= 1 || Math.abs(shift.y) >= 1) shifts.set(id, shift)
+    if (Math.abs(shift.x) < 1 && Math.abs(shift.y) < 1) continue
+    for (const member of membersOf(part)) shifts.set(member.id, shift)
   }
   return shifts
 }
 
+function membersOf(part: ArrangeablePart): ArrangeablePart[] {
+  return [part, ...(part.riders ?? [])]
+}
+
 function linksBetween(parts: ArrangeablePart[], wires: DiagramWire[]): Links {
-  const byId = new Map(parts.map((part) => [part.id, part]))
+  const byId = new Map(parts.flatMap((part) => membersOf(part).map((member) => [member.id, part])))
   const links: Links = new Map(parts.map((part) => [part, new Map()]))
   for (const wire of wires) {
     const from = byId.get(wire.from.partId)
@@ -181,11 +190,11 @@ function firstLines(hub: ArrangeablePart, neighbours: ArrangeablePart[], wires: 
 
 /** Nearly everything shares power and ground, so they only count for a part that uses nothing else. */
 function averageHubPin(hub: ArrangeablePart, part: ArrangeablePart, wires: DiagramWire[]): Point | null {
-  const names = wires.flatMap(({ from, to }) => {
-    if (from.partId === hub.id && to.partId === part.id) return [from.pin]
-    return to.partId === hub.id && from.partId === part.id ? [to.pin] : []
+  const holds = (unit: ArrangeablePart, partId: string) => membersOf(unit).some((member) => member.id === partId)
+  const pins = wires.flatMap(({ from, to }) => {
+    const end = holds(hub, from.partId) && holds(part, to.partId) ? from : holds(hub, to.partId) && holds(part, from.partId) ? to : null
+    return membersOf(hub).find((member) => member.id === end?.partId)?.pins.find((pin) => pin.name === end?.pin) ?? []
   })
-  const pins = names.flatMap((name) => hub.pins.find((pin) => pin.name === name) ?? [])
   const signals = pins.filter((pin) => !isSupplyPin(pin.name))
   const counted = signals.length > 0 ? signals : pins
   if (counted.length === 0) return null

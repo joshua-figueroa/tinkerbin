@@ -115,6 +115,59 @@ describe.each(Object.entries(diagrams))('beautifying %s', (_name, value) => {
   })
 })
 
+describe('beautifying a shield stacked on a board', () => {
+  const shield = makeDrawing({ component_id: 'shield', width: 150, height: 120, pins: [{ name: 'M1', x: 2, y: 60 }, { name: '5V', x: 75, y: 118 }] })
+  const stackSources: PlacementSources = { ...sources, drawings: new Map([['board', board], ['shield', shield]]) }
+  const onBoard = { id: 'shield', type: 'custom-shield', left: 47, top: 43, attrs: { component: 'shield' } }
+  const others = [box('ctrl'), uno, onBoard, box('motor'), box('a'), box('b'), box('c')]
+  const wires = [['ctrl:1', 'a:1', ''], ['ctrl:2', 'b:1', ''], ['ctrl:3', 'c:1', ''], ['ctrl:4', 'uno:2', ''], ['shield:M1', 'motor:+', 'red']]
+  const run = (text: string) => applyArrangement(text, beautify(read(text), stackSources))
+  const partsOf = (text: string) => Object.fromEntries(read(text).parts.map((part) => [part.id, part]))
+
+  it('keeps the shield where it is on the board and moves the two together', () => {
+    const text = JSON.stringify({ parts: others, connections: wires })
+    const result = run(text)
+    const { uno: movedBoard, shield: movedShield } = partsOf(result)
+    expect(movedBoard.left).not.toBe(7)
+    expect([movedShield.left - movedBoard.left, movedShield.top - movedBoard.top]).toEqual([40, 40])
+    expect(run(result)).toBe(result)
+  })
+
+  it('routes a wire from the shield out past the board under it', () => {
+    const result = run(JSON.stringify({ parts: others, connections: wires }))
+    const items = placeParts(read(result), stackSources)
+    const wire = read(result).wires[4]
+    const points = wirePoints(pinOf(items, 'shield', 'M1'), pinOf(items, 'motor', '+'), wire.instructions)
+    for (const [a, b] of legs(points)) expect(Math.min(Math.abs(a.x - b.x), Math.abs(a.y - b.y))).toBeLessThan(0.05)
+    const boardBox = footprintOf(items.find((item) => item.part.id === 'uno') as PlacedPart)
+    for (const leg of legs(points).slice(1)) expect(crosses(leg, boardBox)).toBe(false)
+  })
+
+  it('takes a part off the board when a wire joins the two', () => {
+    const result = run(JSON.stringify({ parts: others, connections: [...wires, ['shield:5V', 'uno:5V', 'red']] }))
+    const [boardBox, shieldBox] = ['uno', 'shield'].map((id) => footprintOf(placeParts(read(result), stackSources).find((item) => item.part.id === id) as PlacedPart))
+    expect(overlap(boardBox, shieldBox)).toBe(false)
+  })
+
+  it.each([['before', 0], ['after', 3]])('takes a part off the shield when a wire joins it to the board, listed %s them', (_where, place) => {
+    const sensor = makeDrawing({ component_id: 'sensor', width: 60, height: 50, pins: [{ name: 'OUT', x: 30, y: 48 }] })
+    const withSensor = { ...stackSources, drawings: new Map([...stackSources.drawings, ['sensor', sensor]]) }
+    const onShield = { id: 'sensor', type: 'custom-sensor', left: 60, top: 60, attrs: { component: 'sensor' } }
+    const text = JSON.stringify({ parts: others.toSpliced(place, 0, onShield), connections: [...wires, ['sensor:OUT', 'uno:3', 'green']] })
+    const result = applyArrangement(text, beautify(read(text), withSensor))
+    const { uno: movedBoard, shield: movedShield } = partsOf(result)
+    expect([movedShield.left - movedBoard.left, movedShield.top - movedBoard.top]).toEqual([40, 40])
+    const [boardBox, sensorBox] = ['uno', 'sensor'].map((id) => footprintOf(placeParts(read(result), withSensor).find((item) => item.part.id === id) as PlacedPart))
+    expect(overlap(boardBox, sensorBox)).toBe(false)
+  })
+
+  it('does not take a box lying on a board for a shield', () => {
+    const result = run(JSON.stringify({ parts: [uno, box('spare', { left: 60, top: 60 }), box('led')], connections: [['uno:13', 'led:A', '']] }))
+    const [boardBox, spareBox] = ['uno', 'spare'].map((id) => footprintOf(placeParts(read(result), stackSources).find((item) => item.part.id === id) as PlacedPart))
+    expect(overlap(boardBox, spareBox)).toBe(false)
+  })
+})
+
 describe('beautify', () => {
   it('takes a wire straight out past the names of unknown pins, not across the pins beside it', () => {
     const text = JSON.stringify({ parts: [uno, box('led')], connections: [['uno:A1', 'led:A', 'green'], ...['W', 'X', 'Y', 'Z'].map((pin) => [`uno:${pin}`, `led:${pin}`, 'red'])] })

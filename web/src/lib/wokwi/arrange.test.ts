@@ -151,6 +151,27 @@ describe('arrangeParts', () => {
     expect(arrangeParts(moved(parts, wires), wires)).toEqual(new Map())
   })
 
+  describe('with a shield stacked on a board', () => {
+    const shield = part('shield', { left: 300, top: 320, width: 150, height: 120 }, { M1: [0, 60] })
+    const mega = { ...part('mega', { left: 310, top: 300, width: 300, height: 200 }, { A0: [150, 195] }), riders: [shield] }
+
+    it('arranges around the two as one part, going by the pins of both', () => {
+      const result = after([mega, part('motor'), part('sensor')], [wire('shield:M1', 'motor:+'), wire('motor:-', 'shield:M1'), wire('mega:A0', 'sensor:S')])
+      expect(result.motor.right).toBeLessThan(300)
+      expect(result.sensor.top).toBeGreaterThan(500)
+    })
+
+    it('moves the two together', () => {
+      const shifts = arrangeParts([part('first'), mega], [])
+      expect(shifts.get('mega')).toBeDefined()
+      expect(shifts.get('shield')).toEqual(shifts.get('mega'))
+    })
+
+    it('does not count a wire between the two', () => {
+      expect(arrangeParts([mega], [wire('shield:M1', 'mega:A0')])).toEqual(new Map())
+    })
+  })
+
   it('has nothing to move without parts', () => {
     expect(arrangeParts([], [])).toEqual(new Map())
   })
