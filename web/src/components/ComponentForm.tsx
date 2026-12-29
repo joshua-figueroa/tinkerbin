@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { ApiError } from '@/api/client'
@@ -29,8 +29,7 @@ interface ComponentFormProps {
    * supplies its own `<button type="submit" form={formId}>`.
    */
   submitPlacement: 'inline' | 'external'
-  /** Lets a page with an external submit button show the saving state. */
-  onPendingChange?: (pending: boolean) => void
+  autoFocusName?: boolean
 }
 
 function emptyInput(): ComponentInput {
@@ -54,7 +53,7 @@ export function ComponentForm({
   formId,
   quantityField,
   submitPlacement,
-  onPendingChange,
+  autoFocusName = false,
 }: ComponentFormProps) {
   const [input, setInput] = useState<ComponentInput>(() => initial ?? emptyInput())
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
@@ -62,8 +61,6 @@ export function ComponentForm({
   const [existingComponentId, setExistingComponentId] = useState('')
   const [specsValid, setSpecsValid] = useState(true)
   const [pending, setPending] = useState(false)
-
-  useEffect(() => onPendingChange?.(pending), [pending, onPendingChange])
 
   function update<K extends keyof ComponentInput>(field: K, value: ComponentInput[K]) {
     setInput((current) => ({ ...current, [field]: value }))
@@ -113,6 +110,7 @@ export function ComponentForm({
       <Field id="component-name" label="Name" error={fieldErrors.name}>
         <Input
           autoComplete="off"
+          autoFocus={autoFocusName}
           id="component-name"
           maxLength={120}
           required

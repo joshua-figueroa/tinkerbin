@@ -8,7 +8,7 @@ import { ThemeSwitcher } from './components/ThemeSwitcher'
 import { Button } from './components/ui/button'
 import { rememberComponentListSearch } from './lib/componentListReturn'
 import { ComponentListPage } from './routes/ComponentListPage'
-import { EditComponentPage } from './routes/EditComponentPage'
+import { ComponentPage } from './routes/ComponentPage'
 import { NewComponentPage } from './routes/NewComponentPage'
 import { IdeasPage } from './routes/IdeasPage'
 import { ProjectPage } from './routes/ProjectPage'
@@ -105,12 +105,12 @@ const newComponentRoute = createRoute({
   component: NewComponentPage,
 })
 
-const editComponentRoute = createRoute({
+const componentRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/components/$componentId',
-  component: function EditComponentRoute() {
-    const { componentId } = editComponentRoute.useParams()
-    return <EditComponentPage componentId={componentId} />
+  component: function ComponentRoute() {
+    const { componentId } = componentRoute.useParams()
+    return <ComponentPage key={componentId} componentId={componentId} />
   },
 })
 
@@ -143,7 +143,7 @@ const settingsRoute = createRoute({
 })
 
 const routeTree = rootRoute.addChildren([
-  indexRoute, componentsRoute, newComponentRoute, editComponentRoute, ideasRoute, projectsRoute, projectRoute, settingsRoute,
+  indexRoute, componentsRoute, newComponentRoute, componentRoute, ideasRoute, projectsRoute, projectRoute, settingsRoute,
 ])
 
 export function createAppRouter(history?: RouterHistory) {

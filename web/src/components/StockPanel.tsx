@@ -46,87 +46,97 @@ export function StockPanel({ component }: StockPanelProps) {
   }
 
   return (
-    <aside className="rounded-lg border border-border bg-card p-3.5" aria-labelledby="stock-panel-title">
-      <h2 className="text-[13px] leading-none font-semibold text-muted-foreground" id="stock-panel-title">In stock</h2>
-      <p className="mt-3 mb-0.5 font-mono text-[58px] leading-none font-medium tracking-[-0.04em]" aria-live="polite">
-        {component.quantity}
-      </p>
-      <ul className="mt-3 space-y-3">
-        {component.stock.map((line) => {
-          const name = placeName(line.location)
-          return (
-            <li key={line.location} data-testid="stock-place">
-              <p className="flex items-baseline justify-between gap-2">
-                <span className={line.location ? `wrap-break-word ${monoClassName}` : 'text-[13px] text-muted-foreground'}>{name}</span>
-                {severalPlaces && <span className={`${monoClassName} font-medium`}>{line.quantity}</span>}
-              </p>
-              {openForm?.kind === 'move' && openForm.from === line.location ? (
-                <MoveForm
-                  line={line}
-                  pending={mutation.isPending}
-                  onCancel={() => setOpenForm(undefined)}
-                  onSubmit={(to, quantity) => void changeStock(() => moveStock(component.id, { from: line.location, to, quantity }))}
-                />
-              ) : (
-                <div className="mt-1.5 grid grid-cols-[1fr_1fr_auto] gap-1.5">
-                  <Button
-                    className="h-10 text-[17px]"
-                    type="button"
-                    variant="outline"
-                    disabled={mutation.isPending || line.quantity === 0}
-                    onClick={() => void changeStock(() => adjustQuantity(component.id, line.location, -1))}
-                    aria-label={`Decrease quantity in ${name}`}
-                  >
-                    −
-                  </Button>
-                  <Button
-                    className="h-10 text-[17px]"
-                    type="button"
-                    variant="outline"
-                    disabled={mutation.isPending}
-                    onClick={() => void changeStock(() => adjustQuantity(component.id, line.location, 1))}
-                    aria-label={`Increase quantity in ${name}`}
-                  >
-                    +
-                  </Button>
-                  <Button
-                    className="h-10 px-2.5"
-                    type="button"
-                    variant="outline"
-                    disabled={mutation.isPending}
-                    onClick={() => { setMessage(''); setOpenForm({ kind: 'move', from: line.location }) }}
-                    aria-label={`Move stock out of ${name}`}
-                  >
-                    Move
-                  </Button>
-                </div>
-              )}
-            </li>
-          )
-        })}
-      </ul>
-      <div className="mt-3 border-t border-border pt-3">
-        {openForm?.kind === 'add' ? (
-          <AddPlaceForm
-            pending={mutation.isPending}
-            onCancel={() => setOpenForm(undefined)}
-            onSubmit={(location, quantity) => void changeStock(() => adjustQuantity(component.id, location, quantity))}
-          />
-        ) : (
-          <Button
-            className="w-full"
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={mutation.isPending}
-            onClick={() => { setMessage(''); setOpenForm({ kind: 'add' }) }}
-          >
-            Add a place
-          </Button>
-        )}
+    <aside className="rounded-lg border border-border bg-card px-4 py-3.5" aria-labelledby="stock-panel-title">
+      <div className="grid gap-x-6 gap-y-3 sm:grid-cols-[auto_minmax(0,1fr)]">
+        <div>
+          <h2 className="text-[13px] leading-none font-semibold text-muted-foreground" id="stock-panel-title">In stock</h2>
+          <p className="mt-3 font-mono text-[58px] leading-none font-medium tracking-[-0.04em]" aria-live="polite">
+            {component.quantity}
+          </p>
+        </div>
+        <div className="sm:border-l sm:border-row sm:pl-6">
+          <ul className="space-y-2.5">
+            {component.stock.map((line) => {
+              const name = placeName(line.location)
+              const moving = openForm?.kind === 'move' && openForm.from === line.location
+              return (
+                <li key={line.location} data-testid="stock-place">
+                  <div className="flex items-center gap-3">
+                    <p className="flex min-w-0 flex-1 items-baseline justify-between gap-2">
+                      <span className={line.location ? `min-w-0 wrap-anywhere ${monoClassName}` : 'text-[13px] text-muted-foreground'}>{name}</span>
+                      {severalPlaces && <span className={`${monoClassName} font-medium`}>{line.quantity}</span>}
+                    </p>
+                    {!moving && (
+                      <div className="flex flex-none gap-1.5">
+                        <Button
+                          className="h-10 w-11 text-[17px]"
+                          type="button"
+                          variant="outline"
+                          disabled={mutation.isPending || line.quantity === 0}
+                          onClick={() => void changeStock(() => adjustQuantity(component.id, line.location, -1))}
+                          aria-label={`Decrease quantity in ${name}`}
+                        >
+                          −
+                        </Button>
+                        <Button
+                          className="h-10 w-11 text-[17px]"
+                          type="button"
+                          variant="outline"
+                          disabled={mutation.isPending}
+                          onClick={() => void changeStock(() => adjustQuantity(component.id, line.location, 1))}
+                          aria-label={`Increase quantity in ${name}`}
+                        >
+                          +
+                        </Button>
+                        <Button
+                          className="h-10 px-2.5"
+                          type="button"
+                          variant="outline"
+                          disabled={mutation.isPending}
+                          onClick={() => { setMessage(''); setOpenForm({ kind: 'move', from: line.location }) }}
+                          aria-label={`Move stock out of ${name}`}
+                        >
+                          Move
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                  {moving && (
+                    <MoveForm
+                      line={line}
+                      pending={mutation.isPending}
+                      onCancel={() => setOpenForm(undefined)}
+                      onSubmit={(to, quantity) => void changeStock(() => moveStock(component.id, { from: line.location, to, quantity }))}
+                    />
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+          <div className="mt-2.5">
+            {openForm?.kind === 'add' ? (
+              <AddPlaceForm
+                pending={mutation.isPending}
+                onCancel={() => setOpenForm(undefined)}
+                onSubmit={(location, quantity) => void changeStock(() => adjustQuantity(component.id, location, quantity))}
+              />
+            ) : (
+              <Button
+                className="px-0"
+                type="button"
+                variant="link"
+                size="sm"
+                disabled={mutation.isPending}
+                onClick={() => { setMessage(''); setOpenForm({ kind: 'add' }) }}
+              >
+                Add a place
+              </Button>
+            )}
+          </div>
+          {mutation.isPending && <LoadingStatus label="Updating stock…" className="mt-1.5 text-[13px]" />}
+          {message && <p className="mt-1.5 text-[13px] text-destructive" role="alert">{message}</p>}
+        </div>
       </div>
-      {mutation.isPending && <LoadingStatus label="Updating stock…" className="mt-2.5 text-[13px]" />}
-      {message && <p className="mt-2.5 text-[13px] text-destructive" role="alert">{message}</p>}
     </aside>
   )
 }
@@ -159,7 +169,7 @@ function MoveForm({ line, pending, onCancel, onSubmit }: MoveFormProps) {
   }
 
   return (
-    <form className="mt-1.5 space-y-2" onSubmit={submit}>
+    <form className="mt-1.5 max-w-xs space-y-2" onSubmit={submit}>
       <div>
         <Label className={fieldLabelClassName} htmlFor="stock-move-to">Move to</Label>
         <LocationInput id="stock-move-to" value={to} onChange={setTo} />
@@ -205,7 +215,7 @@ function AddPlaceForm({ pending, onCancel, onSubmit }: AddPlaceFormProps) {
   }
 
   return (
-    <form className="space-y-2" onSubmit={submit}>
+    <form className="max-w-xs space-y-2" onSubmit={submit}>
       <div>
         <Label className={fieldLabelClassName} htmlFor="stock-add-location">Location</Label>
         <LocationInput id="stock-add-location" value={location} onChange={setLocation} />

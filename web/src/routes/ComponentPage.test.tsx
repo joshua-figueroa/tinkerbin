@@ -4,7 +4,7 @@ import { beforeEach, expect, test, vi } from 'vitest'
 import { adjustQuantity, ApiError, deleteComponent, getComponent, listCategories, listComponentProjects, listComponents, updateComponent } from '@/api/client'
 import { makeComponent } from '@/test/fixtures'
 import { renderWithProviders } from '@/test/renderWithProviders'
-import { EditComponentPage } from './EditComponentPage'
+import { ComponentPage } from './ComponentPage'
 
 vi.mock('@/api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/client')>()),
@@ -31,12 +31,70 @@ beforeEach(() => {
   vi.mocked(listComponentProjects).mockReset().mockResolvedValue([])
 })
 
-async function renderEditPage() {
-  renderWithProviders(<EditComponentPage componentId={sensor.id} />)
-  return screen.findByRole('heading', { level: 1, name: 'Ultrasonic distance sensor' })
+async function renderPage() {
+  renderWithProviders(<ComponentPage componentId={sensor.id} />)
+  return screen.findByRole('heading', { level: 1, name: sensor.name })
 }
 
-test('titles the page with the component name and leaves stock to the stock panel', async () => {
+async function renderEditPage() {
+  await renderPage()
+  await userEvent.click(screen.getByRole('button', { name: 'Edit details' }))
+}
+
+test('opens as something to read, with only the details that are filled in', async () => {
+  vi.mocked(getComponent).mockResolvedValue({ ...sensor, manufacturer: '', specs: { voltage: '5V', pins: 4 }, notes: 'Needs a level shifter.' })
+  await renderPage()
+
+  expect(screen.getByText('HC-SR04')).toBeInTheDocument()
+  expect(screen.queryByText('Elecfreaks')).not.toBeInTheDocument()
+  expect(screen.getAllByRole('term').map((term) => term.textContent)).toEqual(['voltage', 'pins'])
+  expect(screen.getAllByRole('definition').map((definition) => definition.textContent)).toEqual(['5V', '4'])
+  expect(screen.getByText('Needs a level shifter.')).toBeInTheDocument()
+  expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Delete component' })).not.toBeInTheDocument()
+})
+
+test('says so when there are no specifications or notes', async () => {
+  await renderPage()
+  expect(screen.getByText(/No specifications or notes yet/)).toBeInTheDocument()
+})
+
+test('shows the saved details on the same page', async () => {
+  vi.mocked(updateComponent).mockResolvedValue({ ...sensor, name: 'Distance sensor', notes: 'Works to 4 m.' })
+  await renderEditPage()
+  await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+
+  expect(await screen.findByRole('heading', { level: 1, name: 'Distance sensor' })).toBeInTheDocument()
+  expect(await screen.findByText('Works to 4 m.')).toBeInTheDocument()
+  expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Edit details' })).toHaveFocus()
+
+  await userEvent.click(screen.getByRole('button', { name: 'Edit details' }))
+  expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled()
+})
+
+test('forgets unsaved details on cancel', async () => {
+  await renderEditPage()
+  expect(screen.getByRole('textbox', { name: 'Name' })).toHaveFocus()
+  await userEvent.type(screen.getByRole('textbox', { name: 'Notes' }), 'Never mind')
+  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  expect(screen.queryByText('Never mind')).not.toBeInTheDocument()
+
+  await userEvent.click(screen.getByRole('button', { name: 'Edit details' }))
+  expect(screen.getByRole('textbox', { name: 'Notes' })).toHaveValue('')
+  expect(updateComponent).not.toHaveBeenCalled()
+})
+
+test('keeps unsaved details when the stock changes', async () => {
+  vi.mocked(adjustQuantity).mockResolvedValue({ ...sensor, quantity: 13, stock: [{ location: 'B1', quantity: 13 }] })
+  await renderEditPage()
+  await userEvent.type(screen.getByRole('textbox', { name: 'Notes' }), 'Half written')
+  await userEvent.click(screen.getByRole('button', { name: 'Increase quantity in B1' }))
+  expect(await screen.findByText('13')).toBeInTheDocument()
+  expect(screen.getByRole('textbox', { name: 'Notes' })).toHaveValue('Half written')
+})
+
+test('leaves stock out of the details form', async () => {
   await renderEditPage()
   expect(screen.queryByRole('spinbutton', { name: 'Quantity' })).not.toBeInTheDocument()
   expect(screen.queryByLabelText('Quantity')).not.toBeInTheDocument()
@@ -74,7 +132,7 @@ test('links to the component that already has the name', async () => {
 
 test('the stock buttons still change the count shown', async () => {
   vi.mocked(adjustQuantity).mockResolvedValue({ ...sensor, quantity: 13, stock: [{ location: 'B1', quantity: 13 }] })
-  await renderEditPage()
+  await renderPage()
   await userEvent.click(screen.getByRole('button', { name: 'Increase quantity in B1' }))
   expect(await screen.findByText('13')).toBeInTheDocument()
   expect(adjustQuantity).toHaveBeenCalledWith(sensor.id, 'B1', 1)
@@ -82,7 +140,7 @@ test('the stock buttons still change the count shown', async () => {
 
 test('adds stock in a place chosen from the ones already in use', async () => {
   vi.mocked(adjustQuantity).mockResolvedValue(sensor)
-  await renderEditPage()
+  await renderPage()
   await userEvent.click(screen.getByRole('button', { name: 'Add a place' }))
   await userEvent.click(screen.getByRole('combobox', { name: 'Location' }))
   await userEvent.click(await screen.findByRole('option', { name: 'Main Bin' }))

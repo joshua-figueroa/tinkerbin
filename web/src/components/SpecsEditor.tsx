@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { specValueText } from '@/lib/specValues'
 
 interface SpecRow {
   id: number
@@ -13,12 +14,6 @@ interface SpecsEditorProps {
   value: Record<string, unknown>
   onChange: (value: Record<string, unknown>) => void
   onValidityChange?: (valid: boolean) => void
-}
-
-function displayValue(value: unknown): string {
-  if (typeof value === 'string') return value
-  if (typeof value === 'number' || typeof value === 'boolean') return String(value)
-  return JSON.stringify(value) ?? ''
 }
 
 function parsedValue(value: string): unknown {
@@ -43,7 +38,7 @@ function duplicateKeys(rows: SpecRow[]): Set<string> {
 export function SpecsEditor({ value, onChange, onValidityChange }: SpecsEditorProps) {
   const [nextID, setNextID] = useState(Object.keys(value).length)
   const [rows, setRows] = useState<SpecRow[]>(() =>
-    Object.entries(value).map(([key, rowValue], id) => ({ id, key, value: displayValue(rowValue) })),
+    Object.entries(value).map(([key, rowValue], id) => ({ id, key, value: specValueText(rowValue) })),
   )
   const duplicates = duplicateKeys(rows)
 

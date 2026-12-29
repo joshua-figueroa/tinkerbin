@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { ChangeEvent, FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Dialog } from 'radix-ui'
 import {
   componentDrawingImageUrl,
   drawComponentAsFritzingPart,
@@ -50,45 +51,78 @@ export function ComponentDrawingPanel({ component }: ComponentDrawingPanelProps)
     }
   }
 
-  return (
-    <section className="mt-5 space-y-3 rounded-md border border-border bg-card p-4" aria-labelledby="component-drawing">
-      <h2 id="component-drawing" className="text-sm font-semibold">Drawing</h2>
-      {drawingsQuery.isPending && <LoadingStatus label="Loading drawing…" className="text-[13px]" />}
-      {drawingsQuery.isError && (
-        <div className="text-[13.5px]">
-          <p className="text-destructive" role="alert">Could not load the drawing.</p>
-          <Button type="button" variant="outline" className="mt-2" onClick={() => void drawingsQuery.refetch()}>Try again</Button>
-        </div>
-      )}
-      {drawing && (
-        <>
-          <DrawingPicture drawing={drawing} src={componentDrawingImageUrl(drawing)} />
-          <p className="text-[13px] text-muted-foreground">
-            {drawing.source === 'library' ? `“${drawing.title}” from Fritzing, CC BY-SA 3.0.` : `“${drawing.title}”, imported from a Fritzing part file.`}{' '}
-            Check the pins against your part before you wire it.
-          </p>
-          {!choosing && (
-            <div className="flex flex-wrap gap-2">
-              <Button type="button" variant="outline" disabled={saving} onClick={() => setChoosing(true)}>Change drawing</Button>
-              <Button type="button" variant="outline" disabled={saving} onClick={() => void change(() => removeComponentDrawing(component.id))}>Remove drawing</Button>
-            </div>
-          )}
-        </>
-      )}
-      {drawingsQuery.data && !drawing && (
-        <p className="text-[13.5px] text-muted-foreground">No drawing yet. Choose one to show this part, with its real pins, on wiring diagrams.</p>
-      )}
-      {drawingsQuery.data && (!drawing || choosing) && (
-        <DrawingChooser
-          component={component}
-          saving={saving}
-          onUse={(partId) => void change(() => drawComponentAsFritzingPart(component.id, partId))}
-          onImport={(file) => void change(() => importComponentDrawing(component.id, file))}
-          onCancel={drawing ? () => { setChoosing(false); setError('') } : undefined}
-        />
-      )}
+  function openChooser(open: boolean) {
+    if (saving) return
+    setError('')
+    setChoosing(open)
+  }
+
+  const progress = (
+    <>
       {saving && <LoadingStatus label="Saving drawing…" className="text-[13px]" />}
       {error && <p className="text-[13px] text-destructive" role="alert">{error}</p>}
+    </>
+  )
+
+  return (
+    <section className="overflow-hidden rounded-lg border border-border bg-card" aria-labelledby="component-drawing">
+      <h2 id="component-drawing" className="sr-only">Drawing</h2>
+      {drawing && <DrawingPicture drawing={drawing} src={componentDrawingImageUrl(drawing)} />}
+      <div className={drawing ? 'space-y-3 border-t border-row px-4 py-3.5' : 'space-y-3 px-4 py-8 text-center'}>
+        {drawingsQuery.isPending && <LoadingStatus label="Loading drawing…" className="text-[13px]" />}
+        {drawingsQuery.isError && (
+          <div className="text-[13.5px]">
+            <p className="text-destructive" role="alert">Could not load the drawing.</p>
+            <Button type="button" variant="outline" className="mt-2" onClick={() => void drawingsQuery.refetch()}>Try again</Button>
+          </div>
+        )}
+        {drawing && (
+          <>
+            <PinNames pins={drawing.pins} />
+            <p className="text-[13px] text-muted-foreground">
+              {drawing.source === 'library' ? `“${drawing.title}” from Fritzing, CC BY-SA 3.0.` : `“${drawing.title}”, imported from a Fritzing part file.`}{' '}
+              Check the pins against your part before you wire it.
+            </p>
+          </>
+        )}
+        {drawingsQuery.data && !drawing && (
+          <p className="mx-auto max-w-72 text-[13.5px] text-muted-foreground">No drawing yet. Choose one to show this part, with its real pins, on wiring diagrams.</p>
+        )}
+        {drawingsQuery.data && (
+          <Dialog.Root open={choosing} onOpenChange={openChooser}>
+            <div className={drawing ? 'flex flex-wrap gap-2' : undefined}>
+              <Dialog.Trigger asChild>
+                <Button type="button" variant="outline" disabled={saving}>{drawing ? 'Change drawing' : 'Choose a drawing'}</Button>
+              </Dialog.Trigger>
+              {drawing && (
+                <Button type="button" variant="ghost" disabled={saving} onClick={() => void change(() => removeComponentDrawing(component.id))}>Remove drawing</Button>
+              )}
+            </div>
+            <Dialog.Portal>
+              <Dialog.Overlay className="fixed inset-0 z-50 bg-foreground/30" />
+              <Dialog.Content
+                className="fixed top-1/2 left-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-xl -translate-x-1/2 -translate-y-1/2 space-y-4 overflow-y-auto rounded-lg border border-border bg-card p-4 text-card-foreground shadow-lg outline-none sm:p-5"
+                aria-describedby={undefined}
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <Dialog.Title className="text-base font-semibold">{drawing ? 'Change drawing' : 'Choose a drawing'}</Dialog.Title>
+                  <Dialog.Close asChild>
+                    <Button type="button" variant="outline" size="sm" disabled={saving}>Close</Button>
+                  </Dialog.Close>
+                </div>
+                <DrawingChooser
+                  component={component}
+                  saving={saving}
+                  onUse={(partId) => void change(() => drawComponentAsFritzingPart(component.id, partId))}
+                  onImport={(file) => void change(() => importComponentDrawing(component.id, file))}
+                />
+                {progress}
+              </Dialog.Content>
+            </Dialog.Portal>
+          </Dialog.Root>
+        )}
+        {!choosing && progress}
+      </div>
     </section>
   )
 }
@@ -98,10 +132,9 @@ interface DrawingChooserProps {
   saving: boolean
   onUse: (partId: string) => void
   onImport: (file: File) => void
-  onCancel?: () => void
 }
 
-function DrawingChooser({ component, saving, onUse, onImport, onCancel }: DrawingChooserProps) {
+function DrawingChooser({ component, saving, onUse, onImport }: DrawingChooserProps) {
   const [text, setText] = useState(component.part_number || component.name)
   // Empty until the first search, which still says whether the library is there.
   const [searched, setSearched] = useState('')
@@ -138,7 +171,7 @@ function DrawingChooser({ component, saving, onUse, onImport, onCancel }: Drawin
         <form className="flex flex-wrap items-end gap-2" role="search" onSubmit={search}>
           <div className="flex min-w-0 flex-[1_1_14rem] flex-col gap-1.5">
             <Label htmlFor="fritzing-search">Search Fritzing parts</Label>
-            <Input id="fritzing-search" value={text} onChange={(event) => setText(event.currentTarget.value)} />
+            <Input id="fritzing-search" autoFocus value={text} onChange={(event) => setText(event.currentTarget.value)} />
           </div>
           <Button type="submit" disabled={text.trim() === ''}>Search</Button>
         </form>
@@ -170,53 +203,54 @@ function DrawingChooser({ component, saving, onUse, onImport, onCancel }: Drawin
       {chosen && partQuery.isError && <p className="text-[13px] text-destructive" role="alert">{errorMessage(partQuery.error, 'Could not load this part')}</p>}
       {chosen && partQuery.data && (
         <div className="space-y-3">
-          <DrawingPicture drawing={partQuery.data} src={fritzingPartImageUrl(chosen.id)} />
+          <div className="overflow-hidden rounded-md border border-border">
+            <DrawingPicture drawing={partQuery.data} src={fritzingPartImageUrl(chosen.id)} />
+          </div>
+          <PinNames pins={partQuery.data.pins} />
           <Button type="button" disabled={saving} onClick={() => onUse(chosen.id)}>Use this drawing</Button>
         </div>
       )}
-      <div className="flex flex-wrap items-center gap-2">
-        <label className="flex flex-wrap items-center gap-2 text-[13.5px]">
-          Or import a .fzpz part file
-          <input
-            className="max-w-full rounded-sm text-[13px] file:mr-2 file:h-7 file:cursor-pointer file:rounded-md file:border file:border-border file:bg-card file:px-2.5 file:font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-            type="file"
-            accept=".fzpz"
-            disabled={saving}
-            onChange={importFile}
+      <label className="flex flex-wrap items-center gap-2 text-[13.5px]">
+        Or import a .fzpz part file
+        <input
+          className="max-w-full rounded-sm text-[13px] file:mr-2 file:h-7 file:cursor-pointer file:rounded-md file:border file:border-border file:bg-card file:px-2.5 file:font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          type="file"
+          accept=".fzpz"
+          disabled={saving}
+          onChange={importFile}
+        />
+      </label>
+    </div>
+  )
+}
+
+/** A drawing with a dot on each pin, on a sheet of paper that stays pale in the dark theme. */
+function DrawingPicture({ drawing, src }: { drawing: FritzingPartDrawing; src: string }) {
+  return (
+    <div className="drawing-paper flex justify-center bg-card p-5 [--tallest:180px] md:[--tallest:300px]">
+      <div
+        className="relative max-w-full"
+        style={{ width: `calc(var(--tallest) * ${drawing.width / drawing.height})`, aspectRatio: `${drawing.width} / ${drawing.height}` }}
+      >
+        <img className="absolute inset-0 size-full" src={src} alt={`Drawing of ${drawing.title}`} />
+        {drawing.pins.map((pin) => (
+          <span
+            key={pin.name}
+            className="absolute size-1.5 -translate-1/2 rounded-full border border-primary bg-card/70"
+            style={{ left: `${(pin.x / drawing.width) * 100}%`, top: `${(pin.y / drawing.height) * 100}%` }}
+            title={pin.name}
           />
-        </label>
-        {onCancel && <Button type="button" variant="outline" size="sm" disabled={saving} onClick={onCancel}>Cancel</Button>}
+        ))}
       </div>
     </div>
   )
 }
 
-/** A drawing with a dot on each pin, and the pins' names. */
-function DrawingPicture({ drawing, src }: { drawing: FritzingPartDrawing; src: string }) {
+function PinNames({ pins }: { pins: FritzingPartDrawing['pins'] }) {
   return (
-    <div className="space-y-2">
-      {/* In the dark theme the drawing gets a sheet of paper under it: it is drawn for a white page. */}
-      <div className="drawing-paper w-fit max-w-full rounded-sm [.dark_&]:border [.dark_&]:border-border [.dark_&]:bg-card [.dark_&]:p-3">
-        <div
-          className="relative max-w-full"
-          // At diagram size, but no taller than fits beside its pins.
-          style={{ width: Math.min(drawing.width, 480, (360 * drawing.width) / drawing.height), aspectRatio: `${drawing.width} / ${drawing.height}` }}
-        >
-          <img className="absolute inset-0 size-full" src={src} alt={`Drawing of ${drawing.title}`} />
-          {drawing.pins.map((pin) => (
-            <span
-              key={pin.name}
-              className="absolute size-1.5 -translate-1/2 rounded-full border border-primary bg-card/70"
-              style={{ left: `${(pin.x / drawing.width) * 100}%`, top: `${(pin.y / drawing.height) * 100}%` }}
-              title={pin.name}
-            />
-          ))}
-        </div>
-      </div>
-      <p className="text-[13px] wrap-anywhere">
-        <span className="font-semibold">{drawing.pins.length} {drawing.pins.length === 1 ? 'pin' : 'pins'}</span>
-        {drawing.pins.length <= maxListedPins && <span className="font-mono text-[12.5px]"> {drawing.pins.map((pin) => pin.name).join(', ')}</span>}
-      </p>
-    </div>
+    <p className="text-[13px] wrap-anywhere">
+      <span className="font-semibold">{pins.length} {pins.length === 1 ? 'pin' : 'pins'}</span>
+      {pins.length <= maxListedPins && <span className="font-mono text-[12.5px]"> {pins.map((pin) => pin.name).join(', ')}</span>}
+    </p>
   )
 }

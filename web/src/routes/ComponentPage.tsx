@@ -1,0 +1,180 @@
+import { useEffect, useRef, useState } from 'react'
+import { cn } from 'cn'
+import { useNavigate } from '@tanstack/react-router'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { ApiError, deleteComponent, getComponent, listCategories, listComponentProjects, updateComponent } from '@/api/client'
+import type { Component, ComponentInput } from '@/api/types'
+import { BackToComponentsLink } from '@/components/BackToComponentsLink'
+import { lastComponentListSearch } from '@/lib/componentListReturn'
+import { CategoryBand } from '@/components/CategoryBand'
+import { ComponentDetails } from '@/components/ComponentDetails'
+import { ComponentForm } from '@/components/ComponentForm'
+import { ComponentDrawingPanel } from '@/components/ComponentDrawingPanel'
+import { DeleteComponentDialog } from '@/components/DeleteComponentDialog'
+import { PageTitle } from '@/components/PageTitle'
+import { LoadingStatus } from '@/components/LoadingStatus'
+import { StockPanel } from '@/components/StockPanel'
+import { Button } from '@/components/ui/button'
+
+const editFormId = 'edit-component-form'
+
+interface ComponentPageProps {
+  componentId: string
+}
+
+function componentInput(component: Component): ComponentInput {
+  return {
+    name: component.name,
+    category: component.category,
+    manufacturer: component.manufacturer,
+    part_number: component.part_number,
+    quantity: component.quantity,
+    location: '',
+    specs: component.specs,
+    notes: component.notes,
+  }
+}
+
+export function ComponentPage({ componentId }: ComponentPageProps) {
+  const navigate = useNavigate()
+  const queryClient = useQueryClient()
+  const [editing, setEditing] = useState(false)
+  const editButton = useRef<HTMLButtonElement>(null)
+  const wasEditing = useRef(false)
+  const [deleteError, setDeleteError] = useState('')
+  const [deleting, setDeleting] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const componentQuery = useQuery({
+    queryKey: ['component', componentId],
+    queryFn: () => getComponent(componentId),
+  })
+  const categoriesQuery = useQuery({ queryKey: ['categories'], queryFn: listCategories })
+  // The delete dialog names these. The server checks again when the delete is sent.
+  const projectsQuery = useQuery({
+    queryKey: ['component', componentId, 'projects'],
+    queryFn: () => listComponentProjects(componentId),
+  })
+
+  useEffect(() => {
+    if (wasEditing.current && !editing) editButton.current?.focus()
+    wasEditing.current = editing
+  }, [editing])
+
+  async function save(input: ComponentInput) {
+    // Stock may have changed since this page loaded, so it is never sent.
+    const { quantity: _quantity, location: _location, ...details } = input
+    setSaving(true)
+    try {
+      const updated = await updateComponent(componentId, details)
+      queryClient.setQueryData(['component', componentId], updated)
+      void queryClient.invalidateQueries({ queryKey: ['components'] })
+      setEditing(false)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function remove() {
+    setDeleting(true)
+    setDeleteError('')
+    try {
+      await deleteComponent(componentId)
+      await queryClient.invalidateQueries({ queryKey: ['components'] })
+      // Project lines that listed this component are now parts to buy.
+      void queryClient.invalidateQueries({ queryKey: ['project'] })
+      void queryClient.invalidateQueries({ queryKey: ['component-drawings'] })
+      await queryClient.removeQueries({ queryKey: ['component', componentId] })
+      await navigate({ to: '/components', search: lastComponentListSearch() })
+    } catch (error) {
+      setDeleteError(error instanceof Error ? error.message : 'Unable to delete component')
+      // A refusal means a project took parts since the dialog opened: show which.
+      void projectsQuery.refetch()
+    } finally {
+      setDeleting(false)
+    }
+  }
+
+  if (componentQuery.isPending) return <LoadingStatus label="Loading component…" className="mt-6" />
+  if (componentQuery.error instanceof ApiError && componentQuery.error.status === 404) {
+    return <p className="mt-6">Component not found</p>
+  }
+  if (componentQuery.error) return <p className="mt-6 text-destructive" role="alert">{componentQuery.error.message}</p>
+  if (!componentQuery.data) return <p className="mt-6">Component not found</p>
+
+  const component = componentQuery.data
+
+  return (
+    <section>
+      <BackToComponentsLink />
+      <header
+        className={cn(
+          'flex flex-wrap items-start justify-between gap-x-5 gap-y-2.5 py-2.5',
+          // Stays in reach while a long form scrolls.
+          editing && 'sticky top-0 z-10 -mx-4 bg-background px-4',
+        )}
+      >
+        <div className={editing ? 'min-w-0 flex-[1_1_20rem]' : 'min-w-0 flex-[1_1_12rem]'}>
+          <PageTitle className={editing ? 'truncate' : undefined}>{component.name}</PageTitle>
+          {!editing && <ComponentSummary component={component} />}
+        </div>
+        {editing ? (
+          <div className="flex flex-wrap gap-2 max-sm:[&>button]:px-2.5">
+            <DeleteComponentDialog componentName={component.name} deleting={deleting} projects={projectsQuery.data ?? []} onConfirm={() => void remove()} />
+            <Button type="button" variant="outline" disabled={saving} onClick={() => { setDeleteError(''); setEditing(false) }}>Cancel</Button>
+            <Button type="submit" form={editFormId} disabled={saving}>
+              {saving ? <LoadingStatus label="Saving…" size="inline" /> : 'Save changes'}
+            </Button>
+          </div>
+        ) : (
+          <Button ref={editButton} type="button" variant="outline" onClick={() => setEditing(true)}>Edit details</Button>
+        )}
+      </header>
+      {editing && (
+        <>
+          {deleteError && <p className="mb-3 text-[13px] text-destructive" role="alert">{deleteError}</p>}
+          {categoriesQuery.isPending && <LoadingStatus label="Loading component categories…" className="mb-3 text-[13px]" />}
+          {projectsQuery.isPending && <LoadingStatus label="Checking project use…" className="mb-3 text-[13px]" />}
+          {categoriesQuery.error && <p className="mb-3 text-destructive" role="alert">{categoriesQuery.error.message}</p>}
+        </>
+      )}
+      {/* The second row takes up the drawing's height, so the stock panel keeps its own. */}
+      <div className="mt-1.5 grid items-start gap-5 md:grid-cols-[310px_minmax(0,1fr)] md:grid-rows-[auto_1fr] lg:grid-cols-[400px_minmax(0,1fr)]">
+        <div className="min-w-0 md:col-start-2 md:row-start-1">
+          <StockPanel component={component} />
+        </div>
+        <div className="min-w-0 md:col-start-1 md:row-span-2 md:row-start-1">
+          <ComponentDrawingPanel component={component} />
+        </div>
+        <div className={cn('min-w-0 md:col-start-2 md:row-start-2', editing && 'max-md:order-first')}>
+          {editing ? (
+            <ComponentForm
+              initial={componentInput(component)}
+              categories={categoriesQuery.data ?? []}
+              onSubmit={save}
+              submitLabel="Save changes"
+              formId={editFormId}
+              quantityField="hidden"
+              submitPlacement="external"
+              autoFocusName
+            />
+          ) : (
+            <ComponentDetails component={component} />
+          )}
+        </div>
+      </div>
+    </section>
+  )
+}
+
+function ComponentSummary({ component }: { component: Component }) {
+  return (
+    <p className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground">
+      <span className="flex items-center gap-2">
+        <CategoryBand category={component.category} className="h-4 self-auto" />
+        {component.category}
+      </span>
+      {component.manufacturer && <span className="wrap-anywhere">{component.manufacturer}</span>}
+      {component.part_number && <span className="font-mono text-[13px] wrap-anywhere">{component.part_number}</span>}
+    </p>
+  )
+}

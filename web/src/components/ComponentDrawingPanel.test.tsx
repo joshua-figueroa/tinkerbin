@@ -23,6 +23,9 @@ function open({ drawings = [], libraryReady = true }: { drawings?: ComponentDraw
 
 test('finds a part in the library, shows its pins, and uses it', async () => {
   const api = open()
+  expect(await screen.findByText(/No drawing yet/)).toBeInTheDocument()
+  expect(screen.queryByRole('search')).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Choose a drawing' }))
   const box = await screen.findByRole('textbox', { name: 'Search Fritzing parts' })
   expect(box).toHaveValue('HC-SR04')
   // Nothing is searched for until asked.
@@ -46,6 +49,7 @@ test('finds a part in the library, shows its pins, and uses it', async () => {
 
 test('without the library it says how to get it, and a part file can still be imported', async () => {
   const api = open({ libraryReady: false })
+  await userEvent.click(await screen.findByRole('button', { name: 'Choose a drawing' }))
   expect(await screen.findByText('make fritzing-parts')).toBeInTheDocument()
   expect(screen.queryByRole('search')).not.toBeInTheDocument()
 
@@ -66,7 +70,8 @@ test('a drawing can be changed or removed', async () => {
   const api = open({ drawings: [makeDrawing()] })
   await userEvent.click(await screen.findByRole('button', { name: 'Change drawing' }))
   expect(await screen.findByRole('textbox', { name: 'Search Fritzing parts' })).toBeInTheDocument()
-  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Close' }))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 
   api.on('DELETE', drawingUrl, () => new Response(null, { status: 204 }))
   api.on('GET', '/api/component-drawings', json({ drawings: [] }))
