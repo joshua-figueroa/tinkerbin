@@ -6,6 +6,16 @@
     <meta name="theme-color" content="#E6EBE8" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png" />
     <title>Tinkerbin</title>
+    <script>
+      // Sets the dark theme before the first paint, so a dark page never flashes light.
+      // src/lib/theme.ts does the same once the app loads; keep the key and the rule in step.
+      try {
+        var chosenTheme = localStorage.getItem('tinkerbin-theme')
+        if (chosenTheme === 'dark' || (chosenTheme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)) {
+          document.documentElement.classList.add('dark')
+        }
+      } catch (error) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

@@ -141,7 +141,9 @@ make build          # build web, then the Go binary with the UI embedded
 
 ## Visual design
 
-The UI follows the "parts drawer" direction: a light bench-mat background, label-paper surfaces, resistor colour bands as the category system, Archivo for text and Azeret Mono for part numbers, locations, quantities and specification values. Light theme only, sentence case, 4px corners, borders instead of shadows.
+The UI follows the "parts drawer" direction: a light bench-mat background, label-paper surfaces, resistor colour bands as the category system, Archivo for text and Azeret Mono for part numbers, locations, quantities and specification values. Sentence case, 4px corners, borders instead of shadows.
+
+There is a light and a dark theme, switched from the header and remembered in the browser (`web/src/lib/theme.ts`); with no choice made it follows the operating system. Both palettes are in `web/src/index.css`. Part drawings and wiring diagrams sit on a `.drawing-paper` surface, which stays pale in the dark theme because the drawings are made for a white page. Use the tokens, never `text-white` or a fixed colour, so a new screen works in both themes.
 
 The exact colours, type, copy and breakpoints are in `docs/superpowers/specs/2026-12-28-ui-design-pass-design.md` (a local working note, not committed). The tokens themselves are in `web/src/index.css`, and the category-to-band mapping is in `web/src/lib/categoryBands.ts`. New screens reuse those rather than introducing new colours.
 

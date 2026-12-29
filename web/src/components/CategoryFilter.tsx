@@ -16,8 +16,8 @@ const allCategoriesValue = 'all'
 const chipClassName = [
   'h-7 min-w-0 gap-[7px] overflow-hidden border-border bg-card text-[13px] font-normal',
   'hover:bg-muted',
-  'data-[state=on]:border-foreground data-[state=on]:bg-foreground data-[state=on]:text-white',
-  'data-[state=on]:hover:bg-foreground data-[state=on]:hover:text-white',
+  'data-[state=on]:border-foreground data-[state=on]:bg-foreground data-[state=on]:text-card',
+  'data-[state=on]:hover:bg-foreground data-[state=on]:hover:text-card',
 ].join(' ')
 
 /**

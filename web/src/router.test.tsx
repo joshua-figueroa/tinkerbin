@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import { createAppRouter } from './router'
 
@@ -52,4 +52,21 @@ it('goes back to the page of the components list that was left', async () => {
   expect(await screen.findByRole('link', { name: 'Back to components' })).toHaveAttribute('href', '/components?category=sensor&page=2')
   // The main navigation still starts the list afresh.
   expect(screen.getByRole('link', { name: 'Components' })).toHaveAttribute('href', '/components')
+})
+
+it('switches between the light and dark themes from the header and remembers the choice', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ projects: [] }))))
+  const router = createAppRouter(createMemoryHistory({ initialEntries: ['/projects'] }))
+  render(<QueryClientProvider client={new QueryClient()}><RouterProvider router={router} /></QueryClientProvider>)
+  try {
+    fireEvent.click(await screen.findByRole('button', { name: 'Switch to dark theme' }))
+    expect(document.documentElement).toHaveClass('dark')
+    expect(window.localStorage.getItem('tinkerbin-theme')).toBe('dark')
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to light theme' }))
+    expect(document.documentElement).not.toHaveClass('dark')
+    expect(window.localStorage.getItem('tinkerbin-theme')).toBe('light')
+  } finally {
+    window.localStorage.clear()
+    document.documentElement.classList.remove('dark')
+  }
 })

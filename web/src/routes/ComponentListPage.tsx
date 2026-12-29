@@ -272,7 +272,7 @@ function ComponentRow({ component, drawing, showPicture }: ComponentRowProps) {
  */
 function ComponentThumbnail({ drawing }: { drawing: ComponentDrawing }) {
   return (
-    <span className="block size-10 rounded-sm border border-border bg-background p-[3px]">
+    <span className="drawing-paper block size-10 rounded-sm border border-border bg-background p-[3px]">
       <img
         className="size-full object-contain"
         src={componentDrawingImageUrl(drawing)}

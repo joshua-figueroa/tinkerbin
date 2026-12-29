@@ -6,25 +6,73 @@
 @import "@fontsource-variable/azeret-mono";
 
 /*
- * Light theme only. This keeps the `dark:` classes that ship inside shadcn components tied to a
- * `.dark` class nobody sets, so they never follow the operating system's dark mode by accident.
+ * The theme is a `.dark` class on <html>, set by src/lib/theme.ts. `dark:` classes follow that
+ * class and never the operating system directly. They stay off inside `.drawing-paper`, which is
+ * pale in both themes.
  */
-@custom-variant dark (&:is(.dark *));
+@custom-variant dark (&:is(.dark *):not(.drawing-paper, .drawing-paper *));
 
-:root {
-  /* The parts drawer palette: docs/superpowers/specs/2026-12-28-ui-design-pass-design.md */
+/*
+ * The parts drawer palette: docs/superpowers/specs/2026-12-28-ui-design-pass-design.md
+ *
+ * `.drawing-paper` is the surface under part drawings and wiring diagrams. Those pictures are
+ * drawn for a white page, so it keeps the light palette in the dark theme too.
+ */
+:root,
+.drawing-paper {
   --bench-mat: #E6EBE8;
   --label-paper: #FBFCFA;
   --ink: #16201C;
   --soft-ink: #56645E;
   --solder-mask: #1F6B4A;
+  --on-solder-mask: #FFFFFF;
   --rule: #C5CEC9;
   --row-rule: #DDE3DF;
   --header-tint: #F1F4F2;
   --kapton-amber: #E0A106;
   --kapton-amber-surface: #FBEFC9;
   --red: #B3261E;
+  /* The hairline that separates a category band from the surface beside it. */
+  --band-edge: rgb(22 32 28 / 0.18);
+  --band-edge-strong: rgb(22 32 28 / 0.42);
+  color-scheme: light;
+}
 
+/* The same bench with the lights down: the mat goes black, with no green in it, the labels and ink swap over. */
+.dark {
+  --bench-mat: #0A0A0A;
+  --label-paper: #141414;
+  --ink: #EDEDED;
+  --soft-ink: #A1A1A1;
+  --solder-mask: #5CC197;
+  --on-solder-mask: #0A0A0A;
+  --rule: #2E2E2E;
+  --row-rule: #222222;
+  --header-tint: #1D1D1D;
+  --kapton-amber: #E0A106;
+  --kapton-amber-surface: #3B2F0B;
+  --red: #EF7A70;
+  --band-edge: rgb(237 237 237 / 0.2);
+  --band-edge-strong: rgb(237 237 237 / 0.5);
+  color-scheme: dark;
+}
+
+/* Dimmed paper, so a diagram does not glare out of a dark page. */
+.dark .drawing-paper {
+  --bench-mat: #B9C2BD;
+  --label-paper: #CDD5D0;
+  --header-tint: #C1CAC5;
+  --rule: #9AA6A0;
+  --row-rule: #AEB9B3;
+  --soft-ink: #45524C;
+}
+
+/*
+ * Declared on `.drawing-paper` as well as the root, because a variable that refers to another
+ * one is worked out where it is declared: inheriting it would carry the page's colours in.
+ */
+:root,
+.drawing-paper {
   /* shadcn variables, mapped onto the palette */
   --background: var(--bench-mat);
   --foreground: var(--ink);
@@ -33,7 +81,7 @@
   --popover: var(--label-paper);
   --popover-foreground: var(--ink);
   --primary: var(--solder-mask);
-  --primary-foreground: #FFFFFF;
+  --primary-foreground: var(--on-solder-mask);
   --secondary: var(--header-tint);
   --secondary-foreground: var(--ink);
   --muted: var(--header-tint);
@@ -44,16 +92,22 @@
   --border: var(--rule);
   --input: var(--rule);
   --ring: var(--solder-mask);
-  --radius: 0.25rem;
 
   /* Tinkerbin's own tokens */
   --warning: var(--kapton-amber);
   --warning-surface: var(--kapton-amber-surface);
   --row: var(--row-rule);
   --header: var(--header-tint);
+}
 
+:root {
+  --radius: 0.25rem;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
+}
+
+.drawing-paper {
+  color: var(--foreground);
 }
 
 @theme inline {

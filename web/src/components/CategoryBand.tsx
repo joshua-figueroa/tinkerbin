@@ -12,11 +12,12 @@ interface CategoryBandProps {
  */
 export function CategoryBand({ category, className }: CategoryBandProps) {
   const color = categoryBandColor(category)
-  // The white `other` band sits on a near-white surface, so it needs a firmer edge on both sides
-  // to read as a band at all. The coloured bands only need a hairline.
-  const edge = color === '#FFFFFF'
-    ? 'inset -1px 0 0 rgba(22,32,28,.42), inset 1px 0 0 rgba(22,32,28,.42)'
-    : 'inset -1px 0 0 rgba(22,32,28,.18)'
+  // The white `other` band sits on a near-white surface in the light theme, and the black
+  // `microcontroller` band on a near-black one in the dark theme. Each needs a firmer edge on both
+  // sides to read as a band at all. The coloured bands only need a hairline.
+  const edge = color === '#FFFFFF' || color === '#1B1B1B'
+    ? 'inset -1px 0 0 var(--band-edge-strong), inset 1px 0 0 var(--band-edge-strong)'
+    : 'inset -1px 0 0 var(--band-edge)'
   return (
     <span
       aria-hidden="true"

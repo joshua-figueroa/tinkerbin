@@ -195,20 +195,23 @@ function DrawingChooser({ component, saving, onUse, onImport, onCancel }: Drawin
 function DrawingPicture({ drawing, src }: { drawing: FritzingPartDrawing; src: string }) {
   return (
     <div className="space-y-2">
-      <div
-        className="relative max-w-full"
-        // At diagram size, but no taller than fits beside its pins.
-        style={{ width: Math.min(drawing.width, 480, (360 * drawing.width) / drawing.height), aspectRatio: `${drawing.width} / ${drawing.height}` }}
-      >
-        <img className="absolute inset-0 size-full" src={src} alt={`Drawing of ${drawing.title}`} />
-        {drawing.pins.map((pin) => (
-          <span
-            key={pin.name}
-            className="absolute size-1.5 -translate-1/2 rounded-full border border-primary bg-card/70"
-            style={{ left: `${(pin.x / drawing.width) * 100}%`, top: `${(pin.y / drawing.height) * 100}%` }}
-            title={pin.name}
-          />
-        ))}
+      {/* In the dark theme the drawing gets a sheet of paper under it: it is drawn for a white page. */}
+      <div className="drawing-paper w-fit max-w-full rounded-sm [.dark_&]:border [.dark_&]:border-border [.dark_&]:bg-card [.dark_&]:p-3">
+        <div
+          className="relative max-w-full"
+          // At diagram size, but no taller than fits beside its pins.
+          style={{ width: Math.min(drawing.width, 480, (360 * drawing.width) / drawing.height), aspectRatio: `${drawing.width} / ${drawing.height}` }}
+        >
+          <img className="absolute inset-0 size-full" src={src} alt={`Drawing of ${drawing.title}`} />
+          {drawing.pins.map((pin) => (
+            <span
+              key={pin.name}
+              className="absolute size-1.5 -translate-1/2 rounded-full border border-primary bg-card/70"
+              style={{ left: `${(pin.x / drawing.width) * 100}%`, top: `${(pin.y / drawing.height) * 100}%` }}
+              title={pin.name}
+            />
+          ))}
+        </div>
       </div>
       <p className="text-[13px] wrap-anywhere">
         <span className="font-semibold">{drawing.pins.length} {drawing.pins.length === 1 ? 'pin' : 'pins'}</span>

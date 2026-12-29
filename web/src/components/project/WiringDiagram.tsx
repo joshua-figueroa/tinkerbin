@@ -264,7 +264,7 @@ export function WiringDiagram({ diagram: savedDiagram, drawings = noDrawings, ed
     <div>
       <div
         ref={frame}
-        className={cn('rounded-md border border-border bg-card', editing ? 'max-h-[75vh] overflow-auto' : 'overflow-hidden')}
+        className={cn('drawing-paper rounded-md border border-border bg-card', editing ? 'max-h-[75vh] overflow-auto' : 'overflow-hidden')}
         role={library === 'loading' ? undefined : editing ? 'group' : 'img'}
         aria-label={library === 'loading' ? undefined : editing ? `Editing: ${summary}` : summary}
         // Room for the border, or a diagram that fits exactly would still get a scrollbar.

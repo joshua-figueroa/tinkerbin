@@ -4,6 +4,7 @@ import { useCallback, useEffect } from 'react'
 import tinkerbinLogo from './assets/tinkerbin-logo.png'
 import { isCategory } from './api/types'
 import type { Category } from './api/types'
+import { ThemeSwitcher } from './components/ThemeSwitcher'
 import { Button } from './components/ui/button'
 import { rememberComponentListSearch } from './lib/componentListReturn'
 import { ComponentListPage } from './routes/ComponentListPage'
@@ -26,7 +27,7 @@ function RootLayout() {
             className="col-start-1 row-start-1 w-fit rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:ring-[3px] focus-visible:ring-primary/20"
             to="/components"
           >
-            <img alt="Tinkerbin" className="block h-auto w-36 sm:w-40" src={tinkerbinLogo} />
+            <img alt="Tinkerbin" className="block h-auto w-36 sm:w-40 dark:brightness-0 dark:invert dark:opacity-90" src={tinkerbinLogo} />
           </Link>
           <nav aria-label="Main navigation" className="col-span-2 row-start-2 flex flex-wrap gap-1 sm:col-span-1 sm:col-start-2 sm:row-start-1">
             <Link className={navClass} to="/components">Components</Link>
@@ -34,11 +35,14 @@ function RootLayout() {
             <Link className={navClass} to="/projects" activeOptions={{ exact: false }}>Projects</Link>
             <Link className={navClass} to="/settings">Settings</Link>
           </nav>
-          {isInventory && (
-            <Button asChild className="col-start-2 row-start-1 sm:col-start-3">
-              <Link to="/components/new">Add component</Link>
-            </Button>
-          )}
+          <div className="col-start-2 row-start-1 flex items-center gap-2 sm:col-start-3">
+            {isInventory && (
+              <Button asChild>
+                <Link to="/components/new">Add component</Link>
+              </Button>
+            )}
+            <ThemeSwitcher />
+          </div>
         </header>
         <main>
           <Outlet />
