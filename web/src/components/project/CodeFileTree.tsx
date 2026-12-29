@@ -7,12 +7,11 @@ import { cn } from '@/lib/utils'
 
 interface CodeFileTreeProps {
   folder: CodeFolder
-  /** Paths of files that differ from what is saved. */
   changedPaths: ReadonlySet<string>
   activePath: string | null
   disabled: boolean
   onOpen: (path: string) => void
-  /** These three resolve to why the change was refused, or null when it was made. */
+  /** These three return why the change was refused, or null when it was made. */
   onAddFile: (path: string) => string | null
   onAddFolder: (path: string) => string | null
   onMove: (from: string, to: string) => string | null
@@ -42,7 +41,6 @@ function visibleRows(nodes: CodeTreeNode[], collapsed: ReadonlySet<string>, leve
 
 const namingLabels = { file: 'File name', folder: 'Folder name' }
 
-/** The project's code folder as a tree. Names are typed in place, as in a desktop editor. */
 export function CodeFileTree({ folder, changedPaths, activePath, disabled, onOpen, onAddFile, onAddFolder, onMove, onDelete, onSetMain }: CodeFileTreeProps) {
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set())
   const [selectedPath, setSelectedPath] = useState<string | null>(activePath)
@@ -60,7 +58,6 @@ export function CodeFileTree({ folder, changedPaths, activePath, disabled, onOpe
   useEffect(() => {
     if (namingKey === '') return
     nameInput.current?.focus()
-    // Leaves the folder part in place, ready for the name to be typed after it.
     if (namingKey.startsWith('rename')) nameInput.current?.select()
   }, [namingKey])
 
@@ -165,8 +162,6 @@ export function CodeFileTree({ folder, changedPaths, activePath, disabled, onOpe
             else if (event.key === 'Escape') cancelNaming()
             else return
             event.preventDefault()
-            // Escape would otherwise also close a dialog this panel may one day sit in.
-            event.stopPropagation()
           }}
           onBlur={() => { if (naming.problem === '') setNaming(null) }}
         />
@@ -239,7 +234,7 @@ export function CodeFileTree({ folder, changedPaths, activePath, disabled, onOpe
                 {isEmpty && <span className="text-[11.5px] text-muted-foreground">empty</span>}
                 {isMain && <span className="rounded-sm border border-border px-1 text-[11px] text-muted-foreground">main</span>}
                 {isChanged && <span className="text-warning" aria-hidden="true">●</span>}
-                {/* Clicks and keys in the menu, which React passes up to the row, are not for the row. */}
+                {/* React passes clicks in the menu up to the row, although the menu is drawn elsewhere. */}
                 <span onClick={(event) => event.stopPropagation()}>
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
@@ -247,7 +242,7 @@ export function CodeFileTree({ folder, changedPaths, activePath, disabled, onOpe
                         <EllipsisIcon />
                       </Button>
                     </DropdownMenuTrigger>
-                    {/* The focus goes to the name field or stays put, not back to this button. */}
+                    {/* Radix would hand focus back to this button, taking it from the name field. */}
                     <DropdownMenuContent align="start" onCloseAutoFocus={(event) => event.preventDefault()}>
                       {isFolder && (
                         <DropdownMenuItem onSelect={() => { setSelectedPath(node.path); setExpanded(node.path, true); setNaming({ kind: 'file', parentPath: node.path, value: `${node.path}/`, problem: '' }) }}>

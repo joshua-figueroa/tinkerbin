@@ -11,7 +11,6 @@ import { useEffect, useRef } from 'react'
 import { languageForPath } from '@/lib/codeLanguage'
 
 interface CodeEditorProps {
-  /** The open file. Each file keeps its own undo history while the editor is on screen. */
   path: string
   content: string
   disabled: boolean
@@ -59,7 +58,7 @@ function languageSupport(path: string): Extension {
   }
 }
 
-// Which file an editor state belongs to. The view's first, bare state has none.
+// The view's first, bare state has no path.
 const filePathOf = Facet.define<string, string>({ combine: (paths) => paths[0] ?? '' })
 
 // CodeMirror keeps line breaks as "\n" whatever the file had.
@@ -67,7 +66,6 @@ function withPlainLineBreaks(text: string): string {
   return text.replace(/\r\n?/g, '\n')
 }
 
-/** The code editor for one open file. Loaded on demand, so only the Code tab pays for CodeMirror. */
 export default function CodeEditor({ path, content, disabled, onChange }: CodeEditorProps) {
   const holder = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView | null>(null)
@@ -108,8 +106,7 @@ export default function CodeEditor({ path, content, disabled, onChange }: CodeEd
     }
   }, [])
 
-  // Runs after every render: shows the right file, and starts afresh when its text was replaced
-  // from outside the editor, such as by discarding changes.
+  // No dependency list: text replaced from outside, such as by a discard, must restart the file's undo history.
   useEffect(() => {
     const editor = view.current
     if (!editor) return

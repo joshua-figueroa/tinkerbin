@@ -13,7 +13,6 @@ import { copyText, downloadBytes } from '@/lib/textFile'
 const CodeEditor = lazy(() => import('@/components/project/CodeEditor'))
 
 interface ProjectCodePanelProps {
-  /** The folder in the editor: saved, or the unsaved draft. */
   folder: CodeFolder
   savedFolder: CodeFolder
   openPaths: string[]
@@ -44,7 +43,6 @@ function spelledAs(folder: CodeFolder, path: string): string {
   return path
 }
 
-/** What the server refused, with each file named by its path. */
 function saveProblems(error: unknown, folder: CodeFolder): string[] {
   const problems = [errorMessage(error, 'Unable to save the code')]
   if (!(error instanceof ApiError)) return problems
@@ -58,7 +56,7 @@ function saveProblems(error: unknown, folder: CodeFolder): string[] {
   return problems
 }
 
-/** The project's code folder: a file tree, tabs of open files and an editor. The page owns the draft so it survives switching tabs. */
+/** The page owns the draft so it survives switching tabs. */
 export function ProjectCodePanel({ folder, savedFolder, openPaths, activePath, hasUnsavedChanges, fromAiDraft, disabled, onFolderChange, onOpenPathsChange, onDiscard, onSave }: ProjectCodePanelProps) {
   const [problems, setProblems] = useState<string[]>([])
   const [copyMessage, setCopyMessage] = useState('')
@@ -131,7 +129,7 @@ export function ProjectCodePanel({ folder, savedFolder, openPaths, activePath, h
       return
     }
     try {
-      // Resolves without saving when the project changed elsewhere, so the status still checks for unsaved changes.
+      // Also resolves when the save was refused because the project changed elsewhere.
       await onSave()
       setJustSaved(true)
     } catch (saveError) {

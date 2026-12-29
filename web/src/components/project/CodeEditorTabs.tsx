@@ -13,7 +13,6 @@ function nameOf(path: string): string {
   return path.slice(path.lastIndexOf('/') + 1)
 }
 
-/** The files open in the code editor, one tab each. */
 export function CodeEditorTabs({ openPaths, activePath, changedPaths, onSelect, onClose }: CodeEditorTabsProps) {
   return (
     <div role="tablist" aria-label="Open files" className="flex h-9 shrink-0 overflow-x-auto border-b border-border bg-header">

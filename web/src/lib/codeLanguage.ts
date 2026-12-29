@@ -6,7 +6,6 @@ const languageByExtension: Record<string, CodeLanguage> = {
   json: 'json',
 }
 
-/** Which syntax highlighting a file gets, from its extension. */
 export function languageForPath(path: string): CodeLanguage {
   const name = path.slice(path.lastIndexOf('/') + 1)
   const extensionStart = name.lastIndexOf('.')

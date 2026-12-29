@@ -6,7 +6,6 @@ import (
 	"unicode/utf8"
 )
 
-// CodeFile is one file of a project's code folder. Path uses "/" between folders.
 type CodeFile struct {
 	Path    string `json:"path"`
 	Content string `json:"content"`
@@ -27,8 +26,6 @@ const (
 
 const codePathRule = "must be 1 to 4 names joined by \"/\", each 1 to 64 letters, digits, dots, dashes or underscores, starting with a letter or digit"
 
-// validateCodeFiles writes problems into fields, keyed "files", "files[i].path",
-// "files[i].content" and "main_path".
 func validateCodeFiles(fields map[string]string, files []CodeFileInput, mainPath string) {
 	if len(files) > maxCodeFiles {
 		fields["files"] = fmt.Sprintf("must have at most %d files", maxCodeFiles)

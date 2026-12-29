@@ -51,7 +51,7 @@ function pathProblem(path: string, levels: number): string | null {
   return segments.length > levels ? levelRule : null
 }
 
-/** Every folder, by its path in lower case. Case is ignored because the zip is unpacked on file systems that ignore it. */
+/** Keyed in lower case, because the zip is unpacked on file systems that ignore case. */
 function foldersByLowerPath(folder: CodeFolder): Map<string, string> {
   const folders = new Map<string, string>()
   for (const path of [...folder.files.flatMap((file) => ancestorsOf(file.path)), ...folder.emptyFolders.flatMap((empty) => [...ancestorsOf(empty), empty])]) {
@@ -60,8 +60,7 @@ function foldersByLowerPath(folder: CodeFolder): Map<string, string> {
   return folders
 }
 
-/** The file or folder that a new file or folder at this path would collide with. */
-function clash(folder: CodeFolder, path: string): string | null {
+function existingAt(folder: CodeFolder, path: string): string | null {
   const lowerPath = path.toLowerCase()
   const lowerAncestors = ancestorsOf(lowerPath)
   const file = folder.files.find((other) => other.path.toLowerCase() === lowerPath || lowerAncestors.includes(other.path.toLowerCase()))
@@ -93,7 +92,6 @@ function compareNames(a: string, b: string): number {
   return a.localeCompare(b, 'en', { sensitivity: 'base', numeric: true }) || (a < b ? -1 : a > b ? 1 : 0)
 }
 
-/** The tree to show: folders first, then files, each from A to Z. */
 export function buildTree(folder: CodeFolder): CodeTreeNode[] {
   const root: CodeTreeNode[] = []
   const folderNodes = new Map<string, Extract<CodeTreeNode, { kind: 'folder' }>>()
@@ -123,8 +121,8 @@ export function buildTree(folder: CodeFolder): CodeTreeNode[] {
 export function addFile(folder: CodeFolder, path: string, content = ''): FolderChange {
   const problem = pathProblem(path, maxLevels)
   if (problem) return refuse(problem)
-  const clashing = clash(folder, path)
-  if (clashing !== null) return refuse(`${clashing} already exists.`)
+  const existing = existingAt(folder, path)
+  if (existing !== null) return refuse(`${existing} already exists.`)
   if (folder.files.length >= maxFiles) return refuse(`A project can hold at most ${maxFiles} files.`)
   const newPath = withExistingFolderCase(folder, path)
   const files = [...folder.files, { path: newPath, content }]
@@ -142,12 +140,11 @@ export function addFolder(folder: CodeFolder, path: string): FolderChange {
   // One level is kept free for a file inside it.
   const problem = pathProblem(path, maxLevels - 1)
   if (problem) return refuse(problem)
-  const clashing = clash(folder, path)
-  if (clashing !== null) return refuse(`${clashing} already exists.`)
+  const existing = existingAt(folder, path)
+  if (existing !== null) return refuse(`${existing} already exists.`)
   return { ok: true, folder: { ...folder, emptyFolders: [...folder.emptyFolders, withExistingFolderCase(folder, path)] } }
 }
 
-/** Renames or moves a file, or a folder with everything in it. */
 export function movePath(folder: CodeFolder, from: string, to: string): FolderChange {
   if (from === to) return { ok: true, folder }
   return folder.files.some((file) => file.path === from) ? moveFile(folder, from, to) : moveFolder(folder, from, to)
@@ -157,8 +154,8 @@ function moveFile(folder: CodeFolder, from: string, to: string): FolderChange {
   const problem = pathProblem(to, maxLevels)
   if (problem) return refuse(problem)
   const others = { ...folder, files: folder.files.filter((file) => file.path !== from) }
-  const clashing = clash(others, to)
-  if (clashing !== null) return refuse(`${clashing} already exists.`)
+  const existing = existingAt(others, to)
+  if (existing !== null) return refuse(`${existing} already exists.`)
   if (from === folder.mainPath && !isTopLevel(to)) return refuse(mainFileRule)
   const newPath = withExistingFolderCase(others, to)
   const files = folder.files.map((file) => (file.path === from ? { ...file, path: newPath } : file))
@@ -172,8 +169,8 @@ function moveFolder(folder: CodeFolder, from: string, to: string): FolderChange 
   if (problem) return refuse(problem)
   const stays = (path: string) => path !== from && !isInside(path, from)
   const others = { ...folder, files: folder.files.filter((file) => stays(file.path)), emptyFolders: folder.emptyFolders.filter(stays) }
-  const clashing = clash(others, to)
-  if (clashing !== null) return refuse(`${clashing} already exists.`)
+  const existing = existingAt(others, to)
+  if (existing !== null) return refuse(`${existing} already exists.`)
   const newFolderPath = withExistingFolderCase(others, to)
   const files = folder.files.map((file) => ({ ...file, path: movedPath(file.path, from, newFolderPath) }))
   if (files.some((file) => file.path.split('/').length > maxLevels)) return refuse(levelRule)
@@ -187,7 +184,6 @@ export function movedPath(path: string, from: string, to: string): string {
   return isInside(path, from) ? to + path.slice(from.length) : path
 }
 
-/** Removes a file, or a folder with everything in it. */
 export function deletePath(folder: CodeFolder, path: string): CodeFolder {
   const stays = (other: string) => other !== path && !isInside(other, path)
   const files = folder.files.filter((file) => stays(file.path))
@@ -207,14 +203,13 @@ export function setContent(folder: CodeFolder, path: string, content: string): C
   return { ...folder, files: folder.files.map((file) => (file.path === path ? { ...file, content } : file)) }
 }
 
-/** Whether two folders would save the same thing. Empty folders are not saved. */
+/** Empty folders are not compared, because they are not saved. */
 export function sameFolder(a: CodeFolder, b: CodeFolder): boolean {
   if (a.mainPath !== b.mainPath || a.files.length !== b.files.length) return false
   const contentByPath = new Map(a.files.map((file) => [file.path, file.content]))
   return b.files.every((file) => contentByPath.get(file.path) === file.content)
 }
 
-/** Why the server would refuse to save this folder for its size, or null. */
 export function folderProblem(folder: CodeFolder): string | null {
   if (folder.files.length > maxFiles) return `A project can hold at most ${maxFiles} files.`
   const encoder = new TextEncoder()

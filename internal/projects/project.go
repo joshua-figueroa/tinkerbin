@@ -61,7 +61,7 @@ type Project struct {
 	// Diagram is Wokwi diagram.json text exactly as it was saved, or nil when
 	// the project has no wiring yet.
 	Diagram *string `json:"diagram"`
-	// Files is the code folder, sorted by path. It is never nil.
+	// Sorted by path, and never nil.
 	Files []CodeFile `json:"files"`
 	// The FromAIDraft flags say the saved wiring or code started as an AI draft.
 	WiringFromAIDraft bool      `json:"wiring_from_ai_draft"`
@@ -246,13 +246,13 @@ type DiagramInput struct {
 	Version     int32   `json:"version"`
 }
 
-// CodeInput replaces the project's whole code folder. MainPath is empty when no file is at the
-// top level.
+// CodeInput replaces the project's whole code folder.
 type CodeInput struct {
-	Files       []CodeFileInput `json:"files"`
-	MainPath    string          `json:"main_path"`
-	FromAIDraft bool            `json:"from_ai_draft"`
-	Version     int32           `json:"version"`
+	Files []CodeFileInput `json:"files"`
+	// Empty when no file is at the top level.
+	MainPath    string `json:"main_path"`
+	FromAIDraft bool   `json:"from_ai_draft"`
+	Version     int32  `json:"version"`
 }
 
 var codeFilenamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
