@@ -284,13 +284,22 @@ func (handlers projectHandlers) saveDiagram(w http.ResponseWriter, r *http.Reque
 	handlers.writeProject(w, r, "save project diagram", project, err)
 }
 
+// A code folder holds up to 1 MiB of text, and JSON can write one byte of it as six.
+const maxCodeRequestBodyBytes = 8 << 20
+
 func (handlers projectHandlers) saveCode(w http.ResponseWriter, r *http.Request) {
 	id, ok := projectPathID(w, r, "id")
 	if !ok {
 		return
 	}
 	var input projects.CodeInput
-	if !decodeProjectBody(w, r, &input) {
+	if err := decodeJSONWithin(w, r, &input, maxCodeRequestBodyBytes); err != nil {
+		var decodeError *requestDecodeError
+		if errors.As(err, &decodeError) && decodeError.tooLarge {
+			writeError(w, http.StatusRequestEntityTooLarge, "payload_too_large", "The code is too large to save in one go", nil)
+			return
+		}
+		writeDecodeError(w, err)
 		return
 	}
 	if err := input.Validate(); err != nil {

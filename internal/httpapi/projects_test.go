@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -378,5 +379,28 @@ func TestProjectsHTTP_WiringAndCode(t *testing.T) {
 	stale := serveProjects(projectsStub{err: projects.ErrProjectChanged}, "PUT", base+"/code", `{"files":[{"path":"a.ino","content":"x"}],"main_path":"a.ino","version":1}`)
 	if stale.Code != http.StatusConflict || decodeError(t, stale).Error.Code != "project_changed" {
 		t.Fatalf("stale response = %d %s", stale.Code, stale.Body.String())
+	}
+}
+
+func TestProjectsHTTP_CodeFolderAtItsSizeLimitFitsInOneRequest(t *testing.T) {
+	base := "/api/projects/" + uuid.New().String()
+	// Line breaks double in size as JSON, so a full folder is a request well over 1 MiB.
+	fullFile, err := json.Marshal(strings.Repeat("\n", 204800))
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := make([]string, 5)
+	for index := range files {
+		files[index] = fmt.Sprintf(`{"path":"f%d.ino","content":%s}`, index, fullFile)
+	}
+	var code projects.CodeInput
+	response := serveProjects(projectsStub{code: &code}, "PUT", base+"/code", `{"files":[`+strings.Join(files, ",")+`],"main_path":"f0.ino","version":1}`)
+	if response.Code != http.StatusOK || len(code.Files) != 5 || len(code.Files[4].Content) != 204800 {
+		t.Fatalf("full folder: status %d, %d files reached the repository, body %.200s", response.Code, len(code.Files), response.Body.String())
+	}
+
+	oversized := serveProjects(projectsStub{}, "PUT", base+"/code", `{"files":[{"path":"a.ino","content":"`+strings.Repeat("x", 9<<20)+`"}],"main_path":"a.ino","version":1}`)
+	if oversized.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversized request: status %d, want 413", oversized.Code)
 	}
 }
