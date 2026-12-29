@@ -38,3 +38,18 @@ it('opens Settings from the main navigation', async () => {
   expect(await screen.findByRole('heading', { name: 'Settings' })).toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'page')
 })
+
+it('goes back to the page of the components list that was left', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => new Response(JSON.stringify(
+    url.startsWith('/api/components?')
+      ? { components: [], total_kinds: 30, total_pieces: 30, kinds_by_category: { sensor: 30 } }
+      : { categories: ['sensor'], drawings: [] },
+  ))))
+  const router = createAppRouter(createMemoryHistory({ initialEntries: ['/components?category=sensor&page=2'] }))
+  render(<QueryClientProvider client={new QueryClient()}><RouterProvider router={router} /></QueryClientProvider>)
+  expect(await screen.findByRole('heading', { name: 'Components' })).toBeInTheDocument()
+  await router.navigate({ to: '/components/new' })
+  expect(await screen.findByRole('link', { name: 'Back to components' })).toHaveAttribute('href', '/components?category=sensor&page=2')
+  // The main navigation still starts the list afresh.
+  expect(screen.getByRole('link', { name: 'Components' })).toHaveAttribute('href', '/components')
+})

@@ -1,10 +1,11 @@
 import { createRootRoute, createRoute, createRouter, Link, Outlet, redirect, useNavigate, useRouterState } from '@tanstack/react-router'
 import type { RouterHistory, SearchSchemaInput } from '@tanstack/react-router'
-import { useCallback } from 'react'
+import { useCallback, useEffect } from 'react'
 import tinkerbinLogo from './assets/tinkerbin-logo.png'
 import { isCategory } from './api/types'
 import type { Category } from './api/types'
 import { Button } from './components/ui/button'
+import { rememberComponentListSearch } from './lib/componentListReturn'
 import { ComponentListPage } from './routes/ComponentListPage'
 import { EditComponentPage } from './routes/EditComponentPage'
 import { NewComponentPage } from './routes/NewComponentPage'
@@ -69,6 +70,8 @@ const componentsRoute = createRoute({
   component: function InventoryListRoute() {
     const search = componentsRoute.useSearch()
     const navigate = useNavigate({ from: '/components' })
+    // "Back to components" on a component's page returns here, not to the start of the list.
+    useEffect(() => rememberComponentListSearch(search), [search])
     // A new search or category starts again from the first page.
     const onSearchChange = useCallback((q: string) => {
       void navigate({ search: (current) => ({ ...current, q: q === '' ? undefined : q, page: undefined }) })

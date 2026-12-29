@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError, deleteComponent, getComponent, listCategories, listComponentProjects, updateComponent } from '@/api/client'
 import type { Component, ComponentInput } from '@/api/types'
 import { BackToComponentsLink } from '@/components/BackToComponentsLink'
+import { lastComponentListSearch } from '@/lib/componentListReturn'
 import { ComponentForm } from '@/components/ComponentForm'
 import { ComponentDrawingPanel } from '@/components/ComponentDrawingPanel'
 import { DeleteComponentDialog } from '@/components/DeleteComponentDialog'
@@ -54,7 +55,7 @@ export function EditComponentPage({ componentId }: EditComponentPageProps) {
     const updated = await updateComponent(componentId, details)
     queryClient.setQueryData(['component', componentId], updated)
     await queryClient.invalidateQueries({ queryKey: ['components'] })
-    await navigate({ to: '/components' })
+    await navigate({ to: '/components', search: lastComponentListSearch() })
   }
 
   async function remove() {
@@ -67,7 +68,7 @@ export function EditComponentPage({ componentId }: EditComponentPageProps) {
       void queryClient.invalidateQueries({ queryKey: ['project'] })
       void queryClient.invalidateQueries({ queryKey: ['component-drawings'] })
       await queryClient.removeQueries({ queryKey: ['component', componentId] })
-      await navigate({ to: '/components' })
+      await navigate({ to: '/components', search: lastComponentListSearch() })
     } catch (error) {
       setDeleteError(error instanceof Error ? error.message : 'Unable to delete component')
       // A refusal means a project took parts since the dialog opened: show which.
