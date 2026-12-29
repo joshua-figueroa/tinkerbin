@@ -71,6 +71,7 @@ export default function CodeEditor({ path, content, disabled, onChange }: CodeEd
   const view = useRef<EditorView | null>(null)
   const statesByPath = useRef(new Map<string, EditorState>())
   const latest = useRef({ onChange, disabled })
+  const lastShown = useRef({ path, text: withPlainLineBreaks(content) })
 
   useEffect(() => {
     latest.current = { onChange, disabled }
@@ -112,7 +113,10 @@ export default function CodeEditor({ path, content, disabled, onChange }: CodeEd
     if (!editor) return
     const text = withPlainLineBreaks(content)
     const shownPath = editor.state.facet(filePathOf)
-    if (shownPath === path && editor.state.doc.toString() === text) return
+    // A render can arrive before the page has taken in the latest typing. Its text is old, not a replacement.
+    const sameAsLastRender = lastShown.current.path === path && lastShown.current.text === text
+    lastShown.current = { path, text }
+    if (shownPath === path && (sameAsLastRender || editor.state.doc.toString() === text)) return
     if (shownPath !== '' && shownPath !== path) statesByPath.current.set(shownPath, editor.state)
     const kept = statesByPath.current.get(path)
     statesByPath.current.delete(path)

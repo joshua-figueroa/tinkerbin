@@ -337,3 +337,25 @@ test('says the code was AI-generated while that is so', async () => {
   await openCode(makeProject({ ...blink, code_from_ai_draft: true }))
   expect(screen.getByText(/AI-generated code/)).toBeInTheDocument()
 })
+
+test('deletes with Cmd+Backspace, which is the Delete key on a Mac keyboard', async () => {
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  await openCode(blink)
+  row('config.h').focus()
+  await userEvent.keyboard('{Backspace}')
+  expect(confirm).not.toHaveBeenCalled()
+  await userEvent.keyboard('{Meta>}{Backspace}{/Meta}')
+  expect(confirm).toHaveBeenCalledWith('Delete config.h?')
+  expect(rowNames()).not.toContain('config.h')
+})
+
+test("opens a row's menu from the keyboard and with a right click", async () => {
+  await openCode(blink)
+  row('config.h').focus()
+  await userEvent.keyboard('{Shift>}{F10}{/Shift}')
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Set as main file' }))
+  expect(rowNames()).toContain('config.h, main file')
+
+  fireEvent.contextMenu(row('motor.h'))
+  expect(await screen.findByRole('menuitem', { name: 'Rename' })).toBeInTheDocument()
+})

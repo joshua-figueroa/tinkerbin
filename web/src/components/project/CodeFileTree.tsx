@@ -45,6 +45,7 @@ export function CodeFileTree({ folder, changedPaths, activePath, disabled, onOpe
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set())
   const [selectedPath, setSelectedPath] = useState<string | null>(activePath)
   const [naming, setNaming] = useState<Naming | null>(null)
+  const [menuPath, setMenuPath] = useState<string | null>(null)
   const [shownOnNarrowScreens, setShownOnNarrowScreens] = useState(true)
   const list = useRef<HTMLDivElement>(null)
   const nameInput = useRef<HTMLInputElement>(null)
@@ -136,6 +137,16 @@ export function CodeFileTree({ folder, changedPaths, activePath, disabled, onOpe
       case ' ': activate(node); break
       case 'F2': if (!disabled) startRename(node.path); break
       case 'Delete': if (!disabled) onDelete(node.path); break
+      case 'Backspace':
+        // A Mac keyboard has no Delete key of this kind. Cmd+Backspace is what its file managers use.
+        if (!event.metaKey && !event.ctrlKey) return
+        if (!disabled) onDelete(node.path)
+        break
+      case 'ContextMenu': if (!disabled) setMenuPath(node.path); break
+      case 'F10':
+        if (!event.shiftKey) return
+        if (!disabled) setMenuPath(node.path)
+        break
       default: return
     }
     event.preventDefault()
@@ -224,6 +235,10 @@ export function CodeFileTree({ folder, changedPaths, activePath, disabled, onOpe
                 style={{ paddingLeft: `${level * 0.75 - 0.25}rem` }}
                 onClick={() => activate(node)}
                 onFocus={(event) => { if (event.target === event.currentTarget) setSelectedPath(node.path) }}
+                onContextMenu={(event) => {
+                  event.preventDefault()
+                  if (!disabled) setMenuPath(node.path)
+                }}
                 onKeyDown={(event) => onRowKeyDown(event, row, index)}
               >
                 {isFolder
@@ -236,7 +251,7 @@ export function CodeFileTree({ folder, changedPaths, activePath, disabled, onOpe
                 {isChanged && <span className="text-warning" aria-hidden="true">●</span>}
                 {/* React passes clicks in the menu up to the row, although the menu is drawn elsewhere. */}
                 <span onClick={(event) => event.stopPropagation()}>
-                  <DropdownMenu>
+                  <DropdownMenu open={menuPath === node.path} onOpenChange={(open) => setMenuPath(open ? node.path : null)}>
                     <DropdownMenuTrigger asChild>
                       <Button type="button" variant="ghost" size="icon-xs" className="opacity-60 group-hover:opacity-100 focus-visible:opacity-100" aria-label={`Actions for ${node.name}`} disabled={disabled} tabIndex={-1}>
                         <EllipsisIcon />
