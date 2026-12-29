@@ -85,6 +85,21 @@ test.each([
   ['5V', 'VCC', 'red'],
   ['VCC', 'GND', 'black'],
   ['13', 'A', 'green'],
+  ['+', 'VIN', 'red'],
+  ['+5V', '2', 'red'],
+  ['12V', 'COM', 'red'],
+  ['3V3.2', 'SDA', 'red'],
+  ['VBUS', 'IN', 'red'],
+  ['VBAT', 'IN', 'red'],
+  ['VCC1', 'IN', 'red'],
+  ['V5', 'IN', 'red'],
+  ['VM', 'IN', 'red'],
+  ['-', 'IN', 'black'],
+  ['GND1', 'IN', 'black'],
+  ['AGND', 'IN', 'black'],
+  ['A+', 'B+', 'green'],
+  ['VO', 'VS', 'green'],
+  ['VRX', 'A0', 'green'],
 ])('a wire from %s to %s starts %s', (from, to, colour) => {
   expect(colourForWire({ partId: 'a', pin: from }, { partId: 'b', pin: to })).toBe(colour)
 })
@@ -122,7 +137,13 @@ describe('moveWireEnd', () => {
   it('moves one end to another pin and keeps the colour, dropping bends made for the old pin', () => {
     const moved = JSON.parse(moveWireEnd(text, 0, 'to', { partId: 'led1', pin: 'C' })) as { connections: unknown[] }
     expect(moved.connections).toEqual([['broken'], ['uno:13', 'led1:C', 'green', []], ['uno:GND.1', 'led1:C', 'black']])
-    expect(read(moveWireEnd(text, 1, 'from', { partId: 'uno', pin: '5' })).wires[1]).toMatchObject({ from: { partId: 'uno', pin: '5' }, to: { partId: 'led1', pin: 'C' }, colour: 'black' })
+  })
+
+  it('gives a wire the colour of its new pins, unless its colour was chosen by hand', () => {
+    expect(read(moveWireEnd(text, 1, 'from', { partId: 'uno', pin: '5' })).wires[1]).toMatchObject({ from: { partId: 'uno', pin: '5' }, to: { partId: 'led1', pin: 'C' }, colour: 'green' })
+    expect(read(moveWireEnd(text, 0, 'from', { partId: 'uno', pin: '5V' })).wires[0].colour).toBe('red')
+    const chosen = recolourWire(text, 0, 'purple')
+    expect(read(moveWireEnd(chosen, 0, 'from', { partId: 'uno', pin: '5V' })).wires[0].colour).toBe('purple')
   })
 
   it('changes nothing when the wire would join a pin to itself or repeat another wire', () => {

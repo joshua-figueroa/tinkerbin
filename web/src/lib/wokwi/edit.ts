@@ -182,7 +182,10 @@ export function recolourWire(text: string, wireIndex: number, colour: string): s
   return format({ ...diagram, connections: diagram.connections.with(index, (connection as unknown[]).with(2, colour)) })
 }
 
-/** Puts one end of a wire on another pin. Bends made for the old pin are dropped. Not onto its own other end, nor to repeat a wire. */
+/**
+ * Puts one end of a wire on another pin. Bends made for the old pin are dropped, and a colour that
+ * came from the old pins follows the new ones. Not onto its own other end, nor to repeat a wire.
+ */
 export function moveWireEnd(text: string, wireIndex: number, which: 'from' | 'to', end: WireEnd): string {
   const diagram = parse(text)
   const index = connectionIndex(diagram, wireIndex)
@@ -196,12 +199,15 @@ export function moveWireEnd(text: string, wireIndex: number, which: 'from' | 'to
     return other !== null && ends.includes(endText(other.from)) && ends.includes(endText(other.to)) && endText(other.from) !== endText(other.to)
   })
   if (alreadyThere) return text
-  const moved = [...ends, ...(connection as unknown[]).slice(2)]
+  const newEnds = which === 'from' ? ([end, wire.to] as const) : ([wire.from, end] as const)
+  const colour = wire.colour === colourForWire(wire.from, wire.to) ? colourForWire(...newEnds) : connection[2]
+  const moved = [...ends, colour, ...(connection as unknown[]).slice(3)]
   return format({ ...diagram, connections: diagram.connections.with(index, moved.length > 3 ? moved.with(3, []) : moved) })
 }
 
-const groundPin = /^(gnd|vss)(\.|$)/i
-const powerPin = /^(vcc|vdd|vin|v\+|5v|3v3|3\.3v)(\.|$)/i
+const groundPin = /^(-|[ad]?gnd\d*|vss\d*|ground|0v|v-)(\.|$)/i
+// A plus sign, a supply's name, or a voltage written as 5V, 3.3V, 3V3 or V5.
+const powerPin = /^(\+.*|(vcc|vdd)\w*|vin|vbus|vbat|vsys|vmot|vm|v\+|pwr|\d+(\.\d+)?v\d*|v\d+(v\d+)?)(\.|$)/i
 
 export function isSupplyPin(pin: string): boolean {
   return groundPin.test(pin) || powerPin.test(pin)

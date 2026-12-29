@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent } from 'react'
-import { BrushCleaningIcon, Redo2Icon, Undo2Icon } from 'lucide-react'
+import { BrushCleaningIcon, CheckIcon, Redo2Icon, Undo2Icon } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
+import { cn } from 'cn'
 import { Link } from '@tanstack/react-router'
 import { listComponents } from '@/api/client'
 import type { Project } from '@/api/types'
@@ -43,6 +44,7 @@ interface EditHistory {
 }
 
 const wireColours = ['black', 'red', 'green', 'blue', 'yellow', 'orange', 'purple', 'white']
+const paleWireColours = new Set(['yellow', 'orange', 'white'])
 const gapBesideNewPart = 40
 
 /** The wiring diagram as a canvas: drag parts, join pins, and add parts from the project or inventory. */
@@ -346,18 +348,24 @@ function WireTools({ wire, disabled, onRecolour, onRemove }: WireToolsProps) {
   return (
     <>
       <span className="font-mono text-[12.5px] font-semibold wrap-anywhere">{wire.from.partId}:{wire.from.pin} → {wire.to.partId}:{wire.to.pin}</span>
-      <span className="flex items-center gap-1" role="group" aria-label="Wire colour">
+      <span className="flex items-center gap-2.5 px-1" role="group" aria-label="Wire colour">
         {wireColours.map((colour) => (
           <button
             key={colour}
             type="button"
-            className="size-6 rounded-full border border-foreground/40 outline-offset-2 outline-primary focus-visible:outline-2 aria-pressed:outline-2 disabled:opacity-50"
+            className={cn(
+              'flex size-6 items-center justify-center rounded-full border border-foreground/40 outline-offset-2 outline-foreground hover:scale-110 focus-visible:outline-2 aria-pressed:outline-2 disabled:opacity-50',
+              // On the wire's own colour, which is the same in both themes.
+              paleWireColours.has(colour) ? 'text-black' : 'text-white',
+            )}
             style={{ backgroundColor: colour }}
             aria-label={colour}
             aria-pressed={wire.colour === colour}
             disabled={disabled}
             onClick={() => onRecolour(colour)}
-          />
+          >
+            {wire.colour === colour && <CheckIcon className="size-3.5" strokeWidth={3} aria-hidden="true" />}
+          </button>
         ))}
       </span>
       <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={onRemove}>Remove wire</Button>
