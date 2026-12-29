@@ -135,6 +135,22 @@ describe('routeWires', () => {
     expect(points.at(-1)).toEqual({ x: 300, y: 90 })
   })
 
+  it('routes a diagram of 30 parts and 120 wires around the parts', () => {
+    const boxes = Object.fromEntries(Array.from({ length: 30 }, (_, index) => [`p${index}`, box((index % 6) * 230, Math.floor(index / 6) * 180, 150, 100)]))
+    const pinOn = (part: number, pin: number) => {
+      const { left, top } = boxes[`p${part}`]
+      return end(`p${part}`, `${pin}`, left + 10 + ((pin * 9.6) % 130), top + (pin % 2) * 100)
+    }
+    const wires = Array.from({ length: 120 }, (_, index): [RouteEnd, RouteEnd] => [pinOn(index % 30, index), pinOn((index * 7 + 3) % 30, index + 5)])
+      .filter(([from, to]) => from.partId !== to.partId)
+    const paths = route(wires, boxes)
+    const through = paths.filter((path, index) => Object.entries(boxes).some(([id, each]) => {
+      const own = id === wires[index][0].partId || id === wires[index][1].partId
+      return crossesBox(own ? path.slice(1, -1) : path, each)
+    }))
+    expect(through).toHaveLength(0)
+  })
+
   it('gives the same routes every time', () => {
     const wires = Array.from({ length: 5 }, (_, index): [RouteEnd, RouteEnd] => [end('a', `${index}`, 100, 10 + index * 10), end('b', `${index}`, 310 - index * 10, 200)])
     const boxes = { a: box(0, 0), b: box(250, 200) }

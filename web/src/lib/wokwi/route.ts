@@ -6,6 +6,8 @@ export interface RouteEnd {
   position: Point
   /** What the pin sits on, when the part's footprint also covers something else. */
   body?: Box
+  /** For a box's pin, which sits on whichever side its wire leaves by. */
+  sideFollowsWire?: boolean
 }
 
 export interface WireToRoute {
@@ -41,7 +43,7 @@ const bendCost = 40
 const crossingCost = 60
 const wireSpacing = 6
 const crowdingCost = 20
-const defaultVisitLimit = 2_000_000
+const defaultVisitLimit = 10_000_000
 
 /**
  * Right-angled routes around the parts, as routing steps by wire index. Past `visitLimit` the
@@ -70,29 +72,44 @@ export function routeWires(wires: WireToRoute[], footprints: ReadonlyMap<string,
       ?? [from.clear, { x: to.clear.x, y: from.clear.y }, to.clear]
     const points = withoutStraightJoins([from.pin, ...middle, to.pin])
     points.slice(1).forEach((point, index) => drawn.push({ from: points[index], to: point, pins }))
-    steps.set(wire.index, stepsFrom(points))
+    steps.set(wire.index, stepsFrom(points, { from: wire.from.sideFollowsWire, to: wire.to.sideFollowsWire }))
   }
   return steps
 }
 
 /**
  * Writes corner points as steps that `wirePoints` turns back into the same path. It joins the two
- * sides with a horizontal and then a vertical leg, so two such legs near the middle are left out.
- * Those are the ones that stretch when a part is dragged.
+ * sides with a horizontal and then a vertical leg, either of which may have no length, so one or
+ * two legs near the middle are left out. Those are the ones that stretch when a part is dragged.
+ * The pin at a `sideFollowsWire` end sits wherever its wire's first step heads, so there a short
+ * step is always written.
  */
-export function stepsFrom(points: Point[]): string[] {
+export function stepsFrom(points: Point[], sideFollowsWire: { from?: boolean; to?: boolean } = {}): string[] {
   const corners = withoutStraightJoins(points)
   if (corners.length <= 2) return []
+  if (sideFollowsWire.from) corners.splice(1, 0, ...stubFrom(corners[0], corners[1]))
+  if (sideFollowsWire.to) corners.splice(-1, 0, ...stubFrom(corners[corners.length - 1], corners[corners.length - 2]))
   const legs = corners.slice(1).map((to, index) => ({ from: corners[index], to, across: isAcross(corners[index], to) }))
-  // A box reads its pin's side from the leg that reaches it, so both of these have to be written.
-  if (legs.length === 2) return [step(legs[0].from, legs[0].to), '*', step(legs[1].to, legs[1].from)]
-  const joins = legs.flatMap((leg, index) => leg.across && legs[index + 1]?.across === false ? [index] : [])
-  if (joins.length === 0) return legs.slice(0, -1).map((leg) => step(leg.from, leg.to))
-  const middle = (legs.length - 2) / 2
-  const join = joins.reduce((best, index) => Math.abs(index - middle) < Math.abs(best - middle) ? index : best)
-  const fromSource = legs.slice(0, join).map((leg) => step(leg.from, leg.to))
-  const fromTarget = legs.slice(join + 2).map((leg) => step(leg.to, leg.from))
+  const last = legs.length - 1
+
+  const spans = legs.flatMap((leg, index) => leg.across && legs[index + 1]?.across === false ? [[index, index], [index, index + 1]] : [[index, index]])
+    .filter(([start, end]) => (start > 0 || !sideFollowsWire.from) && (end < last || !sideFollowsWire.to) && end - start < last)
+  const pairs = spans.filter(([start, end]) => end > start)
+  const offCentre = ([start, end]: number[]) => Math.abs((start + end) / 2 - last / 2)
+  const [start, end] = spans.length > 0
+    ? (pairs.length > 0 ? pairs : spans).reduce((best, span) => offCentre(span) < offCentre(best) ? span : best)
+    // Nothing can be left out, so both sides are written up to where they meet.
+    : [Math.ceil(legs.length / 2), Math.ceil(legs.length / 2) - 1]
+  const fromSource = legs.slice(0, start).map((leg) => step(leg.from, leg.to))
+  const fromTarget = legs.slice(end + 1).map((leg) => step(leg.to, leg.from))
   return fromTarget.length > 0 ? [...fromSource, '*', ...fromTarget] : fromSource
+}
+
+/** A point a little way along a leg, when the leg is long enough to split there. */
+function stubFrom(pin: Point, next: Point): Point[] {
+  const length = Math.abs(next.x - pin.x) + Math.abs(next.y - pin.y)
+  if (length <= clearance) return []
+  return [{ x: pin.x + ((next.x - pin.x) / length) * clearance, y: pin.y + ((next.y - pin.y) / length) * clearance }]
 }
 
 function isAcross(from: Point, to: Point): boolean {

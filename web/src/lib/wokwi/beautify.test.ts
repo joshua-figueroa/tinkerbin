@@ -115,6 +115,43 @@ describe.each(Object.entries(diagrams))('beautifying %s', (_name, value) => {
   })
 })
 
+describe.each([0, 90, 180, 270])('beautifying a box wired to a board, turned %i degrees', (rotate) => {
+  it.each(Array.from({ length: 12 }, (_, index) => index + 3))('keeps all %i wires out of the box they end at', (count) => {
+    for (const fromBoard of [true, false]) {
+      const connections = Array.from({ length: count }, (_, index) => fromBoard ? [`uno:${index}`, `screen:P${index}`, ''] : [`screen:P${index}`, `uno:${index}`, ''])
+      const result = beautified(JSON.stringify({ parts: [uno, box('screen', { rotate })], connections }))
+      const items = placeParts(read(result), sources)
+      const screen = footprintOf(items[1])
+      for (const wire of read(result).wires) {
+        const points = wirePoints(pinOf(items, wire.from.partId, wire.from.pin), pinOf(items, wire.to.partId, wire.to.pin), wire.instructions)
+        for (const leg of legs(points)) expect(crosses(leg, screen)).toBe(false)
+      }
+    }
+  })
+})
+
+describe('beautifying parts of the same odd size', () => {
+  const small = makeDrawing({ component_id: 'small', width: 40.3, height: 50.7, pins: [{ name: 'A', x: 20, y: 50 }] })
+  const smallSources: PlacementSources = { ...sources, drawings: new Map([['small', small], ['board', board]]) }
+  const run = (text: string) => applyArrangement(text, beautify(read(text), smallSources))
+
+  it('changes nothing the second time, wherever they start', () => {
+    for (let seed = 0; seed < 80; seed += 1) {
+      const place = (id: string, offset: number) => ({
+        id, type: 'x', attrs: { component: 'small' }, rotate: seed % 2 ? 180 : 0,
+        left: Math.round(((seed + offset) * 137.7) % 500), top: Math.round(((seed + offset) * 91.3) % 400),
+      })
+      const result = run(JSON.stringify({ parts: [place('a', 1), place('b', 7)], connections: [['a:A', 'b:A', '']] }))
+      expect(run(result)).toBe(result)
+    }
+  })
+
+  it('changes nothing the second time for a box and a board that are both upside down', () => {
+    const result = run(JSON.stringify({ parts: [{ ...uno, rotate: 180 }, box('screen', { rotate: 180 })], connections: [['uno:2', 'screen:A', ''], ['uno:3', 'screen:B', '']] }))
+    expect(run(result)).toBe(result)
+  })
+})
+
 describe('beautifying a shield stacked on a board', () => {
   const shield = makeDrawing({ component_id: 'shield', width: 150, height: 120, pins: [{ name: 'M1', x: 2, y: 60 }, { name: '5V', x: 75, y: 118 }] })
   const stackSources: PlacementSources = { ...sources, drawings: new Map([['board', board], ['shield', shield]]) }

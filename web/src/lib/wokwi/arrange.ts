@@ -99,7 +99,8 @@ function groupsOf(parts: ArrangeablePart[], links: Links): ArrangeablePart[][] {
 
 function hubOf(group: ArrangeablePart[], links: Links): ArrangeablePart {
   const wireCount = (part: ArrangeablePart) => total([...linksOf(part, links).values()])
-  const size = ({ footprint }: ArrangeablePart) => footprint.width * footprint.height
+  // Rounded, as the sizes of two parts alike differ by rounding errors that depend on where they are.
+  const size = ({ footprint }: ArrangeablePart) => Math.round(footprint.width * footprint.height)
   return group.reduce((best, part) => (wireCount(part) - wireCount(best) || size(part) - size(best)) > 0 ? part : best)
 }
 
@@ -257,5 +258,6 @@ function total(numbers: number[]): number {
 }
 
 function onGrid(value: number): number {
-  return Math.round(value / gridStep) * gridStep
+  // Nudged, so a value halfway between two lines doesn't go either way with its rounding errors.
+  return Math.round(value / gridStep - 1e-6) * gridStep
 }

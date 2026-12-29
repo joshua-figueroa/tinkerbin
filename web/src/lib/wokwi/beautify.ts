@@ -34,7 +34,7 @@ export function beautify(diagram: Diagram, sources: PlacementSources): Arrangeme
     const item = items.get(partId)
     if (!item) return null
     const known = item.pins.find((candidate) => candidate.name === pin)
-    if (known) return { partId, pin, position: pinPoint(item, known), body: boundsOf(turnedCorners(item), [], 0) }
+    if (known) return { partId, pin, position: pinPoint(item, known), body: boundsOf(turnedCorners(item), [], 0), sideFollowsWire: item.kind === 'placeholder' }
     const unknown = item.unknownPins.find((candidate) => candidate.name === pin)
     return unknown ? { partId, pin, position: pinPoint(item, unknown) } : null
   }
@@ -61,7 +61,8 @@ const leastCoveredToStack = 0.6
 function stacksOf(items: PlacedPart[], wires: DiagramWire[]): PlacedPart[][] {
   const wired = new Set(wires.flatMap(({ from, to }) => [`${from.partId} ${to.partId}`, `${to.partId} ${from.partId}`]))
   const boxes = new Map(items.map((item) => [item, footprintOf(item)]))
-  const area = (item: PlacedPart) => (boxes.get(item)?.width ?? 0) * (boxes.get(item)?.height ?? 0)
+  // Rounded, as the sizes of two parts alike differ by rounding errors that depend on where they are.
+  const area = (item: PlacedPart) => Math.round((boxes.get(item)?.width ?? 0) * (boxes.get(item)?.height ?? 0))
   const drawn = items.filter((item) => item.kind === 'drawing' && item.ready && area(item) > 0)
 
   // Largest first, so a board is there before its shield, and the shield before anything on it.
@@ -74,7 +75,8 @@ function stacksOf(items: PlacedPart[], wires: DiagramWire[]): PlacedPart[][] {
     else stacks.push([item])
   }
   const stacked = new Set(stacks.flat())
-  return [...stacks, ...items.filter((item) => !stacked.has(item)).map((item) => [item])]
+  // In the order of the file, which decides ties when the parts are arranged.
+  return items.flatMap((item) => stacked.has(item) ? stacks.filter(([base]) => base === item) : [[item]])
 }
 
 function sharedArea(a: Box | undefined, b: Box | undefined): number {
