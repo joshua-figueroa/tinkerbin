@@ -24,7 +24,7 @@ Open <http://localhost:8080>.
 
 ## AI setup
 
-Ideas is optional. To use it, add your own Anthropic, OpenAI or Google Gemini API key in **Settings**. None of the three has been verified against its live API yet.
+Ideas is optional. To use it, add your own Anthropic, OpenAI or Google Gemini API key in **Settings**.
 
 - Generating ideas sends your prompt and the names, categories, part numbers and quantities of up to 80 in-stock components to that provider. Nothing is sent until you click the button, and there is no telemetry.
 - Keys are stored unencrypted in Postgres, so treat database backups as secrets.
