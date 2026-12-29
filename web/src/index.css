@@ -35,6 +35,13 @@
   /* The hairline that separates a category band from the surface beside it. */
   --band-edge: rgb(22 32 28 / 0.18);
   --band-edge-strong: rgb(22 32 28 / 0.42);
+  /* Code highlighting, in resistor band hues darkened to read on label paper. */
+  --syntax-keyword: #7B4BA8;
+  --syntax-string: #23733F;
+  --syntax-number: #A8500C;
+  --syntax-comment: var(--soft-ink);
+  --syntax-type: #2B5FB8;
+  --syntax-preprocessor: #7A4A21;
   color-scheme: light;
 }
 
@@ -54,6 +61,11 @@
   --red: #EF7A70;
   --band-edge: rgb(237 237 237 / 0.2);
   --band-edge-strong: rgb(237 237 237 / 0.5);
+  --syntax-keyword: #B794DB;
+  --syntax-string: #6FCB8C;
+  --syntax-number: #F0A15B;
+  --syntax-type: #7FA8EE;
+  --syntax-preprocessor: #D2A679;
   color-scheme: dark;
 }
 
