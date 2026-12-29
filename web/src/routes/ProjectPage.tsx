@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { useCallback, useRef, useState } from 'react'
+import { PencilIcon } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Dialog } from 'radix-ui'
 import { ApiError, deleteProject, generateProjectDraft, getProject, getProjectDraftPreview, isProjectChanged, saveProjectCode, saveProjectDiagram, updateProject } from '@/api/client'
 import { projectStatusValues } from '@/api/types'
@@ -100,6 +101,8 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
   const [reloadFailed, setReloadFailed] = useState(false)
   const [loadingLatest, setLoadingLatest] = useState(false)
   const [editingDetails, setEditingDetails] = useState(false)
+  const editDetailsButton = useRef<HTMLButtonElement>(null)
+  const wasEditingDetails = useRef(false)
   const [headerError, setHeaderError] = useState('')
   const [deleting, setDeleting] = useState(false)
   // Null until the notes are edited, so a reload shows the saved notes rather than a stale copy.
@@ -122,6 +125,12 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
     enabled: draftOpen && !aiDraft,
     retry: false,
   })
+
+  // The form replaces the pencil button, so closing it would otherwise leave the keyboard nowhere.
+  useEffect(() => {
+    if (wasEditingDetails.current && !editingDetails) editDetailsButton.current?.focus()
+    wasEditingDetails.current = editingDetails
+  }, [editingDetails])
 
   const drawings = useComponentDrawings()
 
@@ -325,9 +334,40 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
   return (
     <section>
       <BackToProjectsLink />
-      <PageTitle className="mt-2.5">{project.title}</PageTitle>
-      {project.description && <p className="mt-2 max-w-prose wrap-break-word text-[15px]">{project.description}</p>}
-      {project.difficulty && <p className="mt-1 text-[13px] text-muted-foreground">{difficultyLabels[project.difficulty]}</p>}
+      {editingDetails ? (
+        <>
+          <h1 className="sr-only">{project.title}</h1>
+          <ProjectDetailsForm
+            project={project}
+            disabled={busy}
+            onCancel={() => setEditingDetails(false)}
+            onSave={async (changes) => {
+              const saved = await write((version) => updateProject(project.id, version, details(changes)))
+              if (saved) setEditingDetails(false)
+            }}
+          />
+        </>
+      ) : (
+        <div className="mt-2.5 flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <PageTitle>{project.title}</PageTitle>
+            {project.description && <p className="mt-2 max-w-prose wrap-break-word text-[15px]">{project.description}</p>}
+            {project.difficulty && <p className="mt-1 text-[13px] text-muted-foreground">{difficultyLabels[project.difficulty]}</p>}
+          </div>
+          <Button
+            ref={editDetailsButton}
+            type="button"
+            variant="outline"
+            size="icon-lg"
+            className="size-[34px]"
+            aria-label="Edit details"
+            title="Edit details"
+            onClick={() => setEditingDetails(true)}
+          >
+            <PencilIcon />
+          </Button>
+        </div>
+      )}
       {busy && <LoadingStatus label="Saving project changes…" className="mt-3 text-[13px]" />}
       {deleting && <LoadingStatus label="Deleting project…" className="mt-3 text-[13px]" />}
 
@@ -371,24 +411,11 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
               onDiscard={() => { setAIDraft(null); setDraftError(null) }}
             />
           </Dialog.Root>
-          {!editingDetails && <Button type="button" variant="outline" onClick={() => setEditingDetails(true)}>Edit details</Button>}
           <DeleteProjectDialog projectTitle={project.title} holdsParts={holdsParts} deleting={deleting} onConfirm={(returnParts) => void remove(returnParts)} />
         </div>
       </div>
       {headerError && <p className="mt-3 text-[13px] text-destructive" role="alert">{headerError}</p>}
       {!draftOpen && draftSaveNotice && <p className="mt-3 text-[13px] text-destructive" role="alert">{draftSaveNotice}</p>}
-
-      {editingDetails && (
-        <ProjectDetailsForm
-          project={project}
-          disabled={busy}
-          onCancel={() => setEditingDetails(false)}
-          onSave={async (changes) => {
-            const saved = await write((version) => updateProject(project.id, version, details(changes)))
-            if (saved) setEditingDetails(false)
-          }}
-        />
-      )}
 
       {changedElsewhere && (
         <div className="mt-4 rounded-md border border-warning bg-warning-surface p-3.5" role="alert">

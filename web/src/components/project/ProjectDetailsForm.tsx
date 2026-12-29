@@ -20,6 +20,7 @@ interface ProjectDetailsFormProps {
 const noDifficulty = 'none'
 const difficulties: ProjectDifficulty[] = ['', 'beginner', 'intermediate', 'advanced']
 
+/** Stands in for the project page's header while its title, description and difficulty are edited. */
 export function ProjectDetailsForm({ project, disabled, onSave, onCancel }: ProjectDetailsFormProps) {
   const [title, setTitle] = useState(project.title)
   const [description, setDescription] = useState(project.description)
@@ -40,15 +41,32 @@ export function ProjectDetailsForm({ project, disabled, onSave, onCancel }: Proj
   }
 
   return (
-    <form className="mt-3 space-y-3.5 rounded-md border border-border bg-card p-4 sm:p-5" onSubmit={submit}>
+    <form className="mt-2.5 space-y-3.5 pb-2" onSubmit={submit}>
       <div className="space-y-1.5">
         <Label htmlFor="project-title">Title</Label>
-        <Input id="project-title" required maxLength={80} value={title} aria-invalid={Boolean(fieldErrors.title)} onChange={(event) => setTitle(event.currentTarget.value)} />
+        <Input
+          id="project-title"
+          // Sized like the page title it replaces, but smaller on phones so more of it fits on the one line.
+          className="h-auto text-[18px] leading-[1.1] font-[750] tracking-[-0.025em] font-stretch-[112%] sm:text-[30px]"
+          autoFocus
+          required
+          maxLength={80}
+          value={title}
+          aria-invalid={Boolean(fieldErrors.title)}
+          onChange={(event) => setTitle(event.currentTarget.value)}
+        />
         {fieldErrors.title && <p className="text-[13px] text-destructive" role="alert">Title {fieldErrors.title}</p>}
       </div>
       <div className="space-y-1.5">
         <Label htmlFor="project-description">Description</Label>
-        <Textarea id="project-description" maxLength={2000} value={description} aria-invalid={Boolean(fieldErrors.description)} onChange={(event) => setDescription(event.currentTarget.value)} />
+        <Textarea
+          id="project-description"
+          className="max-w-prose text-[15px]"
+          maxLength={2000}
+          value={description}
+          aria-invalid={Boolean(fieldErrors.description)}
+          onChange={(event) => setDescription(event.currentTarget.value)}
+        />
         {fieldErrors.description && <p className="text-[13px] text-destructive" role="alert">Description {fieldErrors.description}</p>}
       </div>
       <div className="flex flex-col gap-1.5">

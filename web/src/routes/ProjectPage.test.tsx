@@ -92,6 +92,25 @@ test('edits the title and description', async () => {
   expect(api.calls('PUT', projectUrl)[0]?.body).toMatchObject({ title: 'Garage parking sensor', status: 'planned', version: 3 })
 })
 
+test('turns the header into a form instead of repeating the details below it', async () => {
+  const api = setup()
+  await loaded()
+  await userEvent.click(screen.getByRole('button', { name: 'Edit details' }))
+  expect(screen.getByLabelText('Title')).toHaveFocus()
+  expect(screen.getByLabelText('Title')).toHaveValue(project.title)
+  // The description is only in the form now, not also as text on the page.
+  expect(screen.getAllByText(project.description)).toEqual([screen.getByLabelText('Description')])
+  expect(screen.queryByRole('button', { name: 'Edit details' })).not.toBeInTheDocument()
+
+  await userEvent.type(screen.getByLabelText('Title'), ' changed')
+  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  await loaded()
+  expect(screen.getByText(project.description)).toBeInTheDocument()
+  expect(screen.queryByLabelText('Title')).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Edit details' })).toHaveFocus()
+  expect(api.calls('PUT', projectUrl)).toHaveLength(0)
+})
+
 test('takes parts from stock and then shows what the project holds', async () => {
   const api = setup()
   api.on('POST', `${projectUrl}/take-parts`, json(makeProject({ version: 4, parts: [makeProjectPart({ quantity_taken: 2, in_stock: 10 }), buzzer] })))
