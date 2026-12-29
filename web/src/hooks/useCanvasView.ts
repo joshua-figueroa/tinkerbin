@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent, RefObject } from 'react'
-import type { Box, Point } from '@/lib/wokwi/geometry'
+import type { Box, Point, Size } from '@/lib/wokwi/geometry'
 import { fitView, nextZoomLevel, panBy, pinchView, revealBox, wheelZoomFactor, zoomAt } from '@/lib/wokwi/view'
-import type { Size, View } from '@/lib/wokwi/view'
+import type { View } from '@/lib/wokwi/view'
 
 export const dragThresholdPixels = 3
 /** Clears the zoom controls in the corner. */

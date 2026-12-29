@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { boundsOf, placeholderLayout, rotateAround, wireColour, wirePoints } from './geometry'
+import { boundsOf, placeholderLayout, placeholderSizeRange, rotateAround, wireColour, wirePoints } from './geometry'
+import type { Point, WireDirection } from './geometry'
 
 describe('wirePoints', () => {
   const from = { x: 0, y: 0 }
@@ -58,6 +59,11 @@ describe('rotateAround', () => {
   })
 })
 
+/** Wires that go straight from the box to where they end. */
+function straight(ends: Record<string, Point>): Map<string, WireDirection> {
+  return new Map(Object.entries(ends).map(([name, end]) => [name, { leaves: end, towards: end }]))
+}
+
 describe('placeholderLayout', () => {
   it('lists each pin once down the left edge and grows with the pin count', () => {
     const none = placeholderLayout([])
@@ -75,7 +81,7 @@ describe('placeholderLayout', () => {
     ['top', { x: 60, y: -300 }],
     ['bottom', { x: -60, y: 300 }],
   ])('puts a pin on the %s when its wire leaves that way', (side, direction) => {
-    const { width, height, pins: [pin] } = placeholderLayout(['+'], new Map([['+', direction]]))
+    const { width, height, pins: [pin] } = placeholderLayout(['+'], straight({ '+': direction }))
     expect(pin.side).toBe(side)
     if (side === 'left') expect(pin.x).toBe(0)
     if (side === 'right') expect(pin.x).toBe(width)
@@ -84,14 +90,14 @@ describe('placeholderLayout', () => {
   })
 
   it('orders the pins on a side by where their wires go, so the wires do not cross', () => {
-    const { pins } = placeholderLayout(['+', '-'], new Map([['+', { x: 80, y: -300 }], ['-', { x: -80, y: -300 }]]))
+    const { pins } = placeholderLayout(['+', '-'], straight({ '+': { x: 80, y: -300 }, '-': { x: -80, y: -300 } }))
     const [plus, minus] = pins
     expect([plus.name, minus.name]).toEqual(['+', '-'])
     expect(minus.x).toBeLessThan(plus.x)
   })
 
   it('keeps pins with no wire on the left, below the ones with a wire', () => {
-    const { pins: [spare, wired, away] } = placeholderLayout(['NC', 'OUT', 'VCC'], new Map([['OUT', { x: -300, y: 0 }], ['VCC', { x: 300, y: 0 }]]))
+    const { pins: [spare, wired, away] } = placeholderLayout(['NC', 'OUT', 'VCC'], straight({ OUT: { x: -300, y: 0 }, VCC: { x: 300, y: 0 } }))
     expect(spare.side).toBe('left')
     expect(spare.y).toBeGreaterThan(wired.y)
     expect(away.y).toBe(wired.y)
@@ -99,7 +105,7 @@ describe('placeholderLayout', () => {
 
   it('widens the box for a long row of pins instead of letting their names overlap', () => {
     const names = Array.from({ length: 10 }, (_, index) => `GPIO${index}`)
-    const { width, pins } = placeholderLayout(names, new Map(names.map((name, index) => [name, { x: index, y: -300 }])))
+    const { width, pins } = placeholderLayout(names, straight(Object.fromEntries(names.map((name, index) => [name, { x: index, y: -300 }]))))
     expect(width).toBeGreaterThan(150)
     expect(pins[0].x).toBeGreaterThan(0)
     expect(pins[9].x).toBeLessThan(width)
@@ -107,8 +113,37 @@ describe('placeholderLayout', () => {
   })
 
   it('never grows taller than it would be with every pin on the left', () => {
-    const everySide = new Map([['A', { x: 0, y: -300 }], ['B', { x: 0, y: 300 }], ['C', { x: 300, y: 0 }]])
+    const everySide = straight({ A: { x: 0, y: -300 }, B: { x: 0, y: 300 }, C: { x: 300, y: 0 } })
     expect(placeholderLayout(['A', 'B', 'C'], everySide).height).toBeLessThanOrEqual(placeholderLayout(['A', 'B', 'C']).height)
+  })
+
+  it('orders pins by where their wires end, even when they leave the same way', () => {
+    const { pins: [plus, minus] } = placeholderLayout(['+', '-'], new Map([
+      ['+', { leaves: { x: 0, y: -20 }, towards: { x: 80, y: -300 } }],
+      ['-', { leaves: { x: 0, y: -20 }, towards: { x: -80, y: -300 } }],
+    ]))
+    expect([plus.side, minus.side]).toEqual(['top', 'top'])
+    expect(minus.x).toBeLessThan(plus.x)
+  })
+
+  it('orders pins whose wires end together by their wires, so two boxes agree', () => {
+    const end = { x: 300, y: 0 }
+    const { pins: [first, second] } = placeholderLayout(['A', 'B'], straight({ B: end, A: end }))
+    expect(second.y).toBeLessThan(first.y)
+  })
+})
+
+describe('placeholderSizeRange', () => {
+  it('covers a box with all its pins on any one side', () => {
+    const names = Array.from({ length: 10 }, (_, index) => `GPIO${index}`)
+    const { smallest, largest } = placeholderSizeRange(names)
+    for (const end of [{ x: -300, y: 0 }, { x: 300, y: 0 }, { x: 0, y: -300 }, { x: 0, y: 300 }]) {
+      const { width, height } = placeholderLayout(names, straight(Object.fromEntries(names.map((name) => [name, end]))))
+      expect(width).toBeLessThanOrEqual(largest.width)
+      expect(height).toBeLessThanOrEqual(largest.height)
+      expect(width).toBeGreaterThanOrEqual(smallest.width)
+      expect(height).toBeGreaterThanOrEqual(smallest.height)
+    }
   })
 })
 

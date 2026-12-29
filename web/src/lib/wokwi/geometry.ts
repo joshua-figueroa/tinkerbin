@@ -10,6 +10,11 @@ export interface Box {
   height: number
 }
 
+export interface Size {
+  width: number
+  height: number
+}
+
 export interface PinPosition extends Point {
   name: string
 }
@@ -75,7 +80,6 @@ export interface PlaceholderPin extends PinPosition {
 export interface PlaceholderLayout {
   width: number
   height: number
-  /** How far down the part's name starts, to leave room for the pins along the top. */
   headerTop: number
   pins: PlaceholderPin[]
 }
@@ -91,30 +95,41 @@ function pinNameWidth(name: string): number {
   return name.length * pinNameCharacterWidth + pinNameGap
 }
 
+function rowWidth(names: string[]): number {
+  return names.reduce((total, name) => total + pinNameWidth(name), 0)
+}
+
 /** Which side of a box a line from its centre leaves by, and how far along that side. */
-function exitSide(direction: Point, width: number, height: number): { side: PinSide; along: number } {
+export function exitSide(direction: Point, width: number, height: number): { side: PinSide; along: number } {
   const across = direction.x / width
   const down = direction.y / height
   if (Math.abs(across) > Math.abs(down)) return { side: across > 0 ? 'right' : 'left', along: down / Math.abs(across) }
   return { side: down > 0 ? 'bottom' : 'top', along: across / Math.abs(down) }
 }
 
-/**
- * Where a placeholder box puts its pins, which are the ones the diagram names, since nothing else
- * is known about the part. Each pin goes on the side its wire leaves by, so the wire doesn't cross
- * the box. `wireDirections` has the way each wired pin's wire heads from the centre of the box.
- */
-export function placeholderLayout(pinNames: string[], wireDirections: ReadonlyMap<string, Point> = new Map()): PlaceholderLayout {
-  const names = [...new Set(pinNames)]
-  const tallest = placeholderHeaderHeight + names.length * placeholderPinSpacing + placeholderPadding
+/** A wire's direction from the centre of its box. The first step picks the side, the far end the order along it. */
+export interface WireDirection {
+  leaves: Point
+  towards: Point
+}
 
-  const wired: { name: string; side: PinSide; along: number }[] = []
-  const unwired: string[] = []
-  for (const name of names) {
-    const direction = wireDirections.get(name)
-    if (direction && (direction.x !== 0 || direction.y !== 0)) wired.push({ name, ...exitSide(direction, placeholderWidth, tallest) })
-    else unwired.push(name)
-  }
+function distanceAlong(side: PinSide, end: Point): number {
+  return side === 'left' || side === 'right' ? end.y / Math.max(1, Math.abs(end.x)) : end.x / Math.max(1, Math.abs(end.y))
+}
+
+/** Each pin goes on the side its wire leaves by, so the wire doesn't cross the box. */
+export function placeholderLayout(pinNames: string[], wireDirections: ReadonlyMap<string, WireDirection> = new Map()): PlaceholderLayout {
+  const names = [...new Set(pinNames)]
+  const { largest } = placeholderSizeRange(names)
+
+  // In wire order, so that two boxes joined by several wires list them the same way round.
+  const wired = Array.from(wireDirections)
+    .filter(([name, { leaves }]) => names.includes(name) && (leaves.x !== 0 || leaves.y !== 0))
+    .map(([name, { leaves, towards }]) => {
+      const { side } = exitSide(leaves, placeholderWidth, largest.height)
+      return { name, side, along: distanceAlong(side, towards) }
+    })
+  const unwired = names.filter((name) => !wired.some((pin) => pin.name === name))
   wired.sort((a, b) => a.along - b.along)
   const namesOn = (side: PinSide) => wired.filter((pin) => pin.side === side).map((pin) => pin.name)
   const left = [...namesOn('left'), ...unwired]
@@ -122,7 +137,6 @@ export function placeholderLayout(pinNames: string[], wireDirections: ReadonlyMa
   const top = namesOn('top')
   const bottom = namesOn('bottom')
 
-  const rowWidth = (row: string[]) => row.reduce((total, name) => total + pinNameWidth(name), 0)
   const widest = (column: string[]) => Math.max(0, ...column.map(pinNameWidth))
   const width = Math.max(placeholderWidth, rowWidth(top), rowWidth(bottom), widest(left) + widest(right))
   const headerTop = top.length > 0 ? placeholderPinSpacing : 0
@@ -149,6 +163,16 @@ export function placeholderLayout(pinNames: string[], wireDirections: ReadonlyMa
   placeRow(bottom, 'bottom', height)
 
   return { width, height, headerTop, pins: names.flatMap((name) => placed.get(name) ?? []) }
+}
+
+/** The sizes a box can have, whichever sides its pins are on. */
+export function placeholderSizeRange(pinNames: string[]): { smallest: Size; largest: Size } {
+  const names = [...new Set(pinNames)]
+  const pinless = placeholderHeaderHeight + placeholderPadding
+  return {
+    smallest: { width: placeholderWidth, height: pinless + (names.length > 0 ? placeholderPinSpacing : 0) },
+    largest: { width: Math.max(placeholderWidth, rowWidth(names)), height: pinless + names.length * placeholderPinSpacing },
+  }
 }
 
 /** The smallest area that holds every point and box, plus a margin on each side. */

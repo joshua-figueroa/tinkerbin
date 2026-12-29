@@ -1,15 +1,10 @@
-import type { Box, Point } from './geometry'
+import type { Box, Point, Size } from './geometry'
 
 /** `x` and `y` are where the diagram's origin is on the canvas, in screen pixels. */
 export interface View {
   x: number
   y: number
   scale: number
-}
-
-export interface Size {
-  width: number
-  height: number
 }
 
 const zoomLevels = [0.25, 0.33, 0.5, 0.67, 0.8, 1, 1.25, 1.5, 2, 3, 4]
