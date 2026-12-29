@@ -1,7 +1,7 @@
 import { describe, expect, it, test } from 'vitest'
 import { readDiagram } from './diagram'
 import type { Diagram } from './diagram'
-import { addPart, addPinNames, addWire, applyArrangement, colourForWire, matchToComponent, movePart, recolourWire, removePart, removeWire, rotatePart } from './edit'
+import { addPart, addPinNames, addWire, applyArrangement, colourForWire, matchToComponent, movePart, moveWireEnd, recolourWire, removePart, removeWire, rotatePart } from './edit'
 
 const text = JSON.stringify({
   version: 1,
@@ -115,5 +115,20 @@ describe('applyArrangement', () => {
     const repeated = JSON.stringify({ parts: [{ id: 'a', type: 'x' }, { id: 'a', type: 'y', left: 7, top: 7 }], connections: [] })
     const { parts } = JSON.parse(applyArrangement(repeated, { positions: new Map([['a', { left: 1, top: 2 }]]), steps: new Map() })) as { parts: unknown[] }
     expect(parts).toEqual([{ id: 'a', type: 'x', left: 1, top: 2 }, { id: 'a', type: 'y', left: 7, top: 7 }])
+  })
+})
+
+describe('moveWireEnd', () => {
+  it('moves one end to another pin and keeps the colour, dropping bends made for the old pin', () => {
+    const moved = JSON.parse(moveWireEnd(text, 0, 'to', { partId: 'led1', pin: 'C' })) as { connections: unknown[] }
+    expect(moved.connections).toEqual([['broken'], ['uno:13', 'led1:C', 'green', []], ['uno:GND.1', 'led1:C', 'black']])
+    expect(read(moveWireEnd(text, 1, 'from', { partId: 'uno', pin: '5' })).wires[1]).toMatchObject({ from: { partId: 'uno', pin: '5' }, to: { partId: 'led1', pin: 'C' }, colour: 'black' })
+  })
+
+  it('changes nothing when the wire would join a pin to itself or repeat another wire', () => {
+    expect(moveWireEnd(text, 0, 'to', { partId: 'uno', pin: '13' })).toBe(text)
+    expect(moveWireEnd(text, 0, 'to', { partId: 'led1', pin: 'A' })).toBe(text)
+    const twice = JSON.stringify({ parts: [], connections: [['a:1', 'b:1', ''], ['b:2', 'a:1', '']] })
+    expect(moveWireEnd(twice, 1, 'from', { partId: 'b', pin: '1' })).toBe(twice)
   })
 })

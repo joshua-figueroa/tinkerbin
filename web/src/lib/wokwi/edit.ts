@@ -182,6 +182,24 @@ export function recolourWire(text: string, wireIndex: number, colour: string): s
   return format({ ...diagram, connections: diagram.connections.with(index, (connection as unknown[]).with(2, colour)) })
 }
 
+/** Puts one end of a wire on another pin. Bends made for the old pin are dropped. Not onto its own other end, nor to repeat a wire. */
+export function moveWireEnd(text: string, wireIndex: number, which: 'from' | 'to', end: WireEnd): string {
+  const diagram = parse(text)
+  const index = connectionIndex(diagram, wireIndex)
+  const connection = diagram.connections[index]
+  const wire = readWire(connection)
+  if (!wire || !Array.isArray(connection)) return text
+  const ends = which === 'from' ? [endText(end), endText(wire.to)] : [endText(wire.from), endText(end)]
+  if (ends[0] === ends[1] || endText(wire[which]) === endText(end)) return text
+  const alreadyThere = diagram.connections.some((entry) => {
+    const other = readWire(entry)
+    return other !== null && ends.includes(endText(other.from)) && ends.includes(endText(other.to)) && endText(other.from) !== endText(other.to)
+  })
+  if (alreadyThere) return text
+  const moved = [...ends, ...(connection as unknown[]).slice(2)]
+  return format({ ...diagram, connections: diagram.connections.with(index, moved.length > 3 ? moved.with(3, []) : moved) })
+}
+
 const groundPin = /^(gnd|vss)(\.|$)/i
 const powerPin = /^(vcc|vdd|vin|v\+|5v|3v3|3\.3v)(\.|$)/i
 

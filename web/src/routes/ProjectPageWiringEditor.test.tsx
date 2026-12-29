@@ -426,3 +426,26 @@ test('Beautify does not animate for someone who asked for less motion', async ()
   expect(screen.getByText(/^Beautified/)).toBeInTheDocument()
   expect(screen.getByRole('dialog').querySelector('[data-canvas]')).not.toHaveAttribute('data-building')
 })
+
+test('a round handle on a chosen wire moves that end to another pin', async () => {
+  await openEditor()
+  await userEvent.click(await screen.findByRole('button', { name: /^uno:13/ }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Move the end at led1:A' }))
+  expect(screen.getByText(/^Moving the end at/)).toHaveTextContent('Moving the end at led1:A. Choose the pin to move it to.')
+  await userEvent.click(screen.getByRole('button', { name: 'Pin led1:C' }))
+  expect(diagram().connections).toEqual([['uno:13', 'led1:C', 'green']])
+  expect(screen.queryByText(/^Moving the end at/)).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /^uno:13/ })).toHaveAttribute('aria-pressed', 'true')
+
+  await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+  expect(diagram().connections).toEqual([['uno:13', 'led1:A', 'green']])
+})
+
+test('Escape gives up on moving an end and keeps the wire', async () => {
+  await openEditor()
+  await userEvent.click(await screen.findByRole('button', { name: /^uno:13/ }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Move the end at uno:13' }))
+  await userEvent.keyboard('{Escape}')
+  expect(screen.queryByText(/^Moving the end at/)).not.toBeInTheDocument()
+  expect(diagram().connections).toEqual([['uno:13', 'led1:A', 'green']])
+})

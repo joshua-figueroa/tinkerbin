@@ -9,14 +9,14 @@ import { LoadingStatus } from '@/components/LoadingStatus'
 import { AddDiagramPartForm } from '@/components/project/AddDiagramPartForm'
 import type { ChosenPart } from '@/components/project/AddDiagramPartForm'
 import { WiringDiagram } from '@/components/project/WiringDiagram'
-import type { ComponentDrawings, DiagramSelection } from '@/components/project/WiringDiagram'
+import type { ComponentDrawings, DiagramSelection, WireEndName } from '@/components/project/WiringDiagram'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { beautify } from '@/lib/wokwi/beautify'
 import { componentAttribute, countPartsByComponent, splitPinNames } from '@/lib/wokwi/diagram'
 import type { Diagram, DiagramPart, DiagramWire, WireEnd } from '@/lib/wokwi/diagram'
-import { addPart, addPinNames, addWire, applyArrangement, matchToComponent, movePart, recolourWire, removePart, removeWire, rotatePart } from '@/lib/wokwi/edit'
+import { addPart, addPinNames, addWire, applyArrangement, matchToComponent, movePart, moveWireEnd, recolourWire, removePart, removeWire, rotatePart } from '@/lib/wokwi/edit'
 import { hasDrawingFor } from '@/lib/wokwi/elements'
 import type { Box } from '@/lib/wokwi/geometry'
 import type { PlacementSources } from '@/lib/wokwi/placement'
@@ -49,6 +49,7 @@ const gapBesideNewPart = 40
 export function WiringEditor({ project, drawings, text, diagram, disabled, onChange, onClose, write }: WiringEditorProps) {
   const [selection, setSelection] = useState<DiagramSelection | null>(null)
   const [wireStart, setWireStart] = useState<WireEnd | null>(null)
+  const [movingEnd, setMovingEnd] = useState<WireEndName | null>(null)
   const [adding, setAdding] = useState(false)
   const [storedHistory, setHistory] = useState<EditHistory>({ current: text, past: [], future: [] })
   const [sources, setSources] = useState<PlacementSources | null>(null)
@@ -68,6 +69,7 @@ export function WiringEditor({ project, drawings, text, diagram, disabled, onCha
   const selectedWire = selection?.kind === 'wire' ? diagram.wires[selection.index] : undefined
   // The start may have been removed since, by undo or in the JSON.
   const activeWireStart = wireStart && diagram.parts.some((part) => part.id === wireStart.partId) ? wireStart : null
+  const activeMovingEnd = selectedWire ? movingEnd : null
 
   function apply(edited: string) {
     if (edited === text) return
@@ -107,9 +109,15 @@ export function WiringEditor({ project, drawings, text, diagram, disabled, onCha
   function clearPicked() {
     setSelection(null)
     setWireStart(null)
+    setMovingEnd(null)
   }
 
   function choosePin(end: WireEnd) {
+    if (selection?.kind === 'wire' && activeMovingEnd) {
+      setMovingEnd(null)
+      apply(moveWireEnd(text, selection.index, activeMovingEnd, end))
+      return
+    }
     if (!activeWireStart) {
       setSelection({ kind: 'part', id: end.partId })
       setWireStart(end)
@@ -156,7 +164,8 @@ export function WiringEditor({ project, drawings, text, diagram, disabled, onCha
     } else if (withCommand || event.altKey) return
     else if (event.key === 'Escape') {
       // First gives up on what is picked, then on the editor itself.
-      if (selection || activeWireStart) clearPicked()
+      if (activeMovingEnd) setMovingEnd(null)
+      else if (selection || activeWireStart) clearPicked()
       else onClose()
     }
     else if (event.key === 'Delete' || event.key === 'Backspace') removeSelected()
@@ -185,6 +194,11 @@ export function WiringEditor({ project, drawings, text, diagram, disabled, onCha
             <p>Wiring from <span className="font-mono text-[12.5px]">{activeWireStart.partId}:{activeWireStart.pin}</span>. Choose the pin to connect it to.</p>
             <Button type="button" size="sm" variant="outline" onClick={() => setWireStart(null)}>Cancel wire</Button>
           </>
+        ) : selectedWire && activeMovingEnd ? (
+          <>
+            <p>Moving the end at <span className="font-mono text-[12.5px]">{selectedWire[activeMovingEnd].partId}:{selectedWire[activeMovingEnd].pin}</span>. Choose the pin to move it to.</p>
+            <Button type="button" size="sm" variant="outline" onClick={() => setMovingEnd(null)}>Cancel move</Button>
+          </>
         ) : selectedPart ? (
           <PartTools
             key={selectedPart.id}
@@ -210,7 +224,7 @@ export function WiringEditor({ project, drawings, text, diagram, disabled, onCha
         ) : beautifyNote?.about === text ? (
           <p className="text-muted-foreground">{beautifyNote.message}</p>
         ) : (
-          <p className="text-muted-foreground">Drag a part to move it, or empty space to move around. To add a wire, choose a pin, then the pin it connects to.</p>
+          <p className="text-muted-foreground">Drag a part to move it, or empty space to move around. To add a wire, choose a pin, then the pin it connects to. Choose a wire to bend it or move its ends.</p>
         )}
       </div>
 
@@ -220,6 +234,7 @@ export function WiringEditor({ project, drawings, text, diagram, disabled, onCha
         editing={{
           selection,
           wireStart: activeWireStart,
+          movingEnd: activeMovingEnd,
           disabled,
           onContentBounds: (bounds) => { contentBounds.current = bounds },
           onSources: setSources,
@@ -228,11 +243,14 @@ export function WiringEditor({ project, drawings, text, diagram, disabled, onCha
           onBuilding: setBuilding,
           onSelect: (next) => {
             setSelection(next)
+            setMovingEnd(null)
             // Choosing a part keeps the wire going, so the keyboard can reach that part's pins.
             if (next?.kind !== 'part') setWireStart(null)
           },
           onChoosePin: choosePin,
           onMovePart: (partId, position) => apply(movePart(text, partId, position)),
+          onMoveEnd: (which) => { setWireStart(null); setMovingEnd(which) },
+          onBendWire: (wireIndex, steps) => apply(applyArrangement(text, { positions: new Map(), steps: new Map([[wireIndex, steps]]) })),
         }}
       />
     </div>

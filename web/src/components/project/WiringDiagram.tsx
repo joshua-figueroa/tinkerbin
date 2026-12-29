@@ -10,20 +10,27 @@ import { dragThresholdPixels, useCanvasView } from '@/hooks/useCanvasView'
 import { serialMonitorId } from '@/lib/wokwi/diagram'
 import type { Diagram, DiagramPart, DiagramWire, WireEnd } from '@/lib/wokwi/diagram'
 import { createDrawing, loadWokwiElements, readPins } from '@/lib/wokwi/elements'
+import { dragLeg, draggableLegs, furthestDrag, isLevelLeg, pointAlong, reshapablePoints } from '@/lib/wokwi/bend'
+import type { FollowingEnds } from '@/lib/wokwi/bend'
 import { boundsOf, wireColour, wirePoints } from '@/lib/wokwi/geometry'
 import type { Box, PinPosition, PlaceholderLayout, PlaceholderPin, Point, Size } from '@/lib/wokwi/geometry'
 import { boxOf, measurementKey, pinPoint, placeParts, turnedCorners } from '@/lib/wokwi/placement'
 import type { Measurement, PlacedPart, PlacementSources } from '@/lib/wokwi/placement'
+import { stepsFrom } from '@/lib/wokwi/route'
 import type { View } from '@/lib/wokwi/view'
 
 /** What is picked out on the canvas. Wires are numbered as they are in `diagram.wires`. */
 export type DiagramSelection = { kind: 'part'; id: string } | { kind: 'wire'; index: number }
+
+export type WireEndName = 'from' | 'to'
 
 /** Given to a diagram that can be edited. The diagram reports what the user does and changes nothing itself. */
 export interface DiagramEditing {
   selection: DiagramSelection | null
   /** The pin a new wire starts from, while one is being drawn. */
   wireStart: WireEnd | null
+  /** The end of the chosen wire that is being moved to another pin. The next pin chosen is where it goes. */
+  movingEnd: WireEndName | null
   disabled: boolean
   /** Told the area the parts and wires cover, so new parts can go beside them. */
   onContentBounds: (bounds: Box) => void
@@ -37,6 +44,8 @@ export interface DiagramEditing {
   onSelect: (selection: DiagramSelection | null) => void
   onChoosePin: (end: WireEnd) => void
   onMovePart: (partId: string, position: { left: number; top: number }) => void
+  onMoveEnd: (which: WireEndName) => void
+  onBendWire: (wireIndex: number, steps: string[]) => void
 }
 
 export type ComponentDrawings = ReadonlyMap<string, ComponentDrawing>
@@ -60,7 +69,26 @@ interface PartDrag {
   dy: number
 }
 
+interface LegDrag {
+  leg: number
+  pointerId: number
+  startX: number
+  startY: number
+  distance: number
+}
+
+interface EndDrag {
+  pointerId: number
+  startX: number
+  startY: number
+  moved: boolean
+}
+
 const diagramMargin = 24
+const shortestLegWithHandle = 12
+const endHandleDistance = 14
+const bendSnap = 10
+const pinCatchPixels = 14
 const partsSettleMilliseconds = 650
 const wiresDrawMilliseconds = 450
 const wiresStaggerMilliseconds = 400
@@ -95,6 +123,9 @@ export function WiringDiagram({ diagram: savedDiagram, drawings = noDrawings, ed
   const frame = useRef<HTMLDivElement>(null)
   const [drag, setDrag] = useState<PartDrag | null>(null)
   const [pointer, setPointer] = useState<Point | null>(null)
+  const [legDrag, setLegDrag] = useState<LegDrag | null>(null)
+  const wireEndDrag = useRef<EndDrag | null>(null)
+  const refocusBend = useRef(false)
   const buildRequest = editing?.buildRequest ?? 0
   const [seenBuildRequest, setSeenBuildRequest] = useState(buildRequest)
   const [storedBuilding, setBuilding] = useState<'parts' | 'wires' | null>(null)
@@ -155,11 +186,24 @@ export function WiringDiagram({ diagram: savedDiagram, drawings = noDrawings, ed
     return pin ? pinPoint(item, pin) : null
   }
 
-  const routes = diagram.wires.map((wire) => {
+  const drawnRoutes = diagram.wires.map((wire) => {
     const from = positionOf(wire.from)
     const to = positionOf(wire.to)
     return { wire, points: from && to ? wirePoints(from, to, wire.instructions) : null }
   })
+
+  const chosenWire = editing && !editing.disabled && !building && editing.selection?.kind === 'wire' ? editing.selection.index : null
+  const chosenRoute = chosenWire === null ? undefined : drawnRoutes[chosenWire]
+  const followingEnds: FollowingEnds = {
+    from: chosenRoute !== undefined && placedById.get(chosenRoute.wire.from.partId)?.kind === 'placeholder',
+    to: chosenRoute !== undefined && placedById.get(chosenRoute.wire.to.partId)?.kind === 'placeholder',
+  }
+  const reshapable = chosenRoute?.points ? reshapablePoints(chosenRoute.points, followingEnds) : null
+  const bendable = reshapable && chosenRoute?.points
+    ? draggableLegs(reshapable, followingEnds, chosenRoute.points).filter((leg) => Math.hypot(reshapable[leg + 1].x - reshapable[leg].x, reshapable[leg + 1].y - reshapable[leg].y) >= shortestLegWithHandle)
+    : []
+  // A leg being dragged is drawn where the pointer has it. The text changes once, on release.
+  const routes = reshapable && legDrag ? drawnRoutes.with(chosenWire ?? -1, { wire: drawnRoutes[chosenWire ?? -1].wire, points: dragLeg(reshapable, legDrag.leg, legDrag.distance) }) : drawnRoutes
 
   function selectedArea(): { key: string; box: Box } | null {
     const selection = editing?.selection
@@ -183,7 +227,7 @@ export function WiringDiagram({ diagram: savedDiagram, drawings = noDrawings, ed
     size: frameSize,
     content: bounds,
     contentReady: allReady,
-    draggingPart: drag !== null,
+    draggingPart: drag !== null || legDrag !== null,
     followed: selectedArea(),
     fitRequest: editing?.fitRequest ?? 0,
     onPinchStart: () => setDrag(null),
@@ -229,14 +273,94 @@ export function WiringDiagram({ diagram: savedDiagram, drawings = noDrawings, ed
     editing.onMovePart(part.id, { left: part.left + direction.x * distance, top: part.top + direction.y * distance })
   }
 
-  /** Follows the pointer with the loose end of a new wire. */
-  function trackPointer(event: PointerEvent<HTMLDivElement>) {
-    if (!editing?.wireStart) return
-    const canvas = event.currentTarget.getBoundingClientRect()
-    setPointer({ x: (event.clientX - canvas.left - view.x) / view.scale, y: (event.clientY - canvas.top - view.y) / view.scale })
+  function onDiagram(event: { clientX: number; clientY: number }): Point {
+    const canvas = frame.current
+    const corner = canvas?.getBoundingClientRect() ?? { left: 0, top: 0 }
+    return {
+      x: (event.clientX - corner.left - (canvas?.clientLeft ?? 0) - view.x) / view.scale,
+      y: (event.clientY - corner.top - (canvas?.clientTop ?? 0) - view.y) / view.scale,
+    }
   }
 
-  const looseEndStart = editing?.wireStart ? positionOf(editing.wireStart) : null
+  /** Follows the pointer with the loose end of a new wire, or of one being moved. */
+  function trackPointer(event: PointerEvent<HTMLDivElement>) {
+    if (editing?.wireStart || movingEnd) setPointer(onDiagram(event))
+  }
+
+  function bendChosenWire(leg: number, distance: number) {
+    if (!editing || chosenWire === null || !reshapable) return
+    const allowed = furthestDrag(reshapable, leg, distance, followingEnds)
+    if (allowed !== 0) editing.onBendWire(chosenWire, stepsFrom(dragLeg(reshapable, leg, allowed), followingEnds))
+  }
+
+  function startLegDrag(event: PointerEvent<HTMLButtonElement>, leg: number) {
+    if (event.button !== 0 || legDrag !== null || canvasView.isPinching()) return
+    event.currentTarget.setPointerCapture(event.pointerId)
+    setLegDrag({ leg, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, distance: 0 })
+  }
+
+  function continueLegDrag(event: PointerEvent<HTMLButtonElement>) {
+    if (legDrag === null || event.pointerId !== legDrag.pointerId || !reshapable) return
+    const pixels = isLevelLeg(reshapable, legDrag.leg) ? event.clientY - legDrag.startY : event.clientX - legDrag.startX
+    setLegDrag({ ...legDrag, distance: furthestDrag(reshapable, legDrag.leg, Math.round(pixels / view.scale / bendSnap) * bendSnap, followingEnds) })
+  }
+
+  function endLegDrag(event: PointerEvent<HTMLButtonElement>) {
+    if (legDrag === null || event.pointerId !== legDrag.pointerId) return
+    setLegDrag(null)
+    bendChosenWire(legDrag.leg, legDrag.distance)
+  }
+
+  function bendWithArrowKeys(event: KeyboardEvent<HTMLButtonElement>, leg: number) {
+    const direction = arrowKeyDirections[event.key]
+    if (!direction || !reshapable) return
+    event.preventDefault()
+    const along = isLevelLeg(reshapable, leg) ? direction.y : direction.x
+    refocusBend.current = true
+    bendChosenWire(leg, along * (event.shiftKey ? 1 : bendSnap))
+  }
+
+  function pinNear(point: Point): WireEnd | null {
+    let nearest: { end: WireEnd; distance: number } | null = null
+    for (const item of placed) {
+      if (!item.ready || item.part.hidden) continue
+      for (const pin of item.pins) {
+        const position = pinPoint(item, pin)
+        const distance = Math.hypot(position.x - point.x, position.y - point.y)
+        if (distance <= pinCatchPixels / view.scale && (nearest === null || distance < nearest.distance)) nearest = { end: { partId: item.part.id, pin: pin.name }, distance }
+      }
+    }
+    return nearest?.end ?? null
+  }
+
+  function continueEndDrag(event: PointerEvent<HTMLButtonElement>, which: WireEndName) {
+    const dragged = wireEndDrag.current
+    if (!editing || !dragged || event.pointerId !== dragged.pointerId) return
+    if (!dragged.moved && Math.hypot(event.clientX - dragged.startX, event.clientY - dragged.startY) <= dragThresholdPixels) return
+    if (!dragged.moved) editing.onMoveEnd(which)
+    dragged.moved = true
+    setPointer(onDiagram(event))
+  }
+
+  function endEndDrag(event: PointerEvent<HTMLButtonElement>) {
+    const dragged = wireEndDrag.current
+    if (!editing || !dragged?.moved || event.pointerId !== dragged.pointerId) return
+    const pin = pinNear(onDiagram(event))
+    if (!pin) return
+    setPointer(null)
+    editing.onChoosePin(pin)
+  }
+
+  const movingEnd = chosenRoute && editing?.movingEnd ? editing.movingEnd : null
+  const fixedEnd = movingEnd && chosenRoute ? chosenRoute.wire[movingEnd === 'from' ? 'to' : 'from'] : null
+  const looseEndStart = editing?.wireStart ? positionOf(editing.wireStart) : fixedEnd ? positionOf(fixedEnd) : null
+
+  // A bend made with the keys can leave fewer legs, and the one that had the focus may be gone.
+  useLayoutEffect(() => {
+    if (!refocusBend.current) return
+    refocusBend.current = false
+    if (!frame.current?.contains(document.activeElement)) frame.current?.querySelector<HTMLElement>('[data-bend-handle]')?.focus()
+  })
 
   const partCount = diagram.parts.length
   const wireCount = diagram.wires.length
@@ -366,6 +490,7 @@ export function WiringDiagram({ diagram: savedDiagram, drawings = noDrawings, ed
                     <g
                       key={index}
                       data-wire={`${endLabel(route.wire.from)} ${endLabel(route.wire.to)}`}
+                      opacity={movingEnd && chosenWire === index ? 0.35 : undefined}
                       fill="none"
                       strokeLinejoin="round"
                       strokeLinecap="round"
@@ -422,6 +547,68 @@ export function WiringDiagram({ diagram: savedDiagram, drawings = noDrawings, ed
                   onChoose={(end) => { setPointer(null); editing.onChoosePin(end) }}
                 />
               ))}
+              {editing && reshapable && chosenRoute && bendable.map((leg, place) => {
+                const level = isLevelLeg(reshapable, leg)
+                const dragged = legDrag?.leg === leg ? legDrag.distance : 0
+                return (
+                  <button
+                    key={leg}
+                    type="button"
+                    data-pickable
+                    data-bend-handle
+                    className={cn(
+                      'absolute size-[11px] -translate-1/2 touch-none rounded-[2px] border border-primary bg-card outline-offset-2 outline-primary hover:bg-primary focus-visible:bg-primary focus-visible:outline-2',
+                      level ? 'cursor-ns-resize' : 'cursor-ew-resize',
+                      legDrag?.leg === leg && 'bg-primary',
+                      ((legDrag !== null && legDrag.leg !== leg) || movingEnd) && 'invisible',
+                    )}
+                    style={{
+                      left: (reshapable[leg].x + reshapable[leg + 1].x) / 2 + (level ? 0 : dragged) - bounds.left,
+                      top: (reshapable[leg].y + reshapable[leg + 1].y) / 2 + (level ? dragged : 0) - bounds.top,
+                    }}
+                    aria-label={`Bend the wire, piece ${place + 1} of ${bendable.length}`}
+                    title={level ? 'Drag up or down to bend the wire' : 'Drag left or right to bend the wire'}
+                    onPointerDown={(event) => startLegDrag(event, leg)}
+                    onPointerMove={continueLegDrag}
+                    onPointerUp={endLegDrag}
+                    onPointerCancel={() => setLegDrag(null)}
+                    onKeyDown={(event) => bendWithArrowKeys(event, leg)}
+                  />
+                )
+              })}
+              {editing && reshapable && chosenRoute && !legDrag && (['from', 'to'] as const).map((which) => {
+                const place = pointAlong(which === 'from' ? reshapable : reshapable.toReversed(), endHandleDistance)
+                return (
+                  <button
+                    key={which}
+                    type="button"
+                    data-pickable
+                    className={cn(
+                      'absolute size-[11px] -translate-1/2 cursor-move touch-none rounded-full border border-card bg-primary outline-offset-2 outline-primary hover:scale-125 focus-visible:outline-2',
+                      movingEnd === which && 'scale-125 outline-2',
+                      movingEnd && movingEnd !== which && 'invisible',
+                    )}
+                    style={{ left: place.x - bounds.left, top: place.y - bounds.top }}
+                    aria-label={`Move the end at ${endLabel(chosenRoute.wire[which])}`}
+                    aria-pressed={movingEnd === which}
+                    title="Drag to another pin, or click and then choose the pin"
+                    onPointerDown={(event) => {
+                      if (event.button !== 0) return
+                      event.currentTarget.setPointerCapture(event.pointerId)
+                      wireEndDrag.current = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, moved: false }
+                    }}
+                    onPointerMove={(event) => continueEndDrag(event, which)}
+                    onPointerUp={endEndDrag}
+                    onPointerCancel={() => { wireEndDrag.current = null }}
+                    onClick={() => {
+                      // The click that ends a drag is not a second request to move the end.
+                      const wasDragged = wireEndDrag.current?.moved
+                      wireEndDrag.current = null
+                      if (!wasDragged) editing.onMoveEnd(which)
+                    }}
+                  />
+                )
+              })}
             </div>
           </div>
         )}

@@ -106,7 +106,7 @@ export function stepsFrom(points: Point[], sideFollowsWire: { from?: boolean; to
 }
 
 /** A point a little way along a leg, when the leg is long enough to split there. */
-function stubFrom(pin: Point, next: Point): Point[] {
+export function stubFrom(pin: Point, next: Point): Point[] {
   const length = Math.abs(next.x - pin.x) + Math.abs(next.y - pin.y)
   if (length <= clearance) return []
   return [{ x: pin.x + ((next.x - pin.x) / length) * clearance, y: pin.y + ((next.y - pin.y) / length) * clearance }]
@@ -128,7 +128,7 @@ function directionOf(from: Point, to: Point): Direction | null {
   return downwards > 0 ? down : up
 }
 
-function withoutStraightJoins(points: Point[]): Point[] {
+export function withoutStraightJoins(points: Point[]): Point[] {
   const kept: Point[] = []
   for (const point of points) {
     const last = kept.at(-1)

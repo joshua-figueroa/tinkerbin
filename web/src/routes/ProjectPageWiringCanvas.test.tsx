@@ -193,3 +193,29 @@ test('Beautify shows the whole diagram again', async () => {
     expect(placeOf(id).y).toBeLessThan(canvasSize.height)
   }
 })
+
+function steps(): string[] | undefined {
+  return (JSON.parse((screen.getByLabelText('diagram.json') as HTMLTextAreaElement).value) as { connections: [string, string, string, string[]?][] }).connections[0][3]
+}
+
+test('dragging a square handle on a chosen wire bends it, and the arrow keys nudge the bend', async () => {
+  await openEditor()
+  await userEvent.click(screen.getByRole('button', { name: /^left:A/ }))
+  const handle = await screen.findByRole('button', { name: 'Bend the wire, piece 1 of 1' })
+  press(handle, { x: 500, y: 250 }, { x: 500, y: 290 })
+  expect(steps()).toEqual(['h10', 'v40', '*', 'h-10'])
+  expect(savedParts()).toMatchObject([{ left: 0, top: 0 }, { left: 450, top: 0 }])
+
+  const moved = await screen.findByRole('button', { name: 'Bend the wire, piece 2 of 3' })
+  moved.focus()
+  await userEvent.keyboard('{ArrowUp}{ArrowUp}')
+  expect(steps()).toEqual(['h10', 'v20', '*', 'h-10'])
+  await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+  expect(steps()).toEqual(['h10', 'v30', '*', 'h-10'])
+})
+
+test('a wire that is not chosen has no handles', async () => {
+  await openEditor()
+  expect(screen.queryByRole('button', { name: /^Bend the wire/ })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /^Move the end/ })).not.toBeInTheDocument()
+})
