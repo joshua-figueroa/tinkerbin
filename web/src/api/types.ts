@@ -74,8 +74,6 @@ export interface AIProviderSettings {
 
 export interface Settings {
   ai: AISettings
-  /** True when the server was started with sample AI responses, which ignore `ai`. */
-  fake_ai: boolean
   about: { version: string; copyright: string; licence: string; source_url: string }
 }
 
@@ -86,12 +84,10 @@ export interface AISettingsInput {
   model: string
 }
 
-export type IdeasProvider = AIProvider | 'fake'
-
 export type IdeasStatus =
   | { available: false; missing_setting: 'provider' }
   | { available: false; missing_setting: 'api_key'; provider: AIProvider }
-  | { available: true; provider: IdeasProvider; has_stock: boolean }
+  | { available: true; provider: AIProvider; has_stock: boolean }
 
 export interface IdeasInput {
   mood?: string
@@ -179,7 +175,7 @@ export interface ProjectSummary {
 /** The exact project fields shown before requesting an AI wiring and code draft. */
 export interface ProjectDraftPreview {
   available: boolean
-  provider?: IdeasProvider
+  provider?: AIProvider
   missing_setting?: 'provider' | 'api_key'
   project: {
     title: string

@@ -22,7 +22,6 @@ services:
       DATABASE_URL: postgres://tinkerbin:${POSTGRES_PASSWORD:-tinkerbin}@postgres:5432/tinkerbin?sslmode=disable
       # Set TINKERBIN_VISION_ADDR=vision:50051 when starting the vision profile.
       TINKERBIN_VISION_ADDR: ${TINKERBIN_VISION_ADDR:-}
-      TINKERBIN_FAKE_AI: ${TINKERBIN_FAKE_AI:-}
     ports:
       - "8080:8080"
     depends_on:

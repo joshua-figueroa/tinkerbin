@@ -42,9 +42,9 @@ func requestSettings(deps Dependencies, method, path, body string) *httptest.Res
 }
 
 func TestSettingsHTTP_Get(t *testing.T) {
-	response := requestSettings(Dependencies{Settings: settingsFixture{}, FakeAI: true}, http.MethodGet, "/api/settings", "")
+	response := requestSettings(Dependencies{Settings: settingsFixture{}}, http.MethodGet, "/api/settings", "")
 	const want = `{"ai":{"provider":"anthropic","providers":[{"id":"anthropic","masked_key":"••••••••wxyz","model":"","default_model":"claude-default"}]},` +
-		`"fake_ai":true,"about":{"version":"0.1.0","copyright":"© 2026 Joshua Figueroa","licence":"AGPL-3.0","source_url":"https://github.com/joshua-figueroa/tinkerbin"}}` + "\n"
+		`"about":{"version":"0.1.0","copyright":"© 2026 Joshua Figueroa","licence":"AGPL-3.0","source_url":"https://github.com/joshua-figueroa/tinkerbin"}}` + "\n"
 	if response.Code != http.StatusOK || response.Body.String() != want {
 		t.Fatalf("%d %s\nwant %s", response.Code, response.Body.String(), want)
 	}

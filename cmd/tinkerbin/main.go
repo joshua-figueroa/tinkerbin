@@ -53,31 +53,20 @@ func run() error {
 
 	repository := inventory.NewPostgresRepository(pool)
 	settingsRepository := settings.NewPostgresRepository(pool)
-	suggester := ideas.New(settingsRepository, repository)
-	if cfg.FakeAI {
-		suggester = ideas.NewFake(repository)
-	}
 	projectDrafter, err := projects.NewDrafter(ideas.NewStructuredGenerator(settingsRepository))
 	if err != nil {
 		return err
-	}
-	if cfg.FakeAI {
-		projectDrafter, err = projects.NewFakeDrafter()
-		if err != nil {
-			return err
-		}
 	}
 	server := &http.Server{
 		Addr: cfg.ListenAddress,
 		Handler: httpapi.NewRouter(httpapi.Dependencies{
 			Database:      pool,
 			Inventory:     repository,
-			Ideas:         suggester,
+			Ideas:         ideas.New(settingsRepository, repository),
 			IdeasHistory:  ideas.NewPostgresRepository(pool),
 			Projects:      projects.NewPostgresRepository(pool),
 			ProjectDrafts: projectDrafter,
 			Settings:      settingsRepository,
-			FakeAI:        cfg.FakeAI,
 			WebUI:         web.Handler(),
 			Vision:        visionClient,
 		}),

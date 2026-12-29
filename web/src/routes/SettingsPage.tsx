@@ -27,11 +27,6 @@ export function SettingsPage() {
             <p className="mt-1 mb-4 text-sm text-muted-foreground">
               Used for project ideas. Requests go from your Tinkerbin server straight to the provider you choose.
             </p>
-            {settings.data.fake_ai && (
-              <p className="mb-4 rounded-md border border-border bg-muted p-3 text-sm">
-                This server was started with sample AI responses (<code className="font-mono">TINKERBIN_FAKE_AI</code>), so the provider below isn't used.
-              </p>
-            )}
             <AIProviderForm settings={settings.data.ai} />
           </section>
           <section aria-labelledby="settings-about" className={panelClass}>

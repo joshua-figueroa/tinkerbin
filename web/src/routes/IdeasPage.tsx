@@ -3,7 +3,7 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { ApiError, createProject, deleteIdea, generateIdeas, getIdeaHistory, getIdeasStatus } from '@/api/client'
-import type { IdeaHistoryPage, IdeasInput, IdeasProvider, ProjectIdea, StoredIdea } from '@/api/types'
+import type { AIProvider, IdeaHistoryPage, IdeasInput, ProjectIdea, StoredIdea } from '@/api/types'
 import { CategoryBand } from '@/components/CategoryBand'
 import { PageTitle } from '@/components/PageTitle'
 import { LoadingStatus } from '@/components/LoadingStatus'
@@ -119,7 +119,7 @@ export function IdeasPage() {
   )
 }
 
-function IdeasGenerator({ provider, onGenerated }: { provider: IdeasProvider; onGenerated: () => Promise<void> }) {
+function IdeasGenerator({ provider, onGenerated }: { provider: AIProvider; onGenerated: () => Promise<void> }) {
   const [mood, setMood] = useState('')
   const [allowance, setAllowance] = useState<IdeasInput['max_extra_parts']>(0)
   const request = useRef<AbortController | null>(null)
@@ -150,9 +150,7 @@ function IdeasGenerator({ provider, onGenerated }: { provider: IdeasProvider; on
     <>
       <form className={`space-y-4 ${panelClass}`} onSubmit={submit}>
         <p className="text-sm text-muted-foreground">
-          {provider === 'fake' ? 'The local fake provider uses sample responses.' : (
-            <>Generation sends your mood, purchase allowance, and up to 80 in-stock component names, categories, part numbers and quantities to <strong>{aiProviderNames[provider]}</strong>, with temporary references and a 24 KiB inventory limit.</>
-          )}
+          Generation sends your mood, purchase allowance, and up to 80 in-stock component names, categories, part numbers and quantities to <strong>{aiProviderNames[provider]}</strong>, with temporary references and a 24 KiB inventory limit.
         </p>
         <div className="space-y-1.5">
           <Label htmlFor="ideas-mood">Mood (optional)</Label>

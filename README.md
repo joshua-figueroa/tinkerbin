@@ -57,7 +57,7 @@ make dev-server    # Go API on :8080
 make dev-web       # web UI on :5173, in a second terminal
 ```
 
-`make test` runs all the tests. Set `TINKERBIN_FAKE_AI=true` in `.env` to get sample ideas without an API key.
+`make test` runs all the tests.
 
 ## Licence
 

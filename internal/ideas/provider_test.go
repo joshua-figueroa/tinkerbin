@@ -75,10 +75,3 @@ func TestSettingsChangesApplyWithoutARestart(t *testing.T) {
 		t.Fatalf("Generate() on a settings read failure: %v", err)
 	}
 }
-
-func TestFakeNeedsNoSettings(t *testing.T) {
-	status, err := NewFake(fixtureStock).Status(t.Context())
-	if err != nil || !status.Available || status.Provider != "fake" {
-		t.Fatalf("Status() = %+v, %v", status, err)
-	}
-}

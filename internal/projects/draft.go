@@ -65,26 +65,6 @@ type drafter struct {
 	instructions string
 }
 
-type fakeDraftGenerator struct{}
-
-func NewFakeDrafter() (Drafter, error) {
-	return NewDrafter(fakeDraftGenerator{})
-}
-
-func (fakeDraftGenerator) Status(context.Context) (ideas.Status, error) {
-	return ideas.Status{Available: true, Provider: "fake"}, nil
-}
-
-func (fakeDraftGenerator) Generate(context.Context, ideas.StructuredRequest) (string, error) {
-	output := draftOutput{
-		Parts:    []draftPart{{ID: "breadboard1", Type: "wokwi-breadboard-half", Ref: "basic", Attrs: []draftAttribute{}}},
-		Code:     "// Starter sketch. Check the pinout before connecting hardware.\nvoid setup() {}\n\nvoid loop() {}\n",
-		Filename: "sketch.ino", Warnings: []string{"This sample does not connect the listed project parts."},
-	}
-	encoded, err := json.Marshal(output)
-	return string(encoded), err
-}
-
 func NewDrafter(generator DraftGenerator) (Drafter, error) {
 	var file struct {
 		Source  string              `json:"source"`

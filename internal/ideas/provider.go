@@ -92,11 +92,6 @@ func New(source ProviderSource, stock StockReader) ProjectSuggester {
 	return configuredSuggester{source: source, stock: stock}
 }
 
-// NewFake returns sample ideas with no key and no provider traffic.
-func NewFake(stock StockReader) ProjectSuggester {
-	return newSuggester("fake", stock, fakeAdapter{})
-}
-
 func (c configuredSuggester) Status(ctx context.Context) (Status, error) {
 	current, err := c.current(ctx)
 	if err != nil {

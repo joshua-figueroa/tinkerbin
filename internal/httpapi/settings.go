@@ -11,14 +11,11 @@ import (
 
 type settingsHandlers struct {
 	repository settings.Repository
-	fakeAI     bool
 }
 
 type settingsResponse struct {
-	AI settings.AI `json:"ai"`
-	// FakeAI is true when the server was started with sample AI responses, which ignore AI.
-	FakeAI bool          `json:"fake_ai"`
-	About  aboutResponse `json:"about"`
+	AI    settings.AI   `json:"ai"`
+	About aboutResponse `json:"about"`
 }
 
 type aboutResponse struct {
@@ -66,7 +63,7 @@ func (handlers settingsHandlers) respond(w http.ResponseWriter, operation string
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, settingsResponse{
-		AI: ai, FakeAI: handlers.fakeAI,
+		AI:    ai,
 		About: aboutResponse{Version: buildinfo.Version, Copyright: buildinfo.Copyright, Licence: buildinfo.Licence, SourceURL: buildinfo.SourceURL},
 	})
 }

@@ -23,8 +23,6 @@ type Dependencies struct {
 	Projects      projects.Repository
 	ProjectDrafts projects.Drafter
 	Settings      settings.Repository
-	// FakeAI tells the settings page that AI responses are samples.
-	FakeAI bool
 }
 
 func NewRouter(deps Dependencies) http.Handler {
@@ -41,7 +39,7 @@ func NewRouter(deps Dependencies) http.Handler {
 		(projectHandlers{repository: deps.Projects, drafter: deps.ProjectDrafts}).register(mux)
 	}
 	if deps.Settings != nil {
-		(settingsHandlers{repository: deps.Settings, fakeAI: deps.FakeAI}).register(mux)
+		(settingsHandlers{repository: deps.Settings}).register(mux)
 	}
 	mux.HandleFunc("/api", apiNotFound)
 	mux.HandleFunc("/api/", apiNotFound)

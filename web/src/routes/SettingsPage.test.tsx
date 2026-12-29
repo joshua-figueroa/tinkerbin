@@ -6,7 +6,7 @@ import { apiError, json, mockApi } from '@/test/mockApi'
 import { renderWithProviders } from '@/test/renderWithProviders'
 import { SettingsPage } from './SettingsPage'
 
-function makeSettings(ai: Partial<Settings['ai']> = {}, overrides: Partial<Settings> = {}): Settings {
+function makeSettings(ai: Partial<Settings['ai']> = {}): Settings {
   return {
     ai: {
       provider: '',
@@ -17,9 +17,7 @@ function makeSettings(ai: Partial<Settings['ai']> = {}, overrides: Partial<Setti
       ],
       ...ai,
     },
-    fake_ai: false,
     about: { version: '0.1.0', copyright: '© 2026 Joshua Figueroa', licence: 'AGPL-3.0', source_url: 'https://example.com/source' },
-    ...overrides,
   }
 }
 
@@ -116,12 +114,6 @@ test('asks before removing a saved key', async () => {
   await userEvent.click(await screen.findByRole('button', { name: 'Remove key' }))
   await waitFor(() => expect(screen.queryByText(/A key is saved/)).not.toBeInTheDocument())
   expect(api.calls('DELETE', removeUrl)).toHaveLength(1)
-})
-
-test('says when the server uses sample AI responses', async () => {
-  api.on('GET', '/api/settings', json(makeSettings({}, { fake_ai: true })))
-  renderWithProviders(<SettingsPage />)
-  expect(await screen.findByText(/sample AI responses/)).toBeInTheDocument()
 })
 
 test('allows retrying a failed load', async () => {
