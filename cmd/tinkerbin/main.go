@@ -13,6 +13,8 @@ import (
 
 	"github.com/joshua-figueroa/tinkerbin/internal/config"
 	"github.com/joshua-figueroa/tinkerbin/internal/database"
+	"github.com/joshua-figueroa/tinkerbin/internal/drawings"
+	"github.com/joshua-figueroa/tinkerbin/internal/fritzing"
 	"github.com/joshua-figueroa/tinkerbin/internal/httpapi"
 	"github.com/joshua-figueroa/tinkerbin/internal/ideas"
 	"github.com/joshua-figueroa/tinkerbin/internal/inventory"
@@ -21,6 +23,10 @@ import (
 	"github.com/joshua-figueroa/tinkerbin/internal/vision"
 	"github.com/joshua-figueroa/tinkerbin/web"
 )
+
+// fritzingPartsDirectory is where `make fritzing-parts` puts Fritzing's part library, relative to the
+// folder the server runs in. It may not exist.
+const fritzingPartsDirectory = "data/fritzing-parts"
 
 func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
@@ -53,7 +59,8 @@ func run() error {
 
 	repository := inventory.NewPostgresRepository(pool)
 	settingsRepository := settings.NewPostgresRepository(pool)
-	projectDrafter, err := projects.NewDrafter(ideas.NewStructuredGenerator(settingsRepository))
+	drawingRepository := drawings.NewPostgresRepository(pool)
+	projectDrafter, err := projects.NewDrafter(ideas.NewStructuredGenerator(settingsRepository), drawingRepository)
 	if err != nil {
 		return err
 	}
@@ -67,6 +74,8 @@ func run() error {
 			Projects:      projects.NewPostgresRepository(pool),
 			ProjectDrafts: projectDrafter,
 			Settings:      settingsRepository,
+			Drawings:      drawingRepository,
+			PartLibrary:   fritzing.NewLibrary(fritzingPartsDirectory),
 			WebUI:         web.Handler(),
 			Vision:        visionClient,
 		}),

@@ -1,21 +1,26 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent } from 'react'
 import { Redo2Icon, Undo2Icon, ZoomInIcon, ZoomOutIcon } from 'lucide-react'
+import { useQuery } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
+import { listComponents } from '@/api/client'
 import type { Project } from '@/api/types'
 import { AddDiagramPartForm } from '@/components/project/AddDiagramPartForm'
 import type { ChosenPart } from '@/components/project/AddDiagramPartForm'
 import { WiringDiagram } from '@/components/project/WiringDiagram'
-import type { DiagramSelection } from '@/components/project/WiringDiagram'
+import type { ComponentDrawings, DiagramSelection } from '@/components/project/WiringDiagram'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { splitPinNames } from '@/lib/wokwi/diagram'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { componentAttribute, splitPinNames } from '@/lib/wokwi/diagram'
 import type { Diagram, DiagramPart, DiagramWire, WireEnd } from '@/lib/wokwi/diagram'
-import { addPart, addPinNames, addWire, movePart, recolourWire, removePart, removeWire, rotatePart } from '@/lib/wokwi/edit'
+import { addPart, addPinNames, addWire, matchToComponent, movePart, recolourWire, removePart, removeWire, rotatePart } from '@/lib/wokwi/edit'
 import { hasDrawingFor } from '@/lib/wokwi/elements'
 import type { Box } from '@/lib/wokwi/geometry'
 
 interface WiringEditorProps {
   project: Project
+  drawings: ComponentDrawings
   /** The diagram.json text, which every edit rewrites. `diagram` is the same text, read. */
   text: string
   diagram: Diagram
@@ -38,7 +43,7 @@ const wireColours = ['black', 'red', 'green', 'blue', 'yellow', 'orange', 'purpl
 const gapBesideNewPart = 40
 
 /** The wiring diagram as a canvas: drag parts, join pins, and add parts from the project or inventory. */
-export function WiringEditor({ project, text, diagram, disabled, onChange, onDone, write }: WiringEditorProps) {
+export function WiringEditor({ project, drawings, text, diagram, disabled, onChange, onDone, write }: WiringEditorProps) {
   const [selection, setSelection] = useState<DiagramSelection | null>(null)
   const [wireStart, setWireStart] = useState<WireEnd | null>(null)
   const [zoomIndex, setZoomIndex] = useState(0)
@@ -122,7 +127,7 @@ export function WiringEditor({ project, text, diagram, disabled, onChange, onDon
 
   function handleKeys(event: KeyboardEvent<HTMLDivElement>) {
     // Forms keep their own keys: Backspace edits text there, and "r" finds an option in a list.
-    if (event.target instanceof Element && event.target.closest('form, [role="listbox"]')) return
+    if (event.target instanceof Element && event.target.closest('form, [role="combobox"], [role="listbox"]')) return
     const withCommand = event.metaKey || event.ctrlKey
     const key = event.key.toLowerCase()
     if (withCommand && key === 'z') {
@@ -147,7 +152,7 @@ export function WiringEditor({ project, text, diagram, disabled, onChange, onDon
         <Button type="button" variant="outline" onClick={onDone}>Done editing</Button>
       </div>
 
-      {adding && <AddDiagramPartForm project={project} disabled={disabled} write={write} onAdd={addToDiagram} onCancel={() => setAdding(false)} />}
+      {adding && <AddDiagramPartForm project={project} drawings={drawings} disabled={disabled} write={write} onAdd={addToDiagram} onCancel={() => setAdding(false)} />}
 
       {/* Tall enough for two rows on a phone, so choosing a part doesn't shift the canvas mid-drag. */}
       <div className="flex min-h-16 flex-wrap content-center items-center gap-2 text-[13.5px] sm:min-h-9" aria-live="polite">
@@ -160,9 +165,11 @@ export function WiringEditor({ project, text, diagram, disabled, onChange, onDon
           <PartTools
             key={selectedPart.id}
             part={selectedPart}
+            drawings={drawings}
             disabled={disabled}
             onRotate={() => apply(rotatePart(text, selectedPart.id))}
             onRemove={removeSelected}
+            onMatch={(componentId) => apply(matchToComponent(text, selectedPart.id, componentId))}
             onAddPins={(names) => apply(addPinNames(text, selectedPart.id, names))}
           />
         ) : selection?.kind === 'wire' && selectedWire ? (
@@ -179,6 +186,7 @@ export function WiringEditor({ project, text, diagram, disabled, onChange, onDon
 
       <WiringDiagram
         diagram={diagram}
+        drawings={drawings}
         editing={{
           selection,
           wireStart: activeWireStart,
@@ -200,13 +208,22 @@ export function WiringEditor({ project, text, diagram, disabled, onChange, onDon
 
 interface PartToolsProps {
   part: DiagramPart
+  drawings: ComponentDrawings
   disabled: boolean
   onRotate: () => void
   onRemove: () => void
+  onMatch: (componentId: string | null) => void
   onAddPins: (names: string[]) => void
 }
 
-function PartTools({ part, disabled, onRotate, onRemove, onAddPins }: PartToolsProps) {
+const noComponent = 'none'
+
+function PartTools({ part, drawings, disabled, onRotate, onRemove, onMatch, onAddPins }: PartToolsProps) {
+  const componentsQuery = useQuery({ queryKey: ['components', '', undefined], queryFn: () => listComponents() })
+  const componentId = part.attrs[componentAttribute] ?? ''
+  const drawn = drawings.has(componentId)
+  const drawnComponents = (componentsQuery.data ?? []).filter((component) => drawings.has(component.id))
+  const undrawnMatch = drawn ? undefined : componentsQuery.data?.find((component) => component.id === componentId)
   const [pinText, setPinText] = useState('')
   const names = splitPinNames(pinText)
 
@@ -222,7 +239,21 @@ function PartTools({ part, disabled, onRotate, onRemove, onAddPins }: PartToolsP
       <span className="font-mono text-[12.5px] font-semibold">{part.id}</span>
       <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={onRotate}>Rotate</Button>
       <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={onRemove}>Remove from diagram</Button>
-      {!hasDrawingFor(part.type) && (
+      {drawnComponents.length > 0 && (
+        <Select value={drawn ? componentId : noComponent} disabled={disabled} onValueChange={(value) => onMatch(value === noComponent ? null : value)}>
+          <SelectTrigger size="sm" className="w-56 max-w-full" aria-label={`Component for ${part.id}`}><SelectValue /></SelectTrigger>
+          <SelectContent position="popper" align="start">
+            <SelectItem value={noComponent}>{drawn ? 'No component' : 'Match to component…'}</SelectItem>
+            {drawnComponents.map((component) => <SelectItem key={component.id} value={component.id}>{component.name}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      )}
+      {undrawnMatch && !hasDrawingFor(part.type) && (
+        <Link className="font-semibold text-primary underline underline-offset-2" to="/components/$componentId" params={{ componentId: undrawnMatch.id }}>
+          Choose a drawing for {undrawnMatch.name}
+        </Link>
+      )}
+      {!drawn && !hasDrawingFor(part.type) && (
         <form className="flex items-center gap-2" onSubmit={submit}>
           <Input
             className="h-7 w-40 font-mono text-[12.5px]"

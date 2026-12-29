@@ -16,5 +16,7 @@ RUN CGO_ENABLED=0 go build -o /tinkerbin ./cmd/tinkerbin
 
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=go-build /tinkerbin /tinkerbin
+# Fritzing's part library is mounted at data/fritzing-parts in here.
+WORKDIR /app
 EXPOSE 8080
 ENTRYPOINT ["/tinkerbin"]

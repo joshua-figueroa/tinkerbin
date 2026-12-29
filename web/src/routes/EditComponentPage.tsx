@@ -5,6 +5,7 @@ import { ApiError, deleteComponent, getComponent, listCategories, listComponentP
 import type { Component, ComponentInput } from '@/api/types'
 import { BackToComponentsLink } from '@/components/BackToComponentsLink'
 import { ComponentForm } from '@/components/ComponentForm'
+import { ComponentDrawingPanel } from '@/components/ComponentDrawingPanel'
 import { DeleteComponentDialog } from '@/components/DeleteComponentDialog'
 import { PageTitle } from '@/components/PageTitle'
 import { LoadingStatus } from '@/components/LoadingStatus'
@@ -64,6 +65,7 @@ export function EditComponentPage({ componentId }: EditComponentPageProps) {
       await queryClient.invalidateQueries({ queryKey: ['components'] })
       // Project lines that listed this component are now parts to buy.
       void queryClient.invalidateQueries({ queryKey: ['project'] })
+      void queryClient.invalidateQueries({ queryKey: ['component-drawings'] })
       await queryClient.removeQueries({ queryKey: ['component', componentId] })
       await navigate({ to: '/components' })
     } catch (error) {
@@ -107,6 +109,7 @@ export function EditComponentPage({ componentId }: EditComponentPageProps) {
           onPendingChange={setSaving}
         />
       </div>
+      <ComponentDrawingPanel key={component.id} component={component} />
       <footer className="mt-5 border-t border-border pt-4">
         {deleteError && <p className="mb-3 text-[13px] text-destructive" role="alert">{deleteError}</p>}
         <div className="flex flex-wrap items-center justify-between gap-3">

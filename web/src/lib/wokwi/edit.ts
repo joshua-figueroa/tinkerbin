@@ -1,4 +1,4 @@
-import { isRecord, pinNamesAttribute, readWire, splitPinNames } from './diagram'
+import { componentAttribute, isRecord, pinNamesAttribute, readWire, splitPinNames } from './diagram'
 import type { WireEnd } from './diagram'
 
 /*
@@ -105,6 +105,14 @@ export function addPinNames(text: string, partId: string, names: string[]): stri
     const existing = attrs[pinNamesAttribute]
     const all = [...splitPinNames(typeof existing === 'string' ? existing : ''), ...names]
     return { ...part, attrs: { ...attrs, [pinNamesAttribute]: [...new Set(all)].join(',') } }
+  })
+}
+
+/** Says which inventory component a part stands for, or that it stands for none. Its wires stay. */
+export function matchToComponent(text: string, partId: string, componentId: string | null): string {
+  return changePart(text, partId, (part) => {
+    const { [componentAttribute]: _previous, ...attrs } = isRecord(part.attrs) ? part.attrs : {}
+    return { ...part, attrs: componentId === null ? attrs : { ...attrs, [componentAttribute]: componentId } }
   })
 }
 

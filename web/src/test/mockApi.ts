@@ -23,6 +23,8 @@ export function apiError(status: number, code: string, message: string, extra: R
 export function mockApi() {
   const replies = new Map<string, Reply>()
   const recorded: RecordedCall[] = []
+  // Every project page asks for these. Most tests have none.
+  replies.set('GET /api/component-drawings', json({ drawings: [] }))
 
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input.toString()

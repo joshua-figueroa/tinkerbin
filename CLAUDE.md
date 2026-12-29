@@ -50,6 +50,8 @@ tinkerbin/
 │   ├── config/               ← env-var config
 │   ├── database/             ← pgx pool, embedded goose migrations, sqlc queries + generated code
 │   ├── inventory/            ← components domain: types, validation, repository
+│   ├── drawings/             ← component drawings (SVG + pins) shown on wiring diagrams
+│   ├── fritzing/             ← reads Fritzing parts: .fzpz files and the local part library
 │   ├── httpapi/              ← HTTP handlers, JSON encoding, error mapping
 │   ├── settings/             ← AI provider, API keys and model chosen on the Settings page
 │   ├── buildinfo/            ← app version and copyright (set the version here when releasing)
@@ -103,6 +105,7 @@ make generate       # sqlc + buf (Go and Python stubs)
 make dev-server     # run the Go server against the dev database
 make dev-web        # Vite dev server on :5173, proxies /api to :8080
 make dev-vision     # run the Python vision service locally (needs camera access on macOS, so not in Docker)
+make fritzing-parts # download Fritzing's part library into data/ (optional; CC BY-SA, never commit it)
 make test           # Go + web + Python tests
 make build          # build web, then the Go binary with the UI embedded
 ```

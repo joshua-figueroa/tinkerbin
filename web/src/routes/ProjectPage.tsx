@@ -17,6 +17,7 @@ import { ProjectWiringPanel } from '@/components/project/ProjectWiringPanel'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { useComponentDrawings } from '@/hooks/useComponentDrawings'
 import { useUnsavedChangesWarning } from '@/hooks/useUnsavedChangesWarning'
 import { difficultyLabels, errorMessage, statusLabels } from '@/lib/projectLabels'
 
@@ -121,6 +122,8 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
     enabled: draftOpen && !aiDraft,
     retry: false,
   })
+
+  const drawings = useComponentDrawings()
 
   const busy = writesInFlight > 0
   const notesChanged = notesDraft !== null && notesDraft !== project.notes
@@ -361,6 +364,7 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
               saveNotice={draftSaveNotice}
               currentDiagram={diagramDraft ?? savedDiagram}
               currentCode={codeDraft ?? project.code}
+              drawings={drawings}
               onRetryPreview={() => { setDraftError(null); void draftPreviewQuery.refetch() }}
               onDraft={() => void requestDraft()}
               onUse={useDraft}
@@ -421,6 +425,7 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
         <TabsContent value="wiring">
           <ProjectWiringPanel
             project={project}
+            drawings={drawings}
             value={diagramDraft ?? savedDiagram}
             hasSavedDiagram={project.diagram !== null}
             hasUnsavedChanges={diagramChanged}

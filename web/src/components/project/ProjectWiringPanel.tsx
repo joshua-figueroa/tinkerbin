@@ -5,6 +5,7 @@ import type { Project } from '@/api/types'
 import { AiDraftNote } from '@/components/project/AiDraftNote'
 import { CopyAndDownloadButtons } from '@/components/project/CopyAndDownloadButtons'
 import { WiringDiagram } from '@/components/project/WiringDiagram'
+import type { ComponentDrawings } from '@/components/project/WiringDiagram'
 import { WiringEditor } from '@/components/project/WiringEditor'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
@@ -14,6 +15,7 @@ import { emptyDiagramText, readDiagram } from '@/lib/wokwi/diagram'
 
 interface ProjectWiringPanelProps {
   project: Project
+  drawings: ComponentDrawings
   /** The text in the editor: the saved diagram, or the unsaved draft. Empty when there is no diagram. */
   value: string
   /** True when the project has a saved diagram, whatever is in the editor. */
@@ -29,7 +31,7 @@ interface ProjectWiringPanelProps {
 }
 
 /** The wiring diagram and its diagram.json text. The page owns the draft so it survives switching tabs. */
-export function ProjectWiringPanel({ project, value, hasSavedDiagram, hasUnsavedChanges, fromAiDraft, disabled, onChange, onDiscard, onSave, write }: ProjectWiringPanelProps) {
+export function ProjectWiringPanel({ project, drawings, value, hasSavedDiagram, hasUnsavedChanges, fromAiDraft, disabled, onChange, onDiscard, onSave, write }: ProjectWiringPanelProps) {
   const [error, setError] = useState('')
   const [problems, setProblems] = useState<DiagramProblem[]>([])
   const [justSaved, setJustSaved] = useState(false)
@@ -64,6 +66,7 @@ export function ProjectWiringPanel({ project, value, hasSavedDiagram, hasUnsaved
           {editing ? (
             <WiringEditor
               project={project}
+              drawings={drawings}
               text={value}
               diagram={reading.diagram}
               disabled={disabled}
@@ -74,7 +77,7 @@ export function ProjectWiringPanel({ project, value, hasSavedDiagram, hasUnsaved
           ) : (
             <>
               <Button type="button" variant="outline" onClick={() => setEditing(true)}>Edit diagram</Button>
-              <WiringDiagram diagram={reading.diagram} />
+              <WiringDiagram diagram={reading.diagram} drawings={drawings} />
             </>
           )}
         </div>

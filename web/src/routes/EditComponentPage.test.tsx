@@ -15,6 +15,8 @@ vi.mock('@/api/client', async (importOriginal) => ({
   updateComponent: vi.fn(),
   deleteComponent: vi.fn(),
   listComponentProjects: vi.fn(),
+  listComponentDrawings: vi.fn(async () => []),
+  searchFritzingParts: vi.fn(async () => ({ library_ready: true, parts: [] })),
 }))
 
 const sensor = makeComponent({ name: 'Ultrasonic distance sensor', quantity: 12 })

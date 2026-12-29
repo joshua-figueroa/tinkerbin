@@ -1,4 +1,4 @@
-import type { Component, Project, ProjectPart } from '@/api/types'
+import type { Component, ComponentDrawing, Project, ProjectPart } from '@/api/types'
 
 export function makeComponent(overrides: Partial<Component> = {}): Component {
   return {
@@ -13,6 +13,19 @@ export function makeComponent(overrides: Partial<Component> = {}): Component {
     notes: '',
     created_at: '2026-12-01T10:00:00Z',
     updated_at: '2026-12-01T10:00:00Z',
+    ...overrides,
+  }
+}
+
+export function makeDrawing(overrides: Partial<ComponentDrawing> = {}): ComponentDrawing {
+  return {
+    component_id: '11111111-1111-4111-8111-111111111111',
+    title: 'HC-SR04 Ultrasonic Distance Sensor',
+    source: 'library',
+    width: 170,
+    height: 90,
+    pins: [{ name: 'VCC', x: 60, y: 85 }, { name: 'GND', x: 90, y: 85 }],
+    created_at: '2026-12-29T10:00:00Z',
     ...overrides,
   }
 }

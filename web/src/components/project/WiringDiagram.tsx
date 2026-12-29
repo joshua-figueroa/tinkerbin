@@ -1,8 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent } from 'react'
 import { cn } from 'cn'
+import { componentDrawingImageUrl } from '@/api/client'
+import type { ComponentDrawing } from '@/api/types'
 import { LoadingStatus } from '@/components/LoadingStatus'
-import { namedPins, serialMonitorId } from '@/lib/wokwi/diagram'
+import { componentAttribute, namedPins, serialMonitorId } from '@/lib/wokwi/diagram'
 import type { Diagram, DiagramPart, DiagramWire, WireEnd } from '@/lib/wokwi/diagram'
 import { createDrawing, hasDrawingFor, loadWokwiElements, readPins } from '@/lib/wokwi/elements'
 import { boundsOf, placeholderLayout, rotateAround, rotatedCorners, wireColour, wirePoints } from '@/lib/wokwi/geometry'
@@ -26,8 +28,14 @@ export interface DiagramEditing {
   onMovePart: (partId: string, position: { left: number; top: number }) => void
 }
 
+export type ComponentDrawings = ReadonlyMap<string, ComponentDrawing>
+
+const noDrawings: ComponentDrawings = new Map()
+
 interface WiringDiagramProps {
   diagram: Diagram
+  /** Components' own drawings, by component ID. They come before the library's. */
+  drawings?: ComponentDrawings
   /** Leave out for a picture. */
   editing?: DiagramEditing
 }
@@ -54,6 +62,8 @@ interface PlacedPart {
   part: DiagramPart
   /** A drawing from the library, or a labelled box for a part it doesn't know. */
   kind: 'drawing' | 'placeholder'
+  /** The matched component's own drawing, shown instead of either. */
+  componentDrawing?: ComponentDrawing
   /** False while a drawing is still being measured. */
   ready: boolean
   width: number
@@ -106,7 +116,7 @@ function typeLabel(type: string): string {
  * simulation. Parts the drawing library doesn't know appear as labelled boxes, so nothing in the
  * file goes missing. With `editing`, parts can be dragged and pins and wires can be chosen.
  */
-export function WiringDiagram({ diagram: savedDiagram, editing }: WiringDiagramProps) {
+export function WiringDiagram({ diagram: savedDiagram, drawings = noDrawings, editing }: WiringDiagramProps) {
   const [library, setLibrary] = useState<'loading' | 'ready' | 'unavailable'>('loading')
   const [measurements, setMeasurements] = useState<Record<string, Measurement>>({})
   const [availableWidth, setAvailableWidth] = useState(0)
@@ -144,18 +154,23 @@ export function WiringDiagram({ diagram: savedDiagram, editing }: WiringDiagramP
     const wiredPins = pinNamesByPart(diagram.wires)
     return diagram.parts.map((part) => {
       const wanted = wiredPins.get(part.id) ?? []
+      const unknownPinsFor = (pins: PinPosition[], height: number) => wanted
+        .filter((name) => !pins.some((pin) => pin.name === name))
+        .map((name, index) => ({ name, x: 6, y: height + 12 + index * unknownPinSpacing }))
+      const componentDrawing = componentDrawingFor(part, drawings)
+      if (componentDrawing) {
+        const { width, height, pins } = componentDrawing
+        return { part, kind: 'drawing', componentDrawing, ready: true, width, height, pins, unknownPins: unknownPinsFor(pins, height) }
+      }
       if (library === 'unavailable' || !hasDrawingFor(part.type)) {
         const layout = placeholderLayout([...namedPins(part), ...wanted])
         return { part, kind: 'placeholder', ready: true, width: layout.width, height: layout.height, pins: layout.pins, unknownPins: [] }
       }
       const measurement = measurements[measurementKey(part)]
       if (!measurement) return { part, kind: 'drawing', ready: false, width: 0, height: 0, pins: [], unknownPins: [] }
-      const unknownPins = wanted
-        .filter((name) => !measurement.pins.some((pin) => pin.name === name))
-        .map((name, index) => ({ name, x: 6, y: measurement.height + 12 + index * unknownPinSpacing }))
-      return { part, kind: 'drawing', ready: true, ...measurement, unknownPins }
+      return { part, kind: 'drawing', ready: true, ...measurement, unknownPins: unknownPinsFor(measurement.pins, measurement.height) }
     })
-  }, [diagram, library, measurements])
+  }, [diagram, drawings, library, measurements])
 
   const placedById = useMemo(() => new Map(placed.map((item) => [item.part.id, item])), [placed])
 
@@ -286,7 +301,17 @@ export function WiringDiagram({ diagram: savedDiagram, editing }: WiringDiagramP
                   }}
                 >
                   <div inert>
-                    {item.kind === 'placeholder' ? (
+                    {item.componentDrawing ? (
+                      // An <img>, because the picture is someone else's SVG: scripts in it can't run here.
+                      <img
+                        className="block max-w-none"
+                        src={componentDrawingImageUrl(item.componentDrawing)}
+                        alt=""
+                        draggable={false}
+                        style={{ width: item.width, height: item.height }}
+                        data-component-drawing={item.componentDrawing.component_id}
+                      />
+                    ) : item.kind === 'placeholder' ? (
                       <PlaceholderPart item={item} />
                     ) : (
                       <PartDrawing
@@ -396,6 +421,11 @@ export function WiringDiagram({ diagram: savedDiagram, editing }: WiringDiagramP
       <ConnectionList wires={diagram.wires} partIds={new Set(diagram.parts.map((part) => part.id))} editing={editing} />
     </div>
   )
+}
+
+/** The drawing of the component a part is matched to, if it has one. */
+function componentDrawingFor(part: DiagramPart, drawings: ComponentDrawings): ComponentDrawing | undefined {
+  return drawings.get(part.attrs[componentAttribute] ?? '')
 }
 
 function isSelectedPart(editing: DiagramEditing, partId: string): boolean {

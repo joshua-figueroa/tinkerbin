@@ -181,7 +181,7 @@ export interface ProjectDraftPreview {
     title: string
     description: string
     difficulty: ProjectDifficulty
-    parts: { ref: string; name: string; category: string; part_number: string; quantity: number }[]
+    parts: { ref: string; name: string; category: string; part_number: string; quantity: number; pins?: string[] }[]
   }
 }
 
@@ -208,6 +208,38 @@ export interface ProjectDetailsInput {
   status: ProjectStatus
   notes: string
 }
+
+/** A named connection point, in diagram pixels from its drawing's top left corner. */
+export interface DrawingPin {
+  name: string
+  x: number
+  y: number
+}
+
+/** How a component looks on wiring diagrams. The picture itself is fetched as an image. */
+export interface ComponentDrawing {
+  component_id: string
+  title: string
+  source: 'library' | 'upload'
+  width: number
+  height: number
+  pins: DrawingPin[]
+  created_at: string
+}
+
+export interface FritzingPart {
+  id: string
+  title: string
+  pin_count: number
+}
+
+export interface FritzingPartSearch {
+  /** False until Fritzing's part library has been copied to the server's machine. */
+  library_ready: boolean
+  parts: FritzingPart[]
+}
+
+export type FritzingPartDrawing = Pick<ComponentDrawing, 'title' | 'width' | 'height' | 'pins'>
 
 export type NewProjectPartInput =
   | { component_id: string; quantity: number }

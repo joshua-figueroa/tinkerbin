@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/joshua-figueroa/tinkerbin/internal/drawings"
 	"github.com/joshua-figueroa/tinkerbin/internal/ideas"
 	"github.com/joshua-figueroa/tinkerbin/internal/inventory"
 	"github.com/joshua-figueroa/tinkerbin/internal/projects"
@@ -23,6 +24,9 @@ type Dependencies struct {
 	Projects      projects.Repository
 	ProjectDrafts projects.Drafter
 	Settings      settings.Repository
+	// Drawings needs PartLibrary as well.
+	Drawings    drawings.Repository
+	PartLibrary PartLibrary
 }
 
 func NewRouter(deps Dependencies) http.Handler {
@@ -37,6 +41,9 @@ func NewRouter(deps Dependencies) http.Handler {
 	(ideaHandlers{suggester: deps.Ideas, history: deps.IdeasHistory}).register(mux)
 	if deps.Projects != nil {
 		(projectHandlers{repository: deps.Projects, drafter: deps.ProjectDrafts}).register(mux)
+	}
+	if deps.Drawings != nil && deps.PartLibrary != nil {
+		(drawingHandlers{repository: deps.Drawings, library: deps.PartLibrary}).register(mux)
 	}
 	if deps.Settings != nil {
 		(settingsHandlers{repository: deps.Settings}).register(mux)

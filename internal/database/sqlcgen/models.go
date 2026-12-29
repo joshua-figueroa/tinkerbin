@@ -32,6 +32,17 @@ type Component struct {
 	UpdatedAt    pgtype.Timestamptz
 }
 
+type ComponentDrawing struct {
+	ComponentID uuid.UUID
+	Title       string
+	Source      string
+	Svg         []byte
+	Width       float64
+	Height      float64
+	Pins        []byte
+	CreatedAt   pgtype.Timestamptz
+}
+
 type IdeaGeneration struct {
 	ID               uuid.UUID
 	CreatedAt        pgtype.Timestamptz

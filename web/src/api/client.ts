@@ -6,9 +6,12 @@ import type {
   Category,
   Component,
   ComponentDetails,
+  ComponentDrawing,
   ComponentInput,
   ComponentPage,
   ComponentProjectUse,
+  FritzingPartDrawing,
+  FritzingPartSearch,
   IdeaHistoryPage,
   IdeasInput,
   IdeasResult,
@@ -116,6 +119,47 @@ export function updateComponent(id: string, details: ComponentDetails): Promise<
 
 export async function deleteComponent(id: string): Promise<void> {
   await request<void>(`/api/components/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
+export async function listComponentDrawings(): Promise<ComponentDrawing[]> {
+  const result = await request<{ drawings: ComponentDrawing[] }>('/api/component-drawings')
+  return result.drawings
+}
+
+/** The address of a component's picture. It changes with the drawing, so an old one is never shown. */
+export function componentDrawingImageUrl(drawing: ComponentDrawing): string {
+  return `/api/components/${encodeURIComponent(drawing.component_id)}/drawing/image?v=${encodeURIComponent(drawing.created_at)}`
+}
+
+export function searchFritzingParts(query: string): Promise<FritzingPartSearch> {
+  return request<FritzingPartSearch>(`/api/fritzing/parts?${new URLSearchParams({ q: query }).toString()}`)
+}
+
+export function getFritzingPart(partId: string): Promise<FritzingPartDrawing> {
+  return request<FritzingPartDrawing>(`/api/fritzing/part?${new URLSearchParams({ id: partId }).toString()}`)
+}
+
+export function fritzingPartImageUrl(partId: string): string {
+  return `/api/fritzing/part/image?${new URLSearchParams({ id: partId }).toString()}`
+}
+
+export function drawComponentAsFritzingPart(componentId: string, partId: string): Promise<ComponentDrawing> {
+  return request<ComponentDrawing>(`/api/components/${encodeURIComponent(componentId)}/drawing`, {
+    method: 'PUT',
+    body: JSON.stringify({ library_part_id: partId }),
+  })
+}
+
+export function importComponentDrawing(componentId: string, file: Blob): Promise<ComponentDrawing> {
+  return request<ComponentDrawing>(`/api/components/${encodeURIComponent(componentId)}/drawing`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/zip' },
+    body: file,
+  })
+}
+
+export async function removeComponentDrawing(componentId: string): Promise<void> {
+  await request<void>(`/api/components/${encodeURIComponent(componentId)}/drawing`, { method: 'DELETE' })
 }
 
 export function adjustQuantity(id: string, delta: number): Promise<Component> {

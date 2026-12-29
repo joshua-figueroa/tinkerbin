@@ -1,7 +1,7 @@
 import { describe, expect, it, test } from 'vitest'
 import { readDiagram } from './diagram'
 import type { Diagram } from './diagram'
-import { addPart, addPinNames, addWire, colourForWire, movePart, recolourWire, removePart, removeWire, rotatePart } from './edit'
+import { addPart, addPinNames, addWire, colourForWire, matchToComponent, movePart, recolourWire, removePart, removeWire, rotatePart } from './edit'
 
 const text = JSON.stringify({
   version: 1,
@@ -54,6 +54,13 @@ describe('diagram edits', () => {
   it('adds pins to a part without repeating any', () => {
     const once = addPinNames(text, 'uno', ['VCC', 'OUT'])
     expect(read(addPinNames(once, 'uno', ['OUT', 'GND'])).parts[0].attrs.pinNames).toBe('VCC,OUT,GND')
+  })
+
+  it('matches a part to a component and back, keeping its other attributes and wires', () => {
+    const matched = matchToComponent(text, 'led1', 'component-1')
+    expect(read(matched).parts[1].attrs).toEqual({ color: 'red', component: 'component-1' })
+    expect(read(matched).wires).toHaveLength(2)
+    expect(read(matchToComponent(matched, 'led1', null)).parts[1].attrs).toEqual({ color: 'red' })
   })
 
   it('adds a wire once, whichever way round it is drawn', () => {

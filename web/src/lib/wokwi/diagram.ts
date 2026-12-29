@@ -56,6 +56,9 @@ export const serialMonitorId = '$serialMonitor'
  */
 export const pinNamesAttribute = 'pinNames'
 
+/** The attribute that says which inventory component a part stands for, by ID. */
+export const componentAttribute = 'component'
+
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }

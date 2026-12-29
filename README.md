@@ -29,6 +29,20 @@ Ideas is optional. To use it, add your own Anthropic, OpenAI or Google Gemini AP
 - Generating ideas sends your prompt and the names, categories, part numbers and quantities of up to 80 in-stock components to that provider. Nothing is sent until you click the button, and there is no telemetry.
 - Keys are stored unencrypted in Postgres, so treat database backups as secrets.
 
+## Part drawings
+
+Wiring diagrams can show your parts as they really look, with their real pins, using drawings from [Fritzing](https://fritzing.org)'s part library. It's optional. To download the library (about 30 MB, 370 MB on disk):
+
+```bash
+make fritzing-parts
+```
+
+With Docker, run it before `docker compose up -d`; on Linux, Docker otherwise creates the folder owned by root.
+
+Open a component and search under **Drawing**. If the library doesn't have your part, import a `.fzpz` file instead, such as one shared on the [Fritzing forum](https://forum.fritzing.org). To use the drawing on an existing diagram, edit the wiring, select a box and pick the component it stands for. New AI drafts use your drawings and their pin names, so those pin names are sent to your AI provider along with the parts list.
+
+Searches stay on your machine. Check the pins against your actual part before wiring it. Fritzing's drawings are licensed [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) and aren't included in this repository.
+
 ## Idea history
 
 Startup migration `00006` assigns stable IDs to existing ideas. Each successful, nonempty generation is stored in Postgres with its timestamp and original part details. History excludes the mood, credentials and raw provider response.

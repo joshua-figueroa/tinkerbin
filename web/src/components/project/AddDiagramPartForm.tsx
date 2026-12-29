@@ -3,6 +3,7 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { addProjectPart, changeProjectPart, listComponents } from '@/api/client'
 import type { Project } from '@/api/types'
+import type { ComponentDrawings } from '@/components/project/WiringDiagram'
 import { LoadingStatus } from '@/components/LoadingStatus'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -10,8 +11,10 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { errorMessage } from '@/lib/projectLabels'
 import { attributesFor, breadboards, guessDrawing, labelledBox, partDrawings } from '@/lib/wokwi/catalogue'
-import { pinNamesAttribute, splitPinNames } from '@/lib/wokwi/diagram'
+import { componentAttribute, pinNamesAttribute, splitPinNames } from '@/lib/wokwi/diagram'
 import { slugFrom } from '@/lib/wokwi/edit'
+
+const ownDrawing = 'own-drawing'
 
 export interface ChosenPart {
   type: string
@@ -20,6 +23,7 @@ export interface ChosenPart {
 
 interface AddDiagramPartFormProps {
   project: Project
+  drawings: ComponentDrawings
   disabled: boolean
   /** Runs one write with the project's current version. Resolves to nothing if the version was stale. */
   write: (request: (version: number) => Promise<Project>) => Promise<Project | undefined>
@@ -32,9 +36,11 @@ interface PartOption {
   key: string
   name: string
   partNumber: string
+  /** Null for a part to buy and for a plain breadboard. */
+  componentId: string | null
   source:
     | { kind: 'project'; partId: string; quantityNeeded: number }
-    | { kind: 'inventory'; componentId: string; quantity: number }
+    | { kind: 'inventory'; quantity: number }
     | { kind: 'breadboard'; type: string }
 }
 
@@ -42,7 +48,7 @@ interface PartOption {
  * Chooses a part for the diagram and how it is drawn. A component that is not in the project yet
  * joins its parts list as well, so the diagram never uses something the list doesn't have.
  */
-export function AddDiagramPartForm({ project, disabled, write, onAdd, onCancel }: AddDiagramPartFormProps) {
+export function AddDiagramPartForm({ project, drawings, disabled, write, onAdd, onCancel }: AddDiagramPartFormProps) {
   const componentsQuery = useQuery({ queryKey: ['components', '', undefined], queryFn: () => listComponents() })
   const [chosenKey, setChosenKey] = useState('')
   // Empty until the user overrules the suggestion.
@@ -57,19 +63,23 @@ export function AddDiagramPartForm({ project, disabled, write, onAdd, onCancel }
     key: `project:${part.id}`,
     name: part.name,
     partNumber: components.find((component) => component.id === part.component_id)?.part_number ?? '',
+    componentId: part.component_id,
     source: { kind: 'project', partId: part.id, quantityNeeded: part.quantity_needed },
   }))
   const inventoryOptions = components.filter((component) => !listedComponentIds.has(component.id)).map<PartOption>((component) => ({
     key: `inventory:${component.id}`,
     name: component.name,
     partNumber: component.part_number,
-    source: { kind: 'inventory', componentId: component.id, quantity: component.quantity },
+    componentId: component.id,
+    source: { kind: 'inventory', quantity: component.quantity },
   }))
-  const breadboardOptions = breadboards.map<PartOption>(({ type, label }) => ({ key: type, name: label, partNumber: '', source: { kind: 'breadboard', type } }))
+  const breadboardOptions = breadboards.map<PartOption>(({ type, label }) => ({ key: type, name: label, partNumber: '', componentId: null, source: { kind: 'breadboard', type } }))
   const chosen = [...projectOptions, ...inventoryOptions, ...breadboardOptions].find((option) => option.key === chosenKey)
 
   const isBreadboard = chosen?.source.kind === 'breadboard'
-  const drawing = chosenDrawing || (chosen ? guessDrawing(chosen.name, chosen.partNumber) : labelledBox)
+  const suggestedDrawing = chosen ? guessDrawing(chosen.name, chosen.partNumber) : labelledBox
+  const componentDrawing = drawings.get(chosen?.componentId ?? '')
+  const drawing = chosenDrawing || (componentDrawing ? ownDrawing : suggestedDrawing)
   const needsPins = chosen !== undefined && (isBreadboard || drawing === labelledBox)
   const pinNames = splitPinNames(pinText)
   const ready = chosen !== undefined && (!needsPins || pinNames.length > 0)
@@ -83,9 +93,9 @@ export function AddDiagramPartForm({ project, disabled, write, onAdd, onCancel }
   }
 
   /** Brings the parts list up to date first. Returns whether the part can go on the diagram. */
-  async function updatePartsList({ source }: PartOption): Promise<boolean> {
-    if (source.kind === 'inventory') {
-      return (await write((version) => addProjectPart(project.id, version, { component_id: source.componentId, quantity: 1 }))) !== undefined
+  async function updatePartsList({ source, componentId }: PartOption): Promise<boolean> {
+    if (source.kind === 'inventory' && componentId !== null) {
+      return (await write((version) => addProjectPart(project.id, version, { component_id: componentId, quantity: 1 }))) !== undefined
     }
     if (source.kind === 'project' && needsOneMore) {
       return (await write((version) => changeProjectPart(project.id, version, source.partId, { quantity: source.quantityNeeded + 1 }))) !== undefined
@@ -103,8 +113,12 @@ export function AddDiagramPartForm({ project, disabled, write, onAdd, onCancel }
       setError(errorMessage(writeError, 'Unable to change the parts list'))
       return
     }
-    const attrs = needsPins ? { [pinNamesAttribute]: pinNames.join(',') } : attributesFor(drawing, `${chosen.name} ${chosen.partNumber}`)
-    const type = chosen.source.kind === 'breadboard' ? chosen.source.type : drawing === labelledBox ? slugFrom(chosen.name) : drawing
+    // What the part falls back to if the component's own drawing is removed later.
+    const drawnAs = drawing === ownDrawing ? suggestedDrawing : drawing
+    const attrs = needsPins ? { [pinNamesAttribute]: pinNames.join(',') } : attributesFor(drawnAs, `${chosen.name} ${chosen.partNumber}`)
+    // A matched part shows its component's drawing, so choosing another one here means no match.
+    if (chosen.componentId !== null && (drawing === ownDrawing || !componentDrawing)) attrs[componentAttribute] = chosen.componentId
+    const type = chosen.source.kind === 'breadboard' ? chosen.source.type : drawnAs === labelledBox ? slugFrom(chosen.name) : drawnAs
     onAdd({ type, attrs })
   }
 
@@ -128,6 +142,7 @@ export function AddDiagramPartForm({ project, disabled, write, onAdd, onCancel }
             <Select value={drawing} onValueChange={setChosenDrawing}>
               <SelectTrigger className="w-full" id="diagram-part-drawing"><SelectValue /></SelectTrigger>
               <SelectContent position="popper" align="start">
+                {componentDrawing && <SelectItem value={ownDrawing}>Its own drawing</SelectItem>}
                 <SelectItem value={labelledBox}>Labelled box (you name the pins)</SelectItem>
                 {partDrawings.map(({ type, label }) => <SelectItem key={type} value={type}>{label}</SelectItem>)}
               </SelectContent>

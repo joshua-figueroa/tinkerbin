@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { LoadingStatus } from '@/components/LoadingStatus'
 import { errorMessage } from '@/lib/projectLabels'
 import { WiringDiagram } from '@/components/project/WiringDiagram'
+import type { ComponentDrawings } from '@/components/project/WiringDiagram'
 import { readDiagram } from '@/lib/wokwi/diagram'
 
 interface ProjectDraftPanelProps {
@@ -20,6 +21,7 @@ interface ProjectDraftPanelProps {
   saveNotice: string
   currentDiagram: string
   currentCode: string
+  drawings: ComponentDrawings
   onRetryPreview: () => void
   onDraft: () => void
   onUse: (part: 'wiring' | 'code' | 'both') => void
@@ -39,6 +41,7 @@ export function ProjectDraftPanel({
   saveNotice,
   currentDiagram,
   currentCode,
+  drawings,
   onRetryPreview,
   onDraft,
   onUse,
@@ -88,6 +91,7 @@ export function ProjectDraftPanel({
                       {preview.project.parts.map((part) => (
                         <li key={part.ref}>
                           <span className="font-mono">{part.ref}</span> · {part.name} · {part.category || 'no category'} · {part.part_number || 'no part number'} · quantity {part.quantity}
+                          {part.pins && part.pins.length > 0 && <span className="wrap-anywhere"> · pins <span className="font-mono text-[12.5px]">{part.pins.join(', ')}</span></span>}
                         </li>
                       ))}
                     </ul>
@@ -119,7 +123,7 @@ export function ProjectDraftPanel({
               {draft.warnings.length > 0 && <ul className="mt-1 list-disc space-y-0.5 pl-5">{draft.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>}
             </div>
             <div className="grid gap-3 lg:grid-cols-2">
-              <DraftWiringReview current={currentDiagram} proposed={draft.diagram} />
+              <DraftWiringReview current={currentDiagram} proposed={draft.diagram} drawings={drawings} />
               <DraftReview title={`Code · ${draft.filename}`} current={currentCode || 'No current code'} proposed={draft.code} />
             </div>
             <div className="flex flex-wrap gap-2">
@@ -135,7 +139,7 @@ export function ProjectDraftPanel({
   )
 }
 
-function DraftWiringReview({ current, proposed }: { current: string; proposed: string }) {
+function DraftWiringReview({ current, proposed, drawings }: { current: string; proposed: string; drawings: ComponentDrawings }) {
   const currentReading = readDiagram(current)
   const proposedReading = readDiagram(proposed)
   return (
@@ -144,11 +148,11 @@ function DraftWiringReview({ current, proposed }: { current: string; proposed: s
       <div className="mt-2 grid gap-2 sm:grid-cols-2">
         <div className="min-w-0">
           <p className="mb-1 text-[12px] font-semibold text-muted-foreground">Current</p>
-          {currentReading.kind === 'diagram' ? <WiringDiagram diagram={currentReading.diagram} /> : currentReading.kind === 'empty' ? <p className="rounded bg-muted p-2 text-[12px] text-muted-foreground">No current wiring</p> : <pre className="max-h-52 overflow-auto whitespace-pre-wrap break-all rounded bg-muted p-2 font-mono text-[11px]">{current}</pre>}
+          {currentReading.kind === 'diagram' ? <WiringDiagram diagram={currentReading.diagram} drawings={drawings} /> : currentReading.kind === 'empty' ? <p className="rounded bg-muted p-2 text-[12px] text-muted-foreground">No current wiring</p> : <pre className="max-h-52 overflow-auto whitespace-pre-wrap break-all rounded bg-muted p-2 font-mono text-[11px]">{current}</pre>}
         </div>
         <div className="min-w-0">
           <p className="mb-1 text-[12px] font-semibold text-muted-foreground">AI-generated draft</p>
-          {proposedReading.kind === 'diagram' ? <WiringDiagram diagram={proposedReading.diagram} /> : <p className="rounded bg-muted p-2 text-[12px] text-destructive">Draft diagram could not be displayed</p>}
+          {proposedReading.kind === 'diagram' ? <WiringDiagram diagram={proposedReading.diagram} drawings={drawings} /> : <p className="rounded bg-muted p-2 text-[12px] text-destructive">Draft diagram could not be displayed</p>}
         </div>
       </div>
     </section>

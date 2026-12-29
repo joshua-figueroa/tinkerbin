@@ -1,4 +1,4 @@
-.PHONY: dev db-up db-down db-up-local db-down-local generate dev-server dev-web dev-vision test test-go test-web test-vision build-web build
+.PHONY: dev db-up db-down db-up-local db-down-local generate dev-server dev-web dev-vision fritzing-parts test test-go test-web test-vision build-web build
 
 POSTGRES_FORMULA := postgresql@18
 
@@ -58,6 +58,18 @@ dev-web:
 
 dev-vision:
 	cd vision && PYTHONPATH=gen uv run python -m tinkerbin_vision
+
+# Optional: copies Fritzing's part library (about 30 MB to download, 370 MB on disk) so component
+# drawings can be searched on this machine. Run it again to update. The artwork is CC BY-SA 3.0.
+FRITZING_PARTS_DIR := data/fritzing-parts
+
+fritzing-parts:
+	@if [ -d $(FRITZING_PARTS_DIR)/.git ]; then \
+		git -C $(FRITZING_PARTS_DIR) fetch --depth 1 origin HEAD && git -C $(FRITZING_PARTS_DIR) reset -q --hard FETCH_HEAD; \
+	else \
+		git clone --depth 1 https://github.com/fritzing/fritzing-parts.git $(FRITZING_PARTS_DIR); \
+	fi
+	@echo "Fritzing parts are ready in $(FRITZING_PARTS_DIR). Restart the server if it is running."
 
 test-go:
 	go test ./...

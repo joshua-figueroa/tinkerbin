@@ -17,7 +17,7 @@ export const partDrawings: PartDrawing[] = [
   { type: 'wokwi-nano-rp2040-connect', label: 'Arduino Nano RP2040 Connect', matches: /nano rp2040/i },
   { type: 'wokwi-arduino-nano', label: 'Arduino Nano', matches: /arduino nano(?! (33|esp32|every))/i },
   { type: 'wokwi-arduino-uno', label: 'Arduino Uno', matches: /\buno\b(?! r4)/i },
-  { type: 'wokwi-esp32-devkit-v1', label: 'ESP32 DevKit V1', matches: /esp-?32(?![- ]?(s\d|c\d|h\d|p\d|cam))/i },
+  { type: 'wokwi-esp32-devkit-v1', label: 'ESP32 DevKit V1', matches: /^(?!.*(\bnano\b|\bcam\b|expansion|shield|carrier)).*esp-?32(?![- ]?[schp]\d)/i },
   { type: 'wokwi-franzininho', label: 'Franzininho', matches: /franzininho/i },
   { type: 'wokwi-dht22', label: 'DHT22 temperature and humidity sensor', matches: /dht-?22|am2302/i },
   { type: 'wokwi-hc-sr04', label: 'HC-SR04 ultrasonic sensor', matches: /hc-?sr04|ultrasonic/i },
@@ -73,7 +73,9 @@ export const breadboards = [
 /** The drawing that best fits a component, or a labelled box when none clearly does. */
 export function guessDrawing(name: string, partNumber = ''): string {
   // The part number is the surer sign: names are often descriptions.
-  for (const text of [partNumber, name]) {
+  for (const written of [partNumber, name]) {
+    // Shops like to write "ESP32‑CAM" with hyphens that only look like "-".
+    const text = written.replace(/[\u2010-\u2015\u2212]/g, '-')
     const match = text && partDrawings.find((drawing) => drawing.matches.test(text))
     if (match) return match.type
   }

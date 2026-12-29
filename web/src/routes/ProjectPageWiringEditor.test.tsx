@@ -1,9 +1,9 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
-import type { Component, Project } from '@/api/types'
+import type { Component, ComponentDrawing, Project } from '@/api/types'
 import { apiError, json, mockApi } from '@/test/mockApi'
-import { makeComponent, makeProject, makeProjectPart } from '@/test/fixtures'
+import { makeComponent, makeDrawing, makeProject, makeProjectPart } from '@/test/fixtures'
 import { renderWithProviders } from '@/test/renderWithProviders'
 import { ProjectPage } from './ProjectPage'
 
@@ -28,10 +28,11 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-async function openEditor(initial: Project = project, components: Component[] = [makeComponent(), soilSensor]) {
+async function openEditor(initial: Project = project, components: Component[] = [makeComponent(), soilSensor], drawings: ComponentDrawing[] = []) {
   const api = mockApi()
   api.on('GET', projectUrl, json(initial))
   api.on('GET', '/api/components', json({ components }))
+  api.on('GET', '/api/component-drawings', json({ drawings }))
   renderWithProviders(<ProjectPage projectId={project.id} />)
   await userEvent.click(await screen.findByRole('tab', { name: 'Wiring' }))
   await userEvent.click(screen.getByRole('button', { name: 'Edit diagram' }))
@@ -184,4 +185,58 @@ test('a part that could not join the parts list does not go on the diagram', asy
   await userEvent.click(screen.getByRole('button', { name: 'Add to diagram' }))
   expect(await screen.findByText('Something went wrong')).toBeInTheDocument()
   expect(diagram().parts).toHaveLength(2)
+})
+
+test("matching a box to a component shows that component's drawing and its real pins", async () => {
+  const boxed = JSON.stringify({
+    version: 1,
+    parts: [{ id: 'uno', type: 'wokwi-arduino-uno', left: 0, top: 0 }, { id: 'soil', type: 'custom-soil', left: 400, top: 0 }],
+    connections: [['uno:5V', 'soil:VCC', 'red'], ['uno:A0', 'soil:SIG', 'green']],
+  })
+  const drawing = makeDrawing({ component_id: soilSensor.id, pins: [{ name: 'VCC', x: 5, y: 5 }, { name: 'AOUT', x: 15, y: 5 }] })
+  await openEditor(makeProject({ diagram: boxed }), undefined, [drawing])
+  expect(document.querySelector('[data-placeholder-for="custom-soil"]')).not.toBeNull()
+
+  await userEvent.click(await part('soil'))
+  await userEvent.click(await screen.findByRole('combobox', { name: 'Component for soil' }))
+  // Only components with a drawing are worth matching to.
+  expect(screen.queryByRole('option', { name: 'Ultrasonic distance sensor' })).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('option', { name: 'Soil moisture sensor' }))
+
+  expect(diagram().parts[1].attrs).toEqual({ component: soilSensor.id })
+  const picture = document.querySelector('[data-component-drawing]')
+  expect(picture?.tagName).toBe('IMG')
+  expect(picture).toHaveAttribute('src', `/api/components/${soilSensor.id}/drawing/image?v=2026-12-29T10%3A00%3A00Z`)
+  expect(document.querySelector('[data-placeholder-for]')).toBeNull()
+  expect(screen.getByRole('button', { name: 'Pin soil:AOUT' })).toBeInTheDocument()
+  // Wires stay, and one to a pin the part doesn't have says so.
+  expect(diagram().connections).toHaveLength(2)
+  expect(document.querySelector('[data-unknown-pin="SIG"]')).not.toBeNull()
+  expect(document.querySelector('[data-unknown-pin="VCC"]')).toBeNull()
+})
+
+test('a part whose component has a drawing is added with it, unless another drawing is chosen', async () => {
+  await openEditor(undefined, undefined, [makeDrawing()])
+  await choosePart(/Ultrasonic distance sensor/)
+  expect(screen.getByRole('combobox', { name: 'Drawn as' })).toHaveTextContent('Its own drawing')
+  await userEvent.click(screen.getByRole('button', { name: 'Add to diagram' }))
+  expect(diagram().parts[2]).toMatchObject({ type: 'wokwi-hc-sr04', attrs: { component: makeComponent().id } })
+  expect(document.querySelector('[data-component-drawing]')).not.toBeNull()
+  // The Wokwi drawing has a TRIG pin. This one doesn't.
+  expect(screen.queryByRole('button', { name: /Pin hc-sr041:TRIG/ })).not.toBeInTheDocument()
+
+  await choosePart(/Ultrasonic distance sensor/)
+  await userEvent.click(screen.getByRole('combobox', { name: 'Drawn as' }))
+  await userEvent.click(screen.getByRole('option', { name: 'HC-SR04 ultrasonic sensor' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Add to diagram' }))
+  expect(diagram().parts[3].attrs).toEqual({})
+  expect(await screen.findByRole('button', { name: 'Pin hc-sr042:TRIG' })).toBeInTheDocument()
+})
+
+test('a drafted part whose component has no drawing links to where one is chosen', async () => {
+  const boxed = JSON.stringify({ version: 1, parts: [{ id: 'soil', type: 'custom-soil', attrs: { component: soilSensor.id } }], connections: [] })
+  await openEditor(makeProject({ diagram: boxed }))
+  await userEvent.click(await part('soil'))
+  expect(await screen.findByRole('link', { name: 'Choose a drawing for Soil moisture sensor' })).toHaveAttribute('href', `/components/${soilSensor.id}`)
+  expect(screen.getByRole('textbox', { name: 'New pins for soil' })).toBeInTheDocument()
 })
