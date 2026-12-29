@@ -97,6 +97,23 @@ describe('routeWires', () => {
     }
   })
 
+  it.each([
+    ['around the board', end('board', '5V', 160, 200), end('relay', 'VCC', 220, -80), { x: 60, y: 30 }],
+    ['between facing edges', end('board', '7', 160, 5), end('relay', 'VCC', 220, -80), { x: 60, y: 30 }],
+    ['from a side', end('board', 'USB', 280, 100), end('relay', 'VCC', 220, -80), { x: 60, y: -40 }],
+  ])('leaves no loose tails when a part is dragged afterwards (%s)', (_where, from, to, drag) => {
+    const steps = routeWires([{ index: 0, from, to }], new Map([['board', box(0, 0, 280, 205)], ['relay', box(150, -160, 150, 80)]])).get(0) ?? []
+    const points = wirePoints(from.position, { x: to.position.x + drag.x, y: to.position.y + drag.y }, steps)
+    expect(isRightAngled(points)).toBe(true)
+    const headings = legs(points).map(([a, b]) => `${Math.sign(Math.round(b.x - a.x))},${Math.sign(Math.round(b.y - a.y))}`)
+    const turnsBack = headings.slice(1).some((heading, index) => {
+      const [x, y] = heading.split(',').map(Number)
+      const [previousX, previousY] = headings[index].split(',').map(Number)
+      return x * previousX + y * previousY < 0
+    })
+    expect(turnsBack).toBe(false)
+  })
+
   it('starts and ends exactly on the pins', () => {
     const from = end('a', '1', 100, 9.6)
     const to = end('b', '1', 315.5, 200)
@@ -131,6 +148,6 @@ describe('stepsFrom', () => {
     const steps = stepsFrom(points)
     expect(steps.filter((step) => step === '*')).toHaveLength(1)
     for (const step of steps) expect(step).toMatch(/^(\*|[vh]-?[0-9]+(\.[0-9]{1,2})?)$/)
-    expect(steps).toEqual(['v40', 'h72.12', 'v-60', '*', 'h-227.88'])
+    expect(steps).toEqual(['v40', '*', 'h-227.88'])
   })
 })

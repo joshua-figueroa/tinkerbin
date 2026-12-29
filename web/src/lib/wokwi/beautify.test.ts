@@ -116,6 +116,15 @@ describe.each(Object.entries(diagrams))('beautifying %s', (_name, value) => {
 })
 
 describe('beautify', () => {
+  it('takes a wire straight out past the names of unknown pins, not across the pins beside it', () => {
+    const text = JSON.stringify({ parts: [uno, box('led')], connections: [['uno:A1', 'led:A', 'green'], ...['W', 'X', 'Y', 'Z'].map((pin) => [`uno:${pin}`, `led:${pin}`, 'red'])] })
+    const { left, top } = read(text).parts[0]
+    const [wire] = read(beautified(text)).wires
+    const [, next] = wirePoints({ x: left + 198, y: top + 200 }, { x: 0, y: 0 }, wire.instructions)
+    expect(next.x).toBe(left + 198)
+    expect(next.y).toBeGreaterThan(top + 209)
+  })
+
   it('leaves hidden parts and the wires it cannot draw alone', () => {
     const text = JSON.stringify({
       parts: [uno, box('led'), box('ghost', { hide: true, left: 500 })],

@@ -5,7 +5,7 @@ import type { Diagram, DiagramWire } from './diagram'
 import type { Arrangement } from './edit'
 import { boundsOf, placeholderSizeRange, rotatedCorners } from './geometry'
 import type { Box } from './geometry'
-import { footprintOf, pinPoint, placeParts } from './placement'
+import { footprintOf, pinPoint, placeParts, turnedCorners } from './placement'
 import type { PlacedPart, PlacementSources } from './placement'
 import { routeWires } from './route'
 import type { RouteEnd } from './route'
@@ -28,8 +28,11 @@ export function beautify(diagram: Diagram, sources: PlacementSources): Arrangeme
   const items = new Map(placeParts(moved, sources).filter(isVisible).map((item) => [item.part.id, item]))
   const endAt = ({ partId, pin }: DiagramWire['from']): RouteEnd | null => {
     const item = items.get(partId)
-    const position = item && [...item.pins, ...item.unknownPins].find((candidate) => candidate.name === pin)
-    return position ? { partId, pin, position: pinPoint(item, position) } : null
+    if (!item) return null
+    const known = item.pins.find((candidate) => candidate.name === pin)
+    if (known) return { partId, pin, position: pinPoint(item, known), body: boundsOf(turnedCorners(item), [], 0) }
+    const unknown = item.unknownPins.find((candidate) => candidate.name === pin)
+    return unknown ? { partId, pin, position: pinPoint(item, unknown) } : null
   }
   const wires = diagram.wires.flatMap((wire, index) => {
     const from = endAt(wire.from)

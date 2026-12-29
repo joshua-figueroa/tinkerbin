@@ -4,6 +4,8 @@ export interface RouteEnd {
   partId: string
   pin: string
   position: Point
+  /** What the pin sits on, when the part's footprint also covers something else. */
+  body?: Box
 }
 
 export interface WireToRoute {
@@ -74,27 +76,38 @@ export function routeWires(wires: WireToRoute[], footprints: ReadonlyMap<string,
 }
 
 /**
- * Writes corner points as steps that `wirePoints` turns back into the same path. The last leg is
- * written from the target's end, so both ends keep their direction when a part is dragged.
+ * Writes corner points as steps that `wirePoints` turns back into the same path. It joins the two
+ * sides with a horizontal and then a vertical leg, so two such legs near the middle are left out.
+ * Those are the ones that stretch when a part is dragged.
  */
 export function stepsFrom(points: Point[]): string[] {
   const corners = withoutStraightJoins(points)
   if (corners.length <= 2) return []
-  const legs = corners.slice(1).map((to, index) => step(corners[index], to))
-  return [...legs.slice(0, -1), '*', step(corners[corners.length - 1], corners[corners.length - 2])]
+  const legs = corners.slice(1).map((to, index) => ({ from: corners[index], to, across: isAcross(corners[index], to) }))
+  // A box reads its pin's side from the leg that reaches it, so both of these have to be written.
+  if (legs.length === 2) return [step(legs[0].from, legs[0].to), '*', step(legs[1].to, legs[1].from)]
+  const joins = legs.flatMap((leg, index) => leg.across && legs[index + 1]?.across === false ? [index] : [])
+  if (joins.length === 0) return legs.slice(0, -1).map((leg) => step(leg.from, leg.to))
+  const middle = (legs.length - 2) / 2
+  const join = joins.reduce((best, index) => Math.abs(index - middle) < Math.abs(best - middle) ? index : best)
+  const fromSource = legs.slice(0, join).map((leg) => step(leg.from, leg.to))
+  const fromTarget = legs.slice(join + 2).map((leg) => step(leg.to, leg.from))
+  return fromTarget.length > 0 ? [...fromSource, '*', ...fromTarget] : fromSource
+}
+
+function isAcross(from: Point, to: Point): boolean {
+  return Math.abs(to.x - from.x) > Math.abs(to.y - from.y)
 }
 
 function step(from: Point, to: Point): string {
-  const across = to.x - from.x
-  const downwards = to.y - from.y
-  return Math.abs(across) > Math.abs(downwards) ? `h${Number(across.toFixed(2))}` : `v${Number(downwards.toFixed(2))}`
+  return isAcross(from, to) ? `h${Number((to.x - from.x).toFixed(2))}` : `v${Number((to.y - from.y).toFixed(2))}`
 }
 
 function directionOf(from: Point, to: Point): Direction | null {
   const across = to.x - from.x
   const downwards = to.y - from.y
   if (Math.max(Math.abs(across), Math.abs(downwards)) < 0.01) return null
-  if (Math.abs(across) > Math.abs(downwards)) return across > 0 ? right : left
+  if (isAcross(from, to)) return across > 0 ? right : left
   return downwards > 0 ? down : up
 }
 
@@ -113,11 +126,12 @@ function withoutStraightJoins(points: Point[]): Point[] {
 function exitFrom(end: RouteEnd, footprints: ReadonlyMap<string, Box>): Exit {
   const pin = end.position
   const box = footprints.get(end.partId) ?? { left: pin.x, top: pin.y, width: 0, height: 0 }
+  const body = end.body ?? box
   const exits: [number, Direction, Point][] = [
-    [Math.abs(pin.y - box.top), up, { x: pin.x, y: box.top - clearance }],
-    [Math.abs(box.top + box.height - pin.y), down, { x: pin.x, y: box.top + box.height + clearance }],
-    [Math.abs(pin.x - box.left), left, { x: box.left - clearance, y: pin.y }],
-    [Math.abs(box.left + box.width - pin.x), right, { x: box.left + box.width + clearance, y: pin.y }],
+    [Math.abs(pin.y - body.top), up, { x: pin.x, y: box.top - clearance }],
+    [Math.abs(body.top + body.height - pin.y), down, { x: pin.x, y: box.top + box.height + clearance }],
+    [Math.abs(pin.x - body.left), left, { x: box.left - clearance, y: pin.y }],
+    [Math.abs(body.left + body.width - pin.x), right, { x: box.left + box.width + clearance, y: pin.y }],
   ]
   const [, direction, clear] = exits.reduce((nearest, exit) => exit[0] < nearest[0] ? exit : nearest)
   return { pin, clear, direction }
@@ -236,8 +250,7 @@ function costsOfOthers(xs: number[], ys: number[], others: Leg[]): { across: Flo
   const across = new Float64Array(xs.length * ys.length)
   const downwards = new Float64Array(xs.length * ys.length)
   for (const leg of others) {
-    const isAcross = Math.abs(leg.from.x - leg.to.x) > Math.abs(leg.from.y - leg.to.y)
-    if (isAcross) addCosts(xs, ys, leg.from.x, leg.to.x, leg.from.y, across, downwards, (along, over) => over * xs.length + along)
+    if (isAcross(leg.from, leg.to)) addCosts(xs, ys, leg.from.x, leg.to.x, leg.from.y, across, downwards, (along, over) => over * xs.length + along)
     else addCosts(ys, xs, leg.from.y, leg.to.y, leg.from.x, downwards, across, (along, over) => along * xs.length + over)
   }
   return { across, downwards }
