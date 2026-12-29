@@ -156,15 +156,26 @@ The exact colours, type, copy and breakpoints are in `docs/superpowers/specs/202
 
 ## Commit conventions
 
-Short, imperative mood, prefixed with scope:
+[Commitizen](https://commitizen-tools.github.io/commitizen/) style (Conventional Commits): `type(scope): subject`. Keep the subject short, in the imperative mood and lower case, with no full stop.
 
-- `server: …` Go server changes
-- `web: …` web UI changes
-- `vision: …` Python vision service changes
-- `proto: …` contract changes
-- `feat: …` / `fix: …` / `ui: …` / `docs: …` / `chore: …` for cross-cutting work
+**Types**
 
-Examples: `server: add component quantity adjustment endpoint`, `web: inventory list with fuzzy search`, `chore: add docker compose for postgres`.
+- `feat`: a new feature
+- `fix`: a bug fix
+- `docs`: documentation only
+- `style`: formatting that doesn't change behaviour (a visual change to the UI is `feat` or `fix`)
+- `refactor`: a code change that neither fixes a bug nor adds a feature
+- `perf`: a performance improvement
+- `test`: adding or correcting tests
+- `build`: dependencies, Docker or the Makefile
+- `ci`: GitHub Actions
+- `chore`: anything else that doesn't touch the app's code
+
+**Scopes:** `server`, `web`, `vision`, `proto`. Leave the scope out for cross-cutting work.
+
+Mark a breaking change with `!` before the colon and explain it in a `BREAKING CHANGE:` footer.
+
+Examples: `feat(server): add component quantity adjustment endpoint`, `fix(web): keep unsaved text when a refresh fails`, `build: add docker compose for postgres`.
 
 Don't commit without the user's go-ahead unless they've explicitly said you can. Never add a `Co-Authored-By: Claude` trailer.
 
