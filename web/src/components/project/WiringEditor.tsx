@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { listComponents } from '@/api/client'
 import type { Project } from '@/api/types'
+import { LoadingStatus } from '@/components/LoadingStatus'
 import { AddDiagramPartForm } from '@/components/project/AddDiagramPartForm'
 import type { ChosenPart } from '@/components/project/AddDiagramPartForm'
 import { WiringDiagram } from '@/components/project/WiringDiagram'
@@ -52,6 +53,8 @@ export function WiringEditor({ project, drawings, text, diagram, disabled, onCha
   const [storedHistory, setHistory] = useState<EditHistory>({ current: text, past: [], future: [] })
   const [sources, setSources] = useState<PlacementSources | null>(null)
   const [fitRequest, setFitRequest] = useState(0)
+  const [buildRequest, setBuildRequest] = useState(0)
+  const [building, setBuilding] = useState(false)
   const [beautifyNote, setBeautifyNote] = useState<{ about: string; message: string } | null>(null)
   const contentBounds = useRef<Box | null>(null)
   const editor = useRef<HTMLDivElement>(null)
@@ -94,6 +97,7 @@ export function WiringEditor({ project, drawings, text, diagram, disabled, onCha
     apply(edited)
     clearPicked()
     setFitRequest((request) => request + 1)
+    if (edited !== text) setBuildRequest((request) => request + 1)
     setBeautifyNote({
       about: edited,
       message: edited === text ? 'The diagram already looks its best.' : 'Beautified. Every wire is still in the same pins, and Undo puts it all back.',
@@ -167,7 +171,7 @@ export function WiringEditor({ project, drawings, text, diagram, disabled, onCha
         <Button type="button" disabled={disabled || adding} onClick={() => setAdding(true)}>Add part</Button>
         <Button type="button" variant="outline" size="icon" aria-label="Undo" disabled={disabled || history.past.length === 0} onClick={undo}><Undo2Icon /></Button>
         <Button type="button" variant="outline" size="icon" aria-label="Redo" disabled={disabled || history.future.length === 0} onClick={redo}><Redo2Icon /></Button>
-        <Button type="button" variant="outline" disabled={disabled || !sources || diagram.parts.filter((part) => !part.hidden).length < 2} onClick={beautifyDiagram}>
+        <Button type="button" variant="outline" disabled={disabled || building || !sources || diagram.parts.filter((part) => !part.hidden).length < 2} onClick={beautifyDiagram}>
           <BrushCleaningIcon /> Beautify
         </Button>
       </div>
@@ -201,6 +205,8 @@ export function WiringEditor({ project, drawings, text, diagram, disabled, onCha
             onRecolour={(colour) => apply(recolourWire(text, selection.index, colour))}
             onRemove={removeSelected}
           />
+        ) : building ? (
+          <LoadingStatus size="inline" label="Beautifying…" className="text-muted-foreground" />
         ) : beautifyNote?.about === text ? (
           <p className="text-muted-foreground">{beautifyNote.message}</p>
         ) : (
@@ -218,6 +224,8 @@ export function WiringEditor({ project, drawings, text, diagram, disabled, onCha
           onContentBounds: (bounds) => { contentBounds.current = bounds },
           onSources: setSources,
           fitRequest,
+          buildRequest,
+          onBuilding: setBuilding,
           onSelect: (next) => {
             setSelection(next)
             // Choosing a part keeps the wire going, so the keyboard can reach that part's pins.

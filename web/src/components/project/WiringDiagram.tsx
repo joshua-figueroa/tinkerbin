@@ -31,6 +31,9 @@ export interface DiagramEditing {
   onSources: (sources: PlacementSources | null) => void
   /** Shows the whole diagram again whenever it changes. */
   fitRequest: number
+  /** Plays the parts moving into place and the wires being drawn whenever it changes. */
+  buildRequest: number
+  onBuilding: (building: boolean) => void
   onSelect: (selection: DiagramSelection | null) => void
   onChoosePin: (end: WireEnd) => void
   onMovePart: (partId: string, position: { left: number; top: number }) => void
@@ -58,6 +61,9 @@ interface PartDrag {
 }
 
 const diagramMargin = 24
+const partsSettleMilliseconds = 650
+const wiresDrawMilliseconds = 450
+const wiresStaggerMilliseconds = 400
 const gridSpacing = 20
 const strongGridSpacing = 100
 const closestGridLinesPixels = 8
@@ -89,6 +95,22 @@ export function WiringDiagram({ diagram: savedDiagram, drawings = noDrawings, ed
   const frame = useRef<HTMLDivElement>(null)
   const [drag, setDrag] = useState<PartDrag | null>(null)
   const [pointer, setPointer] = useState<Point | null>(null)
+  const buildRequest = editing?.buildRequest ?? 0
+  const [seenBuildRequest, setSeenBuildRequest] = useState(buildRequest)
+  const [storedBuilding, setBuilding] = useState<'parts' | 'wires' | null>(null)
+  let building = storedBuilding
+  // Set while rendering, so the first frame with the new positions already has the transitions on.
+  if (seenBuildRequest !== buildRequest) {
+    setSeenBuildRequest(buildRequest)
+    building = prefersLessMotion() ? null : 'parts'
+    setBuilding(building)
+  }
+  useEffect(() => {
+    if (building === null) return
+    const [next, wait] = building === 'parts' ? (['wires', partsSettleMilliseconds] as const) : ([null, wiresDrawMilliseconds + wiresStaggerMilliseconds] as const)
+    const timer = setTimeout(() => setBuilding(next), wait)
+    return () => clearTimeout(timer)
+  }, [building, buildRequest])
 
   // A part being dragged is drawn where the pointer has it. The text changes once, on release.
   const diagram = useMemo<Diagram>(() => drag === null ? savedDiagram : {
@@ -171,6 +193,7 @@ export function WiringDiagram({ diagram: savedDiagram, drawings = noDrawings, ed
   useEffect(() => {
     editing?.onContentBounds(boundsWithoutMargin(bounds, diagramMargin))
     editing?.onSources(allReady ? sources : null)
+    editing?.onBuilding(building !== null)
   })
 
   function startDrag(event: PointerEvent<HTMLButtonElement>, partId: string) {
@@ -224,7 +247,11 @@ export function WiringDiagram({ diagram: savedDiagram, drawings = noDrawings, ed
       <div
         ref={frame}
         // Not overflow-hidden while editing: browsers scroll that to reach whatever has the focus.
-        className={cn('drawing-paper relative rounded-md border border-border bg-card', editing ? 'h-[clamp(280px,55dvh,560px)] overflow-clip' : 'overflow-hidden')}
+        className={cn(
+          'drawing-paper relative rounded-md border border-border bg-card',
+          editing ? 'h-[clamp(280px,55dvh,560px)] overflow-clip' : 'overflow-hidden',
+          building === 'parts' && `${settling} transition-[background-position,background-size]`,
+        )}
         role={library === 'loading' ? undefined : editing ? 'group' : 'img'}
         aria-label={library === 'loading' ? undefined : editing ? `Editing: ${summary}` : summary}
         style={editing ? gridLines(view) : { height: library === 'loading' ? 120 : bounds.height * view.scale }}
@@ -235,8 +262,13 @@ export function WiringDiagram({ diagram: savedDiagram, drawings = noDrawings, ed
           <div
             // Parts can react to clicks and keys in a simulator. Here they are a picture.
             inert={!editing}
-            className={cn('relative h-full', editing ? 'cursor-grab touch-none overflow-clip select-none active:cursor-grabbing' : 'overflow-hidden')}
+            className={cn(
+              'relative h-full',
+              editing ? 'cursor-grab touch-none overflow-clip select-none active:cursor-grabbing' : 'overflow-hidden',
+              building && 'pointer-events-none',
+            )}
             data-canvas
+            data-building={building ?? undefined}
             {...(editing && {
               ...canvasView.pointerHandlers,
               onPointerMove: (event: PointerEvent<HTMLDivElement>) => { canvasView.pointerHandlers.onPointerMove(event); trackPointer(event) },
@@ -247,13 +279,13 @@ export function WiringDiagram({ diagram: savedDiagram, drawings = noDrawings, ed
             })}
           >
             <div
-              className="relative origin-top-left"
+              className={cn('relative origin-top-left', building === 'parts' && `${settling} transition-transform`)}
               style={{ width: bounds.width, height: bounds.height, transform: `translate(${view.x + bounds.left * view.scale}px, ${view.y + bounds.top * view.scale}px) scale(${view.scale})` }}
             >
               {placed.map((item) => (
                 <div
                   key={measurementKey(item.part)}
-                  className="absolute w-max leading-none"
+                  className={cn('absolute w-max leading-none', building === 'parts' && `${settling} transition-[left,top]`)}
                   data-part-id={item.part.id}
                   style={{
                     left: item.part.left - bounds.left,
@@ -320,7 +352,7 @@ export function WiringDiagram({ diagram: savedDiagram, drawings = noDrawings, ed
               ))}
               <svg
                 // The loose end of a new wire can be outside the SVG.
-                className="pointer-events-none absolute top-0 left-0 overflow-visible"
+                className={cn('pointer-events-none absolute top-0 left-0 overflow-visible', building === 'parts' && 'invisible')}
                 width={bounds.width}
                 height={bounds.height}
                 viewBox={`${bounds.left} ${bounds.top} ${bounds.width} ${bounds.height}`}
@@ -328,14 +360,27 @@ export function WiringDiagram({ diagram: savedDiagram, drawings = noDrawings, ed
                 {routes.map((route, index) => {
                   if (!route.points) return null
                   const points = route.points.map((point) => `${point.x},${point.y}`).join(' ')
+                  // Makes the dash of 1 as long as the line, whatever its real length.
+                  const drawnIn = building === 'wires' ? { pathLength: 1 } : undefined
                   return (
-                    <g key={index} data-wire={`${endLabel(route.wire.from)} ${endLabel(route.wire.to)}`} fill="none" strokeLinejoin="round" strokeLinecap="round">
+                    <g
+                      key={index}
+                      data-wire={`${endLabel(route.wire.from)} ${endLabel(route.wire.to)}`}
+                      fill="none"
+                      strokeLinejoin="round"
+                      strokeLinecap="round"
+                      {...(building === 'wires' && {
+                        className: 'animate-draw-wire',
+                        strokeDasharray: 1,
+                        style: { animationDelay: `${Math.round((index / routes.length) * wiresStaggerMilliseconds)}ms` },
+                      })}
+                    >
                       {editing?.selection?.kind === 'wire' && editing.selection.index === index && (
                         <polyline points={points} className="stroke-primary" strokeOpacity={0.4} strokeWidth={9} />
                       )}
                       {/* A darker edge keeps pale wires visible on the paper background. */}
-                      <polyline points={points} stroke="rgb(0 0 0 / 0.35)" strokeWidth={3.5} />
-                      <polyline points={points} stroke={wireColour(route.wire.colour)} strokeWidth={2} />
+                      <polyline points={points} stroke="rgb(0 0 0 / 0.35)" strokeWidth={3.5} {...drawnIn} />
+                      <polyline points={points} stroke={wireColour(route.wire.colour)} strokeWidth={2} {...drawnIn} />
                       {editing && (
                         // Wider than the wire, so it can be hit. The keyboard's way in is the list of connections.
                         <polyline
@@ -363,7 +408,7 @@ export function WiringDiagram({ diagram: savedDiagram, drawings = noDrawings, ed
                   />
                 )}
               </svg>
-              {editing && placed.filter((item) => item.ready && !item.part.hidden).map((item) => (
+              {editing && !building && placed.filter((item) => item.ready && !item.part.hidden).map((item) => (
                 <PinButtons
                   key={item.part.id}
                   partId={item.part.id}
@@ -395,6 +440,14 @@ export function WiringDiagram({ diagram: savedDiagram, drawings = noDrawings, ed
       <ConnectionList wires={diagram.wires} partIds={new Set(diagram.parts.map((part) => part.id))} editing={editing} />
     </div>
   )
+}
+
+// The same length as partsSettleMilliseconds, and the wire animation in index.css as wiresDrawMilliseconds.
+const settling = 'duration-[650ms] ease-in-out'
+
+function prefersLessMotion(): boolean {
+  // The test environment has no matchMedia.
+  return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
 function isSelectedPart(editing: DiagramEditing, partId: string): boolean {

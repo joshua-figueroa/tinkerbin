@@ -360,7 +360,7 @@ function wireEnds() {
 test('Beautify arranges the diagram, keeps every wire in its pins and is one step to undo', async () => {
   await openEditor({ ...project, diagram: crowdedDiagram })
   await userEvent.click(screen.getByRole('button', { name: 'Beautify' }))
-  expect(screen.getByText('Beautified. Every wire is still in the same pins, and Undo puts it all back.')).toBeInTheDocument()
+  expect(await screen.findByText('Beautified. Every wire is still in the same pins, and Undo puts it all back.', {}, { timeout: 3000 })).toBeInTheDocument()
   expect(new Set(diagram().parts.map(({ left, top }) => `${left},${top}`)).size).toBe(3)
   expect(wireEnds()).toEqual([['hub:1', 'lamp:A', 'red'], ['fan:B', 'hub:2', 'blue']])
   expect(diagram().connections[0][3]).not.toEqual(['v10', '*', 'h-5'])
@@ -375,6 +375,7 @@ test('Beautify on a finished diagram adds nothing to undo', async () => {
   await openEditor({ ...project, diagram: crowdedDiagram })
   await userEvent.click(screen.getByRole('button', { name: 'Beautify' }))
   const finished = (screen.getByLabelText('diagram.json') as HTMLTextAreaElement).value
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Beautify' })).toBeEnabled(), { timeout: 3000 })
   await userEvent.click(screen.getByRole('button', { name: 'Beautify' }))
   expect(screen.getByLabelText('diagram.json')).toHaveValue(finished)
   expect(screen.getByText('The diagram already looks its best.')).toBeInTheDocument()
@@ -395,4 +396,33 @@ test('Beautify needs two parts that are not hidden', async () => {
   await openEditor({ ...project, diagram: JSON.stringify({ version: 1, parts: [{ id: 'a', type: 'box-a' }, { id: 'b', type: 'box-b', hide: true }], connections: [] }) })
   await part('a')
   expect(screen.getByRole('button', { name: 'Beautify' })).toBeDisabled()
+})
+
+test('Beautify builds the diagram up for a moment: parts first, then wires', async () => {
+  await openEditor({ ...project, diagram: crowdedDiagram })
+  const canvas = () => screen.getByRole('dialog').querySelector('[data-canvas]')
+  await userEvent.click(screen.getByRole('button', { name: 'Beautify' }))
+  expect(canvas()).toHaveAttribute('data-building', 'parts')
+  expect((await screen.findByText('Beautifying…')).closest('[role="status"]')).not.toBeNull()
+  expect(screen.getByRole('button', { name: 'Beautify' })).toBeDisabled()
+  expect(screen.queryByText(/^Beautified/)).not.toBeInTheDocument()
+  await waitFor(() => expect(canvas()).toHaveAttribute('data-building', 'wires'), { timeout: 2000 })
+  // A dash as long as the line, which the animation slides into view.
+  for (const line of canvas()?.querySelectorAll('[data-wire] polyline:not([data-pickable])') ?? []) expect(line).toHaveAttribute('pathLength', '1')
+  expect(canvas()?.querySelectorAll('[data-wire] polyline:not([data-pickable])').length).toBeGreaterThan(0)
+  await waitFor(() => expect(canvas()).not.toHaveAttribute('data-building'), { timeout: 2000 })
+  expect(await screen.findByText(/^Beautified/)).toBeInTheDocument()
+  expect(screen.queryByText('Beautifying…')).not.toBeInTheDocument()
+
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Beautify' })).toBeEnabled())
+  await userEvent.click(screen.getByRole('button', { name: 'Beautify' }))
+  expect(canvas()).not.toHaveAttribute('data-building')
+})
+
+test('Beautify does not animate for someone who asked for less motion', async () => {
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('prefers-reduced-motion') }))
+  await openEditor({ ...project, diagram: crowdedDiagram })
+  await userEvent.click(screen.getByRole('button', { name: 'Beautify' }))
+  expect(screen.getByText(/^Beautified/)).toBeInTheDocument()
+  expect(screen.getByRole('dialog').querySelector('[data-canvas]')).not.toHaveAttribute('data-building')
 })
