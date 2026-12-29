@@ -146,6 +146,10 @@ export function recolourWire(text: string, wireIndex: number, colour: string): s
 const groundPin = /^(gnd|vss)(\.|$)/i
 const powerPin = /^(vcc|vdd|vin|v\+|5v|3v3|3\.3v)(\.|$)/i
 
+export function isSupplyPin(pin: string): boolean {
+  return groundPin.test(pin) || powerPin.test(pin)
+}
+
 /** Black for ground and red for power, as on a real bench. Green for everything else. */
 export function colourForWire(from: WireEnd, to: WireEnd): string {
   if (groundPin.test(from.pin) || groundPin.test(to.pin)) return 'black'
