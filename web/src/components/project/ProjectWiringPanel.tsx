@@ -1,9 +1,11 @@
 import { useMemo, useState } from 'react'
 import { diagramProblemsFrom } from '@/api/client'
 import type { DiagramProblem } from '@/api/client'
+import type { Project } from '@/api/types'
 import { AiDraftNote } from '@/components/project/AiDraftNote'
 import { CopyAndDownloadButtons } from '@/components/project/CopyAndDownloadButtons'
 import { WiringDiagram } from '@/components/project/WiringDiagram'
+import { WiringEditor } from '@/components/project/WiringEditor'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
@@ -11,6 +13,7 @@ import { errorMessage } from '@/lib/projectLabels'
 import { emptyDiagramText, readDiagram } from '@/lib/wokwi/diagram'
 
 interface ProjectWiringPanelProps {
+  project: Project
   /** The text in the editor: the saved diagram, or the unsaved draft. Empty when there is no diagram. */
   value: string
   /** True when the project has a saved diagram, whatever is in the editor. */
@@ -21,13 +24,16 @@ interface ProjectWiringPanelProps {
   onChange: (text: string) => void
   onDiscard: () => void
   onSave: () => Promise<void>
+  /** Runs one write with the project's current version. Resolves to nothing if the version was stale. */
+  write: (request: (version: number) => Promise<Project>) => Promise<Project | undefined>
 }
 
 /** The wiring diagram and its diagram.json text. The page owns the draft so it survives switching tabs. */
-export function ProjectWiringPanel({ value, hasSavedDiagram, hasUnsavedChanges, fromAiDraft, disabled, onChange, onDiscard, onSave }: ProjectWiringPanelProps) {
+export function ProjectWiringPanel({ project, value, hasSavedDiagram, hasUnsavedChanges, fromAiDraft, disabled, onChange, onDiscard, onSave, write }: ProjectWiringPanelProps) {
   const [error, setError] = useState('')
   const [problems, setProblems] = useState<DiagramProblem[]>([])
   const [justSaved, setJustSaved] = useState(false)
+  const [editing, setEditing] = useState(false)
   const reading = useMemo(() => readDiagram(value), [value])
   const syntaxError = reading.kind === 'syntax-error' ? reading.error : null
   const removing = reading.kind === 'empty' && hasSavedDiagram
@@ -53,7 +59,26 @@ export function ProjectWiringPanel({ value, hasSavedDiagram, hasUnsavedChanges, 
     <div className="space-y-4">
       {fromAiDraft && hasSavedDiagram && <AiDraftNote what="wiring" />}
 
-      {reading.kind === 'diagram' && <WiringDiagram diagram={reading.diagram} />}
+      {reading.kind === 'diagram' && (
+        <div className="space-y-2.5">
+          {editing ? (
+            <WiringEditor
+              project={project}
+              text={value}
+              diagram={reading.diagram}
+              disabled={disabled}
+              onChange={(text) => { clearMessages(); onChange(text) }}
+              onDone={() => setEditing(false)}
+              write={write}
+            />
+          ) : (
+            <>
+              <Button type="button" variant="outline" onClick={() => setEditing(true)}>Edit diagram</Button>
+              <WiringDiagram diagram={reading.diagram} />
+            </>
+          )}
+        </div>
+      )}
       {reading.kind === 'empty' && (
         <div className="rounded-md border border-border bg-card p-4">
           <p className="font-semibold">No wiring diagram yet</p>

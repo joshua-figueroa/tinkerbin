@@ -4,7 +4,7 @@ A self-hosted inventory for your electronics parts. It keeps track of what you o
 
 - **Components:** quantities, storage locations, specs and fuzzy search.
 - **Ideas:** AI project suggestions that use the parts you have, plus up to two you'd need to buy.
-- **Projects:** a parts list that takes from and returns to your stock, a [Wokwi](https://wokwi.com) wiring diagram, code and notes.
+- **Projects:** a parts list that takes from and returns to your stock, a [Wokwi](https://wokwi.com) wiring diagram you can rearrange and add parts to on a canvas, code and notes.
 
 Planned: adding parts from a photo, a bench camera, voice, and a dashboard for finished builds. The Python service in `vision/` is a placeholder for the camera and voice work.
 

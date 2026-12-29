@@ -1,0 +1,83 @@
+import { describe, expect, it, test } from 'vitest'
+import { readDiagram } from './diagram'
+import type { Diagram } from './diagram'
+import { addPart, addPinNames, addWire, colourForWire, movePart, recolourWire, removePart, removeWire, rotatePart } from './edit'
+
+const text = JSON.stringify({
+  version: 1,
+  author: 'Someone',
+  serialMonitor: { display: 'auto' },
+  parts: [
+    { id: 'uno', type: 'wokwi-arduino-uno', left: 0, top: 0, locked: true },
+    { id: 'led1', type: 'wokwi-led', left: 300, top: 0, rotate: 270, attrs: { color: 'red' } },
+  ],
+  connections: [['broken'], ['uno:13', 'led1:A', 'green', ['v10']], ['uno:GND.1', 'led1:C', 'black']],
+})
+
+function read(edited: string): Diagram {
+  const reading = readDiagram(edited)
+  if (reading.kind !== 'diagram') throw new Error('The edit did not leave a readable diagram')
+  return reading.diagram
+}
+
+describe('diagram edits', () => {
+  it('moves a part to whole pixels and keeps everything it does not understand', () => {
+    const document = JSON.parse(movePart(text, 'uno', { left: 12.6, top: -4.2 })) as Record<string, unknown>
+    expect(document).toMatchObject({ version: 1, author: 'Someone', serialMonitor: { display: 'auto' } })
+    expect(document.parts).toMatchObject([{ id: 'uno', left: 13, top: -4, locked: true }, { id: 'led1' }])
+    expect(document.connections).toHaveLength(3)
+  })
+
+  it('writes one line for each part and connection', () => {
+    const lines = movePart(text, 'uno', { left: 1, top: 1 }).split('\n')
+    expect(lines.filter((line) => line.startsWith('    {"id"'))).toHaveLength(2)
+    expect(lines).toContain('    ["uno:13","led1:A","green",["v10"]],')
+  })
+
+  it('turns a part a quarter turn and wraps at a full turn', () => {
+    expect(read(rotatePart(text, 'uno')).parts[0].rotate).toBe(90)
+    expect(read(rotatePart(text, 'led1')).parts[1].rotate).toBe(0)
+  })
+
+  it('removes a part with its wires', () => {
+    const diagram = read(removePart(text, 'led1'))
+    expect(diagram.parts.map((part) => part.id)).toEqual(['uno'])
+    expect(diagram.wires).toEqual([])
+  })
+
+  it('adds a part under the first free ID', () => {
+    const added = addPart(text, { type: 'wokwi-led', left: 10.4, top: 20, attrs: { color: 'blue' } })
+    expect(added.id).toBe('led2')
+    expect(read(added.text).parts[2]).toMatchObject({ id: 'led2', type: 'wokwi-led', left: 10, top: 20, attrs: { color: 'blue' } })
+  })
+
+  it('adds pins to a part without repeating any', () => {
+    const once = addPinNames(text, 'uno', ['VCC', 'OUT'])
+    expect(read(addPinNames(once, 'uno', ['OUT', 'GND'])).parts[0].attrs.pinNames).toBe('VCC,OUT,GND')
+  })
+
+  it('adds a wire once, whichever way round it is drawn', () => {
+    const from = { partId: 'uno', pin: '5V' }
+    const to = { partId: 'led1', pin: 'A' }
+    const once = addWire(text, from, to)
+    expect(read(once).wires.at(-1)).toEqual({ from, to, colour: 'red', instructions: [] })
+    expect(addWire(once, to, from)).toBe(once)
+    expect(addWire(text, from, from)).toBe(text)
+  })
+
+  it('counts wires the way the drawing does, past entries that cannot be read', () => {
+    expect(read(recolourWire(text, 0, 'blue')).wires.map((wire) => wire.colour)).toEqual(['blue', 'black'])
+    const removed = removeWire(text, 0)
+    expect(read(removed).wires.map((wire) => wire.colour)).toEqual(['black'])
+    expect((JSON.parse(removed) as { connections: unknown[] }).connections[0]).toEqual(['broken'])
+  })
+})
+
+test.each([
+  ['GND.1', 'C', 'black'],
+  ['5V', 'VCC', 'red'],
+  ['VCC', 'GND', 'black'],
+  ['13', 'A', 'green'],
+])('a wire from %s to %s starts %s', (from, to, colour) => {
+  expect(colourForWire({ partId: 'a', pin: from }, { partId: 'b', pin: to })).toBe(colour)
+})

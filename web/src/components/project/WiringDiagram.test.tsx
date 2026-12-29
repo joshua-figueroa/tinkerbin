@@ -91,5 +91,5 @@ test('lists every connection as text, including ones that cannot be drawn', asyn
 test('says when a diagram has no wires', async () => {
   render(<WiringDiagram diagram={{ parts: [], wires: [] }} />)
   expect(screen.getByText('No wires yet.')).toBeInTheDocument()
-  expect(screen.getByRole('img', { name: 'Wiring diagram with 0 parts and 0 wires' })).toBeInTheDocument()
+  expect(await screen.findByRole('img', { name: 'Wiring diagram with 0 parts and 0 wires' })).toBeInTheDocument()
 })

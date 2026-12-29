@@ -1,0 +1,187 @@
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, expect, test, vi } from 'vitest'
+import type { Component, Project } from '@/api/types'
+import { apiError, json, mockApi } from '@/test/mockApi'
+import { makeComponent, makeProject, makeProjectPart } from '@/test/fixtures'
+import { renderWithProviders } from '@/test/renderWithProviders'
+import { ProjectPage } from './ProjectPage'
+
+interface SavedDiagram {
+  parts: { id: string; type: string; left: number; top: number; rotate?: number; attrs?: Record<string, string> }[]
+  connections: [string, string, string, string[]?][]
+}
+
+const savedDiagram = JSON.stringify({
+  version: 1,
+  author: 'Tinkerbin AI draft',
+  editor: 'tinkerbin',
+  parts: [{ id: 'uno', type: 'wokwi-arduino-uno', left: 0, top: 0 }, { id: 'led1', type: 'wokwi-led', left: 300, top: 0 }],
+  connections: [['uno:13', 'led1:A', 'green']],
+})
+const soilSensor = makeComponent({ id: '55555555-5555-4555-8555-555555555555', name: 'Soil moisture sensor', part_number: 'SEN0193', quantity: 4 })
+const project = makeProject({ diagram: savedDiagram, wiring_from_ai_draft: true })
+const projectUrl = `/api/projects/${project.id}`
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+async function openEditor(initial: Project = project, components: Component[] = [makeComponent(), soilSensor]) {
+  const api = mockApi()
+  api.on('GET', projectUrl, json(initial))
+  api.on('GET', '/api/components', json({ components }))
+  renderWithProviders(<ProjectPage projectId={project.id} />)
+  await userEvent.click(await screen.findByRole('tab', { name: 'Wiring' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Edit diagram' }))
+  await screen.findByRole('group', { name: /^Editing: Wiring diagram/ })
+  return api
+}
+
+function diagram(): SavedDiagram {
+  return JSON.parse((screen.getByRole('textbox', { name: 'diagram.json' }) as HTMLTextAreaElement).value) as SavedDiagram
+}
+
+function part(id: string) {
+  return screen.findByRole('button', { name: new RegExp(`^${id}, `) })
+}
+
+async function drag(id: string, by: { x: number; y: number }) {
+  const button = await part(id)
+  fireEvent.pointerDown(button, { pointerId: 1, button: 0, clientX: 100, clientY: 100 })
+  fireEvent.pointerMove(button, { pointerId: 1, clientX: 100 + by.x, clientY: 100 + by.y })
+  fireEvent.pointerUp(button, { pointerId: 1, clientX: 100 + by.x, clientY: 100 + by.y })
+  fireEvent.click(button)
+}
+
+async function choosePart(name: RegExp) {
+  await userEvent.click(screen.getByRole('button', { name: 'Add part' }))
+  await userEvent.click(screen.getByRole('combobox', { name: 'Part' }))
+  await userEvent.click(await screen.findByRole('option', { name }))
+}
+
+test('dragging a part moves it once, can be undone and redone, and saves as the same AI-drafted wiring', async () => {
+  const api = await openEditor()
+  await drag('led1', { x: 40, y: -25 })
+  expect(diagram().parts[1]).toMatchObject({ id: 'led1', left: 340, top: -25 })
+  expect(diagram().connections).toEqual([['uno:13', 'led1:A', 'green']])
+
+  await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+  expect(diagram().parts[1]).toMatchObject({ left: 300, top: 0 })
+  expect(screen.getByRole('button', { name: 'Save wiring' })).toBeDisabled()
+  await userEvent.click(screen.getByRole('button', { name: 'Redo' }))
+  expect(diagram().parts[1]).toMatchObject({ left: 340, top: -25 })
+
+  const edited = (screen.getByRole('textbox', { name: 'diagram.json' }) as HTMLTextAreaElement).value
+  api.on('PUT', `${projectUrl}/diagram`, json(makeProject({ diagram: edited, version: 4, wiring_from_ai_draft: true })))
+  await userEvent.click(screen.getByRole('button', { name: 'Save wiring' }))
+  expect(await screen.findByText('Wiring saved')).toBeInTheDocument()
+  expect(api.calls('PUT', `${projectUrl}/diagram`)[0].body).toEqual({ diagram: edited, from_ai_draft: true, version: 3 })
+})
+
+test('a press that barely moves selects the part instead of moving it', async () => {
+  await openEditor()
+  await drag('led1', { x: 2, y: 1 })
+  expect(diagram().parts[1]).toMatchObject({ left: 300, top: 0 })
+  expect(await part('led1')).toHaveAttribute('aria-pressed', 'true')
+  expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled()
+})
+
+test('the keyboard moves, turns and removes a part', async () => {
+  await openEditor()
+  ;(await part('led1')).focus()
+  await userEvent.keyboard('{ArrowRight}{Shift>}{ArrowDown}{/Shift}r')
+  expect(diagram().parts[1]).toMatchObject({ left: 310, top: 1, rotate: 90 })
+  await userEvent.keyboard('{Delete}')
+  expect(diagram().parts.map(({ id }) => id)).toEqual(['uno'])
+  expect(diagram().connections).toEqual([])
+  await userEvent.keyboard('{Control>}z{/Control}')
+  expect(diagram().parts).toHaveLength(2)
+  expect(diagram().connections).toHaveLength(1)
+})
+
+test('choosing two pins joins them, and the new wire can be recoloured and removed', async () => {
+  await openEditor()
+  await userEvent.click(await screen.findByRole('button', { name: 'Pin uno:GND.1' }))
+  expect(screen.getByText(/Wiring from/)).toHaveTextContent('Wiring from uno:GND.1. Choose the pin to connect it to.')
+  await userEvent.click(screen.getByRole('button', { name: 'Pin led1:C' }))
+  expect(diagram().connections[1]).toEqual(['uno:GND.1', 'led1:C', 'black', []])
+
+  const colours = screen.getByRole('group', { name: 'Wire colour' })
+  expect(within(colours).getByRole('button', { name: 'black' })).toHaveAttribute('aria-pressed', 'true')
+  await userEvent.click(within(colours).getByRole('button', { name: 'blue' }))
+  expect(diagram().connections[1][2]).toBe('blue')
+
+  await userEvent.click(screen.getByRole('button', { name: /^uno:13/ }))
+  await userEvent.click(screen.getByRole('button', { name: 'Remove wire' }))
+  expect(diagram().connections.map(([from]) => from)).toEqual(['uno:GND.1'])
+})
+
+test('Escape gives up on a wire', async () => {
+  await openEditor()
+  await userEvent.click(await screen.findByRole('button', { name: 'Pin uno:12' }))
+  await userEvent.keyboard('{Escape}')
+  expect(screen.queryByText(/Wiring from/)).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Pin led1:C' }))
+  expect(diagram().connections).toHaveLength(1)
+})
+
+test('a part from the project is drawn from its part number, and the parts list stays as it is', async () => {
+  const api = await openEditor()
+  await choosePart(/Ultrasonic distance sensor/)
+  expect(screen.getByRole('combobox', { name: 'Drawn as' })).toHaveTextContent('HC-SR04 ultrasonic sensor')
+  await userEvent.click(screen.getByRole('button', { name: 'Add to diagram' }))
+  expect(diagram().parts[2]).toMatchObject({ id: 'hc-sr041', type: 'wokwi-hc-sr04' })
+  expect(await screen.findByRole('button', { name: 'Pin hc-sr041:TRIG' })).toBeInTheDocument()
+  expect(api.allCalls().filter((call) => call.method !== 'GET')).toEqual([])
+})
+
+test('an inventory part with no drawing asks for its pins and joins the parts list', async () => {
+  const api = await openEditor()
+  await drag('led1', { x: 40, y: 0 })
+  await choosePart(/Soil moisture sensor/)
+  expect(screen.getByRole('combobox', { name: 'Drawn as' })).toHaveTextContent('Labelled box')
+  expect(screen.getByRole('button', { name: 'Add to diagram' })).toBeDisabled()
+  await userEvent.type(screen.getByRole('textbox', { name: 'Pins' }), 'VCC, GND, AOUT')
+
+  const added = makeProjectPart({ id: 'new', component_id: soilSensor.id, name: soilSensor.name, quantity_needed: 1 })
+  api.on('POST', `${projectUrl}/parts`, json({ ...project, version: 4, parts: [...project.parts, added] }))
+  await userEvent.click(screen.getByRole('button', { name: 'Add to diagram' }))
+  await waitFor(() => expect(diagram().parts).toHaveLength(3))
+  expect(api.calls('POST', `${projectUrl}/parts`)[0].body).toEqual({ component_id: soilSensor.id, quantity: 1, version: 3 })
+  expect(diagram().parts[2]).toMatchObject({ id: 'soil-moisture-sensor1', attrs: { pinNames: 'VCC,GND,AOUT' } })
+  // The move made before adding the part is still there.
+  expect(diagram().parts[1].left).toBe(340)
+  expect(await screen.findByRole('button', { name: 'Pin soil-moisture-sensor1:AOUT' })).toBeInTheDocument()
+
+  await userEvent.type(screen.getByRole('textbox', { name: 'New pins for soil-moisture-sensor1' }), 'DOUT{Enter}')
+  expect(await screen.findByRole('button', { name: 'Pin soil-moisture-sensor1:DOUT' })).toBeInTheDocument()
+
+  // Saving goes on top of the version that adding the part made.
+  const edited = (screen.getByRole('textbox', { name: 'diagram.json' }) as HTMLTextAreaElement).value
+  api.on('PUT', `${projectUrl}/diagram`, json(makeProject({ diagram: edited, version: 5 })))
+  await userEvent.click(screen.getByRole('button', { name: 'Save wiring' }))
+  await waitFor(() => expect(api.calls('PUT', `${projectUrl}/diagram`)[0].body).toMatchObject({ version: 4 }))
+})
+
+test('an extra one of a listed part raises the quantity needed', async () => {
+  const api = await openEditor()
+  await choosePart(/Ultrasonic distance sensor/)
+  await userEvent.click(screen.getByRole('checkbox', { name: /raise the parts list from 2 to 3/ }))
+  const partUrl = `${projectUrl}/parts/${project.parts[0].id}`
+  api.on('PUT', partUrl, json({ ...project, version: 4 }))
+  await userEvent.click(screen.getByRole('button', { name: 'Add to diagram' }))
+  await waitFor(() => expect(diagram().parts).toHaveLength(3))
+  expect(api.calls('PUT', partUrl)[0].body).toMatchObject({ quantity: 3, version: 3 })
+})
+
+test('a part that could not join the parts list does not go on the diagram', async () => {
+  const api = await openEditor()
+  await choosePart(/Soil moisture sensor/)
+  await userEvent.type(screen.getByRole('textbox', { name: 'Pins' }), 'VCC')
+  api.on('POST', `${projectUrl}/parts`, apiError(500, 'internal', 'Something went wrong'))
+  await userEvent.click(screen.getByRole('button', { name: 'Add to diagram' }))
+  expect(await screen.findByText('Something went wrong')).toBeInTheDocument()
+  expect(diagram().parts).toHaveLength(2)
+})

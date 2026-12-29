@@ -50,7 +50,13 @@ export const emptyDiagramText = `{
 /** Wokwi's name for the serial monitor, which wires can end at although it is not a part. */
 export const serialMonitorId = '$serialMonitor'
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+/**
+ * The attribute that names the pins of a part with no drawing, separated by commas. Wokwi ignores
+ * attributes it doesn't know. It is not called "pins" because Wokwi's LCDs use that for their wiring mode.
+ */
+export const pinNamesAttribute = 'pinNames'
+
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
@@ -63,6 +69,30 @@ function readEnd(value: unknown): WireEnd | null {
   const separator = value.indexOf(':')
   if (separator <= 0 || separator === value.length - 1) return null
   return { partId: value.slice(0, separator), pin: value.slice(separator + 1) }
+}
+
+/** The pins a part with no drawing says it has. */
+export function namedPins(part: DiagramPart): string[] {
+  return splitPinNames(part.attrs[pinNamesAttribute] ?? '')
+}
+
+export function splitPinNames(text: string): string[] {
+  return [...new Set(text.split(',').map((name) => name.trim()).filter(Boolean))]
+}
+
+/** Reads one entry of the "connections" list, or nothing if it can't be drawn. */
+export function readWire(entry: unknown): DiagramWire | null {
+  if (!Array.isArray(entry)) return null
+  const [fromText, toText, colour, instructions] = entry as unknown[]
+  const from = readEnd(fromText)
+  const to = readEnd(toText)
+  if (!from || !to) return null
+  return {
+    from,
+    to,
+    colour: typeof colour === 'string' ? colour : '',
+    instructions: Array.isArray(instructions) ? instructions.filter((step): step is string => typeof step === 'string') : [],
+  }
 }
 
 /**
@@ -103,19 +133,6 @@ export function readDiagram(text: string): DiagramReading {
     })
   }
 
-  const wires: DiagramWire[] = []
-  for (const entry of root.connections as unknown[]) {
-    if (!Array.isArray(entry)) continue
-    const [fromText, toText, colour, instructions] = entry as unknown[]
-    const from = readEnd(fromText)
-    const to = readEnd(toText)
-    if (!from || !to) continue
-    wires.push({
-      from,
-      to,
-      colour: typeof colour === 'string' ? colour : '',
-      instructions: Array.isArray(instructions) ? instructions.filter((step): step is string => typeof step === 'string') : [],
-    })
-  }
+  const wires = (root.connections as unknown[]).map(readWire).filter((wire) => wire !== null)
   return { kind: 'diagram', diagram: { parts, wires } }
 }

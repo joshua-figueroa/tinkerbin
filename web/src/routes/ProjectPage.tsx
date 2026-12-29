@@ -420,6 +420,7 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
         </TabsContent>
         <TabsContent value="wiring">
           <ProjectWiringPanel
+            project={project}
             value={diagramDraft ?? savedDiagram}
             hasSavedDiagram={project.diagram !== null}
             hasUnsavedChanges={diagramChanged}
@@ -428,6 +429,7 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
             onChange={setDiagramDraft}
             onDiscard={() => { setDiagramDraft(null); setDiagramDraftFromAI(null) }}
             onSave={saveDiagram}
+            write={write}
           />
         </TabsContent>
         <TabsContent value="code">
