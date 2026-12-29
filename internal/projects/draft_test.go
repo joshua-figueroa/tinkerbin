@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -60,7 +61,7 @@ func TestDraft_UsesTheRealPinsOfDrawnComponents(t *testing.T) {
 					{ID: "motor", Type: "dc-motor", Ref: "p3", Attrs: []draftAttribute{{Name: "component", Value: "made-up"}}},
 				},
 				Connections: []draftConnection{{From: testCase.from, To: testCase.to, Colour: "red"}},
-				Code:        "void loop() {}", Filename: "sketch.ino",
+				Files:       []CodeFileInput{{Path: "sketch.ino", Content: "void loop() {}"}},
 			}}, pins)
 			if err != nil {
 				t.Fatal(err)
@@ -87,6 +88,59 @@ func TestDraft_UsesTheRealPinsOfDrawnComponents(t *testing.T) {
 			}
 			if got, present := diagram.Parts[2].Attrs["component"]; present {
 				t.Errorf("a part to buy names component %v", got)
+			}
+		})
+	}
+}
+
+func TestDraft_Files(t *testing.T) {
+	project := Project{Title: "Blink", Version: 5, Parts: []Part{{Name: "Arduino Uno", QuantityNeeded: 1}}}
+	file := func(path string) CodeFileInput { return CodeFileInput{Path: path, Content: "void loop() {}"} }
+	elevenFiles := make([]CodeFileInput, 11)
+	for index := range elevenFiles {
+		elevenFiles[index] = file(string(rune('a'+index)) + ".ino")
+	}
+	for _, testCase := range []struct {
+		name     string
+		files    []CodeFileInput
+		wantMain string
+	}{
+		{"one file", []CodeFileInput{file("sketch.ino")}, "sketch.ino"},
+		{"main file first, whatever its name", []CodeFileInput{file("sketch.ino"), file("src/motor.h"), {Path: "a.h"}}, "sketch.ino"},
+		{"ten files", elevenFiles[:10], "a.ino"},
+		{"no files", nil, ""},
+		{"eleven files", elevenFiles, ""},
+		{"first file in a folder", []CodeFileInput{file("src/motor.h"), file("sketch.ino")}, ""},
+		{"every file blank", []CodeFileInput{{Path: "sketch.ino", Content: " \n"}, {Path: "a.h"}}, ""},
+		{"path that climbs out", []CodeFileInput{file("sketch.ino"), file("../x.h")}, ""},
+		{"same path twice", []CodeFileInput{file("sketch.ino"), file("Sketch.ino")}, ""},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			var request ideas.StructuredRequest
+			drafter, err := NewDrafter(draftGeneratorFixture{request: &request, output: draftOutput{
+				Parts: []draftPart{{ID: "uno", Type: "wokwi-arduino-uno", Ref: "p1"}},
+				Files: testCase.files,
+			}}, pinSourceFixture{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			draft, err := drafter.Generate(t.Context(), project)
+			properties, _ := request.Schema["properties"].(map[string]any)
+			required, _ := request.Schema["required"].([]string)
+			if properties["files"] == nil || properties["code"] != nil || properties["filename"] != nil || !slices.Contains(required, "files") {
+				t.Errorf("schema properties = %v, required = %v", properties, required)
+			}
+			if testCase.wantMain == "" {
+				if !errors.Is(err, ErrDraftValidation) {
+					t.Fatalf("error = %v, want a validation error", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Generate() error = %v", err)
+			}
+			if !slices.Equal(draft.Files, testCase.files) || draft.MainPath != testCase.wantMain || draft.Version != 5 {
+				t.Errorf("draft = %+v main %q version %d", draft.Files, draft.MainPath, draft.Version)
 			}
 		})
 	}

@@ -109,7 +109,7 @@ func TestDraft_WarnsAboutMissingWiring(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			drafter, err := NewDrafter(draftGeneratorFixture{request: &ideas.StructuredRequest{}, output: draftOutput{
 				Parts: testCase.diagram, Connections: testCase.connections,
-				Code: "void loop() {}", Filename: "sketch.ino", Warnings: []string{"From the provider."},
+				Files: []CodeFileInput{{Path: "sketch.ino", Content: "void loop() {}"}}, Warnings: []string{"From the provider."},
 			}}, pinSourceFixture{drawn: {"IN", "+5V", "GND"}})
 			if err != nil {
 				t.Fatal(err)
