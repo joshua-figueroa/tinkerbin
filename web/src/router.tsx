@@ -7,6 +7,8 @@ import type { Category } from './api/types'
 import { ThemeSwitcher } from './components/ThemeSwitcher'
 import { Button } from './components/ui/button'
 import { rememberComponentListSearch } from './lib/componentListReturn'
+import { defaultProjectTab, isProjectTab } from './lib/projectTabs'
+import type { ProjectTab } from './lib/projectTabs'
 import { ComponentListPage } from './routes/ComponentListPage'
 import { ComponentPage } from './routes/ComponentPage'
 import { NewComponentPage } from './routes/NewComponentPage'
@@ -129,6 +131,9 @@ const projectsRoute = createRoute({
 const projectRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/projects/$projectId',
+  validateSearch: (search: { tab?: ProjectTab } & SearchSchemaInput) => ({
+    tab: isProjectTab(search.tab) && search.tab !== defaultProjectTab ? search.tab : undefined,
+  }),
   component: function ProjectRoute() {
     const { projectId } = projectRoute.useParams()
     // Keyed so one project's unsaved edits never carry over to another.

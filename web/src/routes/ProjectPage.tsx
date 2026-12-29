@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useNavigate } from '@tanstack/react-router'
+import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { PencilIcon } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Dialog } from 'radix-ui'
@@ -12,16 +12,19 @@ import { ProjectCodePanel } from '@/components/project/ProjectCodePanel'
 import { ProjectDraftPanel } from '@/components/project/ProjectDraftPanel'
 import { DeleteProjectDialog } from '@/components/project/DeleteProjectDialog'
 import { ProjectDetailsForm } from '@/components/project/ProjectDetailsForm'
+import { ProjectDrawerTabs } from '@/components/project/ProjectDrawerTabs'
 import { ProjectNotesPanel } from '@/components/project/ProjectNotesPanel'
 import { ProjectPartsPanel } from '@/components/project/ProjectPartsPanel'
 import { ProjectWiringPanel } from '@/components/project/ProjectWiringPanel'
 import { Button } from '@/components/ui/button'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Tabs, TabsContent } from '@/components/ui/tabs'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { useComponentDrawings } from '@/hooks/useComponentDrawings'
 import { useUnsavedChangesWarning } from '@/hooks/useUnsavedChangesWarning'
 import { sameFolder, type CodeFolder } from '@/lib/codeFiles'
 import { difficultyLabels, errorMessage, statusLabels } from '@/lib/projectLabels'
+import { defaultProjectTab, isProjectTab } from '@/lib/projectTabs'
+import type { ProjectTab } from '@/lib/projectTabs'
 
 interface ProjectPageProps {
   projectId: string
@@ -33,20 +36,9 @@ const statusChipClass = [
   'data-[state=on]:border-foreground data-[state=on]:bg-foreground data-[state=on]:text-card',
   'data-[state=on]:hover:bg-foreground data-[state=on]:hover:text-card',
 ].join(' ')
-const tabClass = 'h-9 flex-none px-3 text-[14px]'
 
 function isStatus(value: string): value is ProjectStatus {
   return projectStatusValues.some((status) => status === value)
-}
-
-/** Marks a tab that holds changes not yet saved. */
-function UnsavedMark() {
-  return (
-    <>
-      <span className="ml-1 text-warning" aria-hidden="true">●</span>
-      <span className="sr-only"> (unsaved changes)</span>
-    </>
-  )
 }
 
 function BackToProjectsLink() {
@@ -95,6 +87,7 @@ interface ProjectWorkspaceProps {
 
 function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
   const navigate = useNavigate()
+  const { tab: activeTab = defaultProjectTab } = useSearch({ strict: false })
   const queryClient = useQueryClient()
   const [writesInFlight, setWritesInFlight] = useState(0)
   const writing = useRef(false)
@@ -329,6 +322,15 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
     }
   }
 
+  function showTab(tab: ProjectTab) {
+    void navigate({
+      to: '.',
+      search: (current) => ({ ...current, tab: tab === defaultProjectTab ? undefined : tab }),
+      replace: true,
+      resetScroll: false,
+    })
+  }
+
   async function remove(returnParts?: boolean) {
     setDeleting(true)
     setHeaderError('')
@@ -452,15 +454,14 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
         </div>
       )}
 
-      <Tabs defaultValue="parts" className="mt-5 gap-4">
-        <div className="-mx-4 overflow-x-auto border-b border-border px-4">
-          <TabsList variant="line" className="h-10 justify-start gap-1 p-0">
-            <TabsTrigger className={tabClass} value="parts">Parts</TabsTrigger>
-            <TabsTrigger className={tabClass} value="wiring">Wiring{diagramChanged && <UnsavedMark />}</TabsTrigger>
-            <TabsTrigger className={tabClass} value="code">Code{codeChanged && <UnsavedMark />}</TabsTrigger>
-            <TabsTrigger className={tabClass} value="notes">Notes{notesChanged && <UnsavedMark />}</TabsTrigger>
-          </TabsList>
-        </div>
+      <Tabs value={activeTab} onValueChange={(value) => { if (isProjectTab(value)) showTab(value) }} className="mt-5 gap-4">
+        <ProjectDrawerTabs
+          partCount={project.parts.length}
+          diagramText={diagramDraft ?? savedDiagram}
+          fileCount={(codeDraft ?? savedCode).files.length}
+          notes={notesDraft ?? project.notes}
+          unsaved={{ wiring: diagramChanged, code: codeChanged, notes: notesChanged }}
+        />
         <TabsContent value="parts">
           <ProjectPartsPanel project={project} busy={busy} write={write} />
         </TabsContent>

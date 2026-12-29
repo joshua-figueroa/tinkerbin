@@ -10,8 +10,10 @@ export function useUnsavedChangesWarning(hasUnsavedChanges: boolean): () => void
   const allowNext = useRef(false)
 
   useBlocker({
-    shouldBlockFn: () => {
+    shouldBlockFn: ({ current, next }) => {
       if (allowNext.current) return false
+      // Only the search changed, as when switching project tabs: the page and its edits stay.
+      if (current.pathname === next.pathname) return false
       return !window.confirm('You have unsaved changes. Leave without saving them?')
     },
     // The listener below handles tab close, so it behaves the same with every history type.
