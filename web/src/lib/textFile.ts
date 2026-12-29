@@ -1,6 +1,15 @@
 /** Saves text as a file through the browser's download, without a round trip to the server. */
 export function downloadTextFile(filename: string, text: string, mimeType: string): void {
-  const url = URL.createObjectURL(new Blob([text], { type: mimeType }))
+  downloadBlob(filename, new Blob([text], { type: mimeType }))
+}
+
+export function downloadBytes(filename: string, bytes: Uint8Array, mimeType: string): void {
+  // Copied, because a Blob does not take bytes that might sit in shared memory.
+  downloadBlob(filename, new Blob([bytes.slice()], { type: mimeType }))
+}
+
+function downloadBlob(filename: string, blob: Blob): void {
+  const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
   link.download = filename
