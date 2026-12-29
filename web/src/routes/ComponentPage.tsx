@@ -108,7 +108,7 @@ export function ComponentPage({ componentId }: ComponentPageProps) {
       <BackToComponentsLink />
       <header
         className={cn(
-          'flex flex-wrap items-start justify-between gap-x-5 gap-y-2.5 py-2.5',
+          'flex flex-wrap items-start justify-between gap-x-5 gap-y-2.5 py-3',
           // Stays in reach while a long form scrolls.
           editing && 'sticky top-0 z-10 -mx-4 bg-background px-4',
         )}
@@ -138,7 +138,7 @@ export function ComponentPage({ componentId }: ComponentPageProps) {
         </>
       )}
       {/* The second row takes up the drawing's height, so the stock panel keeps its own. */}
-      <div className="mt-1.5 grid items-start gap-5 md:grid-cols-[310px_minmax(0,1fr)] md:grid-rows-[auto_1fr] lg:grid-cols-[400px_minmax(0,1fr)]">
+      <div className="mt-4 grid items-start gap-6 md:grid-cols-[310px_minmax(0,1fr)] md:grid-rows-[auto_1fr] lg:grid-cols-[400px_minmax(0,1fr)]">
         <div className="min-w-0 md:col-start-2 md:row-start-1">
           <StockPanel component={component} />
         </div>

@@ -1,4 +1,5 @@
 import { Dialog } from 'radix-ui'
+import { PencilIcon } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 import { diagramProblemsFrom } from '@/api/client'
 import type { DiagramProblem } from '@/api/client'
@@ -22,7 +23,9 @@ import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { errorMessage } from '@/lib/projectLabels'
+import { overlayMotion } from '@/lib/motion'
 import { emptyDiagramText, readDiagram } from '@/lib/wokwi/diagram'
+import type { Diagram } from '@/lib/wokwi/diagram'
 
 interface ProjectWiringPanelProps {
   project: Project
@@ -39,6 +42,10 @@ interface ProjectWiringPanelProps {
   onSave: () => Promise<void>
   /** Runs one write with the project's current version. Resolves to nothing if the version was stale. */
   write: (request: (version: number) => Promise<Project>) => Promise<Project | undefined>
+}
+
+function diagramContents({ parts, wires }: Diagram): string {
+  return `${parts.length} ${parts.length === 1 ? 'part' : 'parts'}, ${wires.length} ${wires.length === 1 ? 'wire' : 'wires'}`
 }
 
 interface EditorSession {
@@ -132,27 +139,36 @@ export function ProjectWiringPanel({ project, drawings, value, hasSavedDiagram, 
   )
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       {fromAiDraft && hasSavedDiagram && <AiDraftNote what="wiring" />}
 
       {reading.kind === 'diagram' && (
-        <div className="space-y-2.5">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => { clearMessages(); setEditorSession({ textOnOpening: value, changedPartsList: false }) }}
-          >
-            Edit diagram
-          </Button>
+        // The header sits flush on the diagram's frame, like the Files header on the code panel.
+        <div className="[&>div>.drawing-paper]:rounded-t-none">
+          <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-t-md border border-b-0 border-border bg-header py-1.5 pr-2 pl-3">
+            <p className="text-[13px] font-semibold text-muted-foreground">
+              Diagram
+              <span className="ml-2.5 font-mono text-[12px] font-normal tracking-[-0.01em]">{diagramContents(reading.diagram)}</span>
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => { clearMessages(); setEditorSession({ textOnOpening: value, changedPartsList: false }) }}
+            >
+              <PencilIcon />
+              Edit diagram
+            </Button>
+          </div>
           <WiringDiagram diagram={reading.diagram} drawings={drawings} />
         </div>
       )}
       {reading.kind === 'diagram' && (
         <Dialog.Root open={editorSession !== null} onOpenChange={(open) => { if (!open) requestCloseEditor() }}>
           <Dialog.Portal>
-            <Dialog.Overlay className="fixed inset-0 z-50 bg-foreground/30" />
+            <Dialog.Overlay className={`fixed inset-0 z-50 bg-foreground/30 ${overlayMotion}`} />
             <Dialog.Content
-              className="fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-6xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-lg border border-border bg-background text-foreground shadow-lg outline-none"
+              className={`fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-6xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-lg border border-border bg-background text-foreground shadow-lg outline-none ${overlayMotion}`}
               // Inside the canvas area, Escape belongs to the editor: it gives up on a wire or a
               // selection before it asks to close.
               onEscapeKeyDown={(event) => {
@@ -247,7 +263,7 @@ export function ProjectWiringPanel({ project, drawings, value, hasSavedDiagram, 
 
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" disabled={disabled || !hasUnsavedChanges || syntaxError !== null} onClick={() => void save()}>Save wiring</Button>
-        {hasUnsavedChanges && <Button type="button" variant="outline" disabled={disabled} onClick={() => { clearMessages(); onDiscard() }}>Discard changes</Button>}
+        {hasUnsavedChanges && <Button type="button" variant="outline" className="animate-appear" disabled={disabled} onClick={() => { clearMessages(); onDiscard() }}>Discard changes</Button>}
         <CopyAndDownloadButtons filename="diagram.json" text={value} mimeType="application/json" />
       </div>
       <p className="text-[13px] text-muted-foreground" role="status">

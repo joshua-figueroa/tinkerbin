@@ -17,7 +17,7 @@ export function ComponentDetails({ component }: { component: Component }) {
   }
 
   return (
-    <div className="space-y-5">
+    <div className="animate-appear space-y-6">
       {specs.length > 0 && (
         <section className={cardClassName} aria-labelledby="component-specifications">
           <h2 className={cardTitleClassName} id="component-specifications">Specifications</h2>

@@ -5,6 +5,7 @@ import type { FormEvent } from 'react'
 import { ApiError, createProject, listProjects } from '@/api/client'
 import type { ProjectSummary } from '@/api/types'
 import { PageTitle } from '@/components/PageTitle'
+import { fadeIn } from '@/lib/motion'
 import { LoadingStatus } from '@/components/LoadingStatus'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -16,8 +17,8 @@ export function ProjectsPage() {
   const projectsQuery = useQuery({ queryKey: ['projects'], queryFn: listProjects, retry: false })
 
   return (
-    <section className="space-y-4">
-      <PageTitle className="mt-[22px]">Projects</PageTitle>
+    <section className="space-y-6">
+      <PageTitle className="mt-8">Projects</PageTitle>
       <NewProjectForm />
       {projectsQuery.isPending && <LoadingStatus label="Loading projects…" />}
       {projectsQuery.isError && (
@@ -44,7 +45,7 @@ export function ProjectsPage() {
 
 function ProjectRow({ project }: { project: ProjectSummary }) {
   return (
-    <li className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-row px-4 py-3 last:border-b-0">
+    <li className={`flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-row px-4 py-3.5 last:border-b-0 ${fadeIn}`}>
       <div className="min-w-0">
         <Link
           className="rounded-sm text-[15px] font-semibold wrap-break-word underline-offset-4 outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"

@@ -6,6 +6,7 @@ import type { Category, Component, ComponentDrawing, ComponentPage } from '@/api
 import { CategoryBand } from '@/components/CategoryBand'
 import { CategoryFilter } from '@/components/CategoryFilter'
 import { PageTitle } from '@/components/PageTitle'
+import { fadeIn } from '@/lib/motion'
 import { LoadingStatus } from '@/components/LoadingStatus'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -82,9 +83,9 @@ export function ComponentListPage({
 
   return (
     <section>
-      <PageTitle className="mt-[22px]">Components</PageTitle>
+      <PageTitle className="mt-8">Components</PageTitle>
       {/* The summary keeps its line while loading so the controls below do not jump. */}
-      <div className="mt-1 mb-4 min-h-5">
+      <div className="mt-1.5 mb-6 min-h-5">
         {shown && <InventorySummaryLine componentPage={shown} filtered={filtered} />}
       </div>
 
@@ -96,7 +97,7 @@ export function ComponentListPage({
         onChange={(event) => setDraftQuery(event.currentTarget.value)}
         placeholder="Search by name or part number"
       />
-      <div className="mt-3 mb-4 scroll-mt-3" ref={listTopRef}>
+      <div className="mt-4 mb-6 scroll-mt-3" ref={listTopRef}>
         <CategoryFilter
           categories={categoriesQuery.data ?? []}
           value={category}
@@ -230,7 +231,7 @@ function ComponentRow({ component, drawing, showPicture }: ComponentRowProps) {
   const places = component.stock.map((line) => line.location).filter(Boolean)
   return (
     // `relative` makes the row the box that the name link's overlay stretches across.
-    <TableRow className="relative h-[52px] border-row hover:bg-muted/60">
+    <TableRow className={`relative h-[52px] border-row hover:bg-muted/60 ${fadeIn}`}>
       <TableCell className="relative p-0">
         <CategoryBand category={component.category} className="absolute inset-y-0 left-0" />
       </TableCell>

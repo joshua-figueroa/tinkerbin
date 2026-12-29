@@ -13,6 +13,7 @@ import {
   searchFritzingParts,
 } from '@/api/client'
 import type { Component, ComponentDrawing, FritzingPart, FritzingPartDrawing } from '@/api/types'
+import { dialogMotion, overlayMotion } from '@/lib/motion'
 import { LoadingStatus } from '@/components/LoadingStatus'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -99,9 +100,9 @@ export function ComponentDrawingPanel({ component }: ComponentDrawingPanelProps)
               )}
             </div>
             <Dialog.Portal>
-              <Dialog.Overlay className="fixed inset-0 z-50 bg-foreground/30" />
+              <Dialog.Overlay className={`fixed inset-0 z-50 bg-foreground/30 ${overlayMotion}`} />
               <Dialog.Content
-                className="fixed top-1/2 left-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-xl -translate-x-1/2 -translate-y-1/2 space-y-4 overflow-y-auto rounded-lg border border-border bg-card p-4 text-card-foreground shadow-lg outline-none sm:p-5"
+                className={`fixed top-1/2 left-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-xl -translate-x-1/2 -translate-y-1/2 space-y-4 overflow-y-auto rounded-lg border border-border bg-card p-4 text-card-foreground shadow-lg outline-none sm:p-5 ${dialogMotion}`}
                 aria-describedby={undefined}
               >
                 <div className="flex items-center justify-between gap-3">

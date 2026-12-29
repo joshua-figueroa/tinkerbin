@@ -7,6 +7,7 @@ import { ApiError, createProject, deleteIdea, generateIdeas, getIdeaHistory, get
 import type { AIProvider, IdeaHistoryPage, IdeasInput, ProjectIdea, StoredIdea } from '@/api/types'
 import { CategoryBand } from '@/components/CategoryBand'
 import { PageTitle } from '@/components/PageTitle'
+import { appear, dialogMotion, overlayMotion } from '@/lib/motion'
 import { LoadingStatus } from '@/components/LoadingStatus'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
@@ -53,7 +54,7 @@ export function IdeasPage() {
   })
 
   return (
-    <div className="space-y-5 pt-6">
+    <div className="space-y-8 pt-8">
       <PageTitle>Project ideas</PageTitle>
       {status.isPending && <LoadingStatus label="Checking Ideas status…" />}
       {status.isError && (
@@ -82,7 +83,7 @@ export function IdeasPage() {
           </section>
         )
       )}
-      <section aria-labelledby="idea-history" className="space-y-4">
+      <section aria-labelledby="idea-history" className="space-y-6">
         <h2 id="idea-history" className="text-lg font-semibold">Idea History</h2>
         {history.isPending && <LoadingStatus label="Loading idea history…" />}
         {history.isError && (
@@ -95,14 +96,14 @@ export function IdeasPage() {
           <p className="text-muted-foreground">No ideas yet. Generated ideas will appear here.</p>
         )}
         {history.data?.generations.map((batch) => (
-          <div key={batch.id} className="space-y-2">
+          <div key={batch.id} className="space-y-3">
             <time dateTime={batch.created_at} className="block text-sm font-medium">
               {new Date(batch.created_at).toLocaleString()}
             </time>
             {batch.inventory_limited && (
               <p className="text-sm text-muted-foreground">Some in-stock components were omitted. Generation uses up to 80 components within 24 KiB of inventory data.</p>
             )}
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 [&>*:nth-child(2)]:[animation-delay:40ms] [&>*:nth-child(3)]:[animation-delay:80ms]">
               {batch.ideas.map((idea) => (
                 <IdeaCard key={idea.id} generationId={batch.id} idea={idea} />
               ))}
@@ -149,7 +150,7 @@ function IdeasGenerator({ provider, onGenerated }: { provider: AIProvider; onGen
 
   return (
     <>
-      <form className={`space-y-4 ${panelClass}`} onSubmit={submit}>
+      <form className={`space-y-5 ${panelClass}`} onSubmit={submit}>
         <p className="text-sm text-muted-foreground">
           Generation sends your mood, purchase allowance, and up to 80 in-stock component names, categories, part numbers and quantities to <strong>{aiProviderNames[provider]}</strong>, with temporary references and a 24 KiB inventory limit.
         </p>
@@ -275,7 +276,7 @@ function IdeaCard({ generationId, idea }: { generationId: string; idea: StoredId
     // Saving and deleting finish by taking this card away, so the popup stays put until they do.
     <Dialog.Root open={open} onOpenChange={(next) => { if (!working) setOpen(next) }}>
       {/* `relative` makes the card the box that the title button's overlay stretches across. */}
-      <article className={`relative min-w-0 wrap-break-word hover:border-primary/60 hover:bg-muted/60 ${panelClass}`}>
+      <article className={`relative min-w-0 wrap-break-word hover:border-primary/60 hover:bg-muted/60 ${appear} ${panelClass}`}>
         <h3 className="text-base leading-tight font-semibold">
           <Dialog.Trigger asChild>
             <button
@@ -291,8 +292,8 @@ function IdeaCard({ generationId, idea }: { generationId: string; idea: StoredId
         <p className="mt-3 font-mono text-[12.5px] tracking-[-0.01em] text-muted-foreground">{partsSummary(idea)}</p>
       </article>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-foreground/30" />
-        <Dialog.Content className="fixed top-1/2 left-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 space-y-4 overflow-y-auto rounded-lg border border-border bg-card p-4 wrap-break-word text-card-foreground shadow-lg outline-none sm:p-5">
+        <Dialog.Overlay className={`fixed inset-0 z-50 bg-foreground/30 ${overlayMotion}`} />
+        <Dialog.Content className={`fixed top-1/2 left-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 space-y-4 overflow-y-auto rounded-lg border border-border bg-card p-4 wrap-break-word text-card-foreground shadow-lg outline-none sm:p-5 ${dialogMotion}`}>
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <Dialog.Title className="text-lg leading-tight font-semibold">{idea.title}</Dialog.Title>

@@ -148,7 +148,7 @@ export function ProjectCodePanel({ folder, savedFolder, openPaths, activePath, h
   }
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-4">
       {fromAiDraft && folder.files.length > 0 && <AiDraftNote what="code" />}
 
       <div className="grid overflow-hidden rounded-md border border-border bg-card md:grid-cols-[minmax(0,15rem)_minmax(0,1fr)]">
@@ -191,7 +191,7 @@ export function ProjectCodePanel({ folder, savedFolder, openPaths, activePath, h
 
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" disabled={disabled || !hasUnsavedChanges} onClick={() => void save()}>Save code</Button>
-        {hasUnsavedChanges && <Button type="button" variant="outline" disabled={disabled} onClick={() => { clearMessages(); onDiscard() }}>Discard changes</Button>}
+        {hasUnsavedChanges && <Button type="button" variant="outline" className="animate-appear" disabled={disabled} onClick={() => { clearMessages(); onDiscard() }}>Discard changes</Button>}
         <Button type="button" variant="outline" disabled={!shownFile} onClick={() => void copyShownFile()}>
           {shownFile ? `Copy ${nameOf(shownFile.path)}` : 'Copy'}
         </Button>

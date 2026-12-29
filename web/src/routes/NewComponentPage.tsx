@@ -21,10 +21,10 @@ export function NewComponentPage() {
   return (
     <section>
       <BackToComponentsLink />
-      <PageTitle className="mt-2.5">Add component</PageTitle>
+      <PageTitle className="mt-3">Add component</PageTitle>
       {categoriesQuery.isPending && <LoadingStatus label="Loading component categories…" className="mt-3 text-[13px]" />}
       {categoriesQuery.error && <p className="mt-3 text-destructive" role="alert">{categoriesQuery.error.message}</p>}
-      <div className="mt-4 max-w-2xl">
+      <div className="mt-6 max-w-2xl">
         <ComponentForm
           categories={categoriesQuery.data ?? []}
           onSubmit={submit}

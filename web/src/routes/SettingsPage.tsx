@@ -11,7 +11,7 @@ export function SettingsPage() {
   const settings = useQuery({ queryKey: ['settings'], queryFn: getSettings })
 
   return (
-    <div className="max-w-2xl space-y-5 pt-6">
+    <div className="max-w-2xl space-y-6 pt-8">
       <PageTitle>Settings</PageTitle>
       {settings.isPending && <LoadingStatus label="Loading settings…" />}
       {settings.isError && !settings.data && (

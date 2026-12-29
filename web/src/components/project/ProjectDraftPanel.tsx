@@ -2,6 +2,7 @@ import type { AIDraft, ProjectDraftPreview } from '@/api/types'
 import { Link } from '@tanstack/react-router'
 import { Dialog } from 'radix-ui'
 import { Button } from '@/components/ui/button'
+import { dialogMotion, overlayMotion } from '@/lib/motion'
 import { LoadingStatus } from '@/components/LoadingStatus'
 import { errorMessage } from '@/lib/projectLabels'
 import { WiringDiagram } from '@/components/project/WiringDiagram'
@@ -49,8 +50,8 @@ export function ProjectDraftPanel({
 }: ProjectDraftPanelProps) {
   return (
     <Dialog.Portal>
-      <Dialog.Overlay className="fixed inset-0 z-50 bg-foreground/30" />
-      <Dialog.Content className="fixed top-1/2 left-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-5xl -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-lg border border-border bg-card p-4 text-card-foreground shadow-lg outline-none sm:p-5">
+      <Dialog.Overlay className={`fixed inset-0 z-50 bg-foreground/30 ${overlayMotion}`} />
+      <Dialog.Content className={`fixed top-1/2 left-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-5xl -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-lg border border-border bg-card p-4 text-card-foreground shadow-lg outline-none sm:p-5 ${dialogMotion}`}>
         <div className="flex items-center justify-between gap-3">
           <Dialog.Title className="text-base font-semibold">AI wiring and code draft</Dialog.Title>
           <Dialog.Close asChild>

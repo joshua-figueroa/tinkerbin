@@ -29,7 +29,7 @@ interface ProjectPageProps {
   projectId: string
 }
 
-const backLinkClass = 'mt-4 inline-block rounded-sm text-[13.5px] font-semibold text-primary underline underline-offset-4 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:ring-[3px] focus-visible:ring-primary/20'
+const backLinkClass = 'mt-6 inline-block rounded-sm text-[13.5px] font-semibold text-primary underline underline-offset-4 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:ring-[3px] focus-visible:ring-primary/20'
 
 function BackToProjectsLink() {
   return <Link className={backLinkClass} to="/projects">Back to projects</Link>
@@ -361,11 +361,11 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
           />
         </>
       ) : (
-        <div className="mt-2.5 flex items-start justify-between gap-3">
+        <div className="mt-3 flex items-start justify-between gap-3">
           <div className="min-w-0">
             <PageTitle>{project.title}</PageTitle>
-            {project.description && <p className="mt-2 max-w-prose wrap-break-word text-[15px]">{project.description}</p>}
-            {project.difficulty && <p className="mt-1 text-[13px] text-muted-foreground">{difficultyLabels[project.difficulty]}</p>}
+            {project.description && <p className="mt-3 max-w-prose wrap-break-word text-[15px]">{project.description}</p>}
+            {project.difficulty && <p className="mt-1.5 text-[13px] text-muted-foreground">{difficultyLabels[project.difficulty]}</p>}
           </div>
           <Button
             ref={editDetailsButton}
@@ -384,7 +384,7 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
       {busy && <LoadingStatus label="Saving project changes…" className={savingStatus === null ? 'mt-3 text-[13px]' : 'sr-only'} />}
       {deleting && <LoadingStatus label="Deleting project…" className="mt-3 text-[13px]" />}
 
-      <div className="mt-3.5 flex flex-wrap items-center justify-between gap-3">
+      <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
         <ProjectStatusTrack
           status={savingStatus ?? project.status}
           disabled={busy && savingStatus === null}
@@ -441,7 +441,7 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
         </div>
       )}
 
-      <Tabs value={activeTab} onValueChange={(value) => { if (isProjectTab(value)) showTab(value) }} className="mt-5 gap-4">
+      <Tabs value={activeTab} onValueChange={(value) => { if (isProjectTab(value)) showTab(value) }} className="mt-7 gap-6">
         <ProjectDrawerTabs
           partCount={project.parts.length}
           diagramText={diagramDraft ?? savedDiagram}

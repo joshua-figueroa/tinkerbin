@@ -41,7 +41,7 @@ export function ProjectDetailsForm({ project, disabled, onSave, onCancel }: Proj
   }
 
   return (
-    <form className="mt-2.5 space-y-3.5 pb-2" onSubmit={submit}>
+    <form className="mt-3 animate-appear space-y-4 pb-2" onSubmit={submit}>
       <div className="space-y-1.5">
         <Label htmlFor="project-title">Title</Label>
         <Input

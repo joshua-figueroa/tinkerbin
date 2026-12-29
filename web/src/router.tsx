@@ -23,7 +23,7 @@ function RootLayout() {
   const isInventory = useRouterState({ select: ({ location }) => location.pathname.startsWith('/components') })
   return (
     <div className="min-h-screen bg-background text-foreground">
-      <div className="mx-auto max-w-6xl px-4 pt-4 pb-12">
+      <div className="mx-auto max-w-6xl px-4 pt-4 pb-20">
         <header className="grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-2 border-b border-border pb-3.5 sm:grid-cols-[auto_1fr_auto]">
           <Link
             className="col-start-1 row-start-1 w-fit rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:ring-[3px] focus-visible:ring-primary/20"

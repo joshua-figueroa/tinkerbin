@@ -106,7 +106,7 @@ export function ComponentForm({
   const categoryOptions = categories.includes(input.category) ? categories : [input.category, ...categories]
 
   return (
-    <form className="space-y-3.5" id={formId} onSubmit={submit}>
+    <form className="animate-appear space-y-4" id={formId} onSubmit={submit}>
       <Field id="component-name" label="Name" error={fieldErrors.name}>
         <Input
           autoComplete="off"

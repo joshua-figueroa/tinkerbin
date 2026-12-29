@@ -164,6 +164,11 @@
   }
 
   --animate-solder-ring: solder-ring 0.45s ease-out;
+  --animate-appear: appear 0.2s ease-out both;
+
+  @keyframes appear {
+    from { opacity: 0; transform: translateY(4px); }
+  }
 
   /* For a line with pathLength 1 and a dash of 1. `both` keeps it hidden until its own delay has passed. */
   --animate-draw-wire: draw-wire 0.45s ease-out both;
@@ -195,6 +200,27 @@
     line-height: 1.45;
     font-stretch: 100%;
   }
+
+  :where(button, summary, select, label[for], [role='button'], [role='tab'], [role='radio'], [role='checkbox'], [role='switch'], input:is([type='checkbox'], [type='radio'], [type='file'])):not(:disabled, [aria-disabled='true'], [data-disabled]) {
+    cursor: pointer;
+  }
+
+  /* Hover, focus and theme changes ease in. A transition utility on the element replaces this. */
+  :where(a, button, summary, input, select, textarea, label, tr, li, article, [role='button'], [role='tab'], [role='radio']) {
+    transition-property: color, background-color, border-color, outline-color, box-shadow;
+    transition-duration: 150ms;
+    transition-timing-function: ease-out;
+  }
+
+  /* Pages, tab panels and messages rise in as they appear. */
+  :where(main > *, [role='tabpanel'], [role='alert'], [role='status']) {
+    animation: var(--animate-appear);
+  }
+}
+
+/* Outside the layers, to win over the default cursor shadcn gives menu items and options. */
+:where([role='menuitem'], [role='menuitemradio'], [role='menuitemcheckbox'], [role='option']):not([data-disabled]) {
+  cursor: pointer;
 }
 
 /* With "reduce motion" on, the select, dialog, hover and loading states change without animating. */
