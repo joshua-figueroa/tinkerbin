@@ -151,6 +151,19 @@ The UI follows the "parts drawer" direction: a light bench-mat background, label
 
 There is a light and a dark theme, switched from the header and remembered in the browser (`web/src/lib/theme.ts`); with no choice made it follows the operating system. Both palettes are in `web/src/index.css`. Part drawings and wiring diagrams sit on a `.drawing-paper` surface, which stays pale in the dark theme because the drawings are made for a white page. Use the tokens, never `text-white` or a fixed colour, so a new screen works in both themes.
 
+### Motion and loading
+
+- **The resistor is the app's one loading animation.** Every wait shows `LoadingStatus` (`web/src/components/LoadingStatus.tsx`), which pairs the animated resistor with text that says what is waiting. No spinners, skeletons or bare "Loading…" text. Use `size="inline"` inside a button, `"hero"` for a wait that fills a panel.
+- **Animate wherever something changes**, and keep it lightweight: CSS only, about 200 ms, `transform` and `opacity` where possible, no animation library, and nothing anyone has to wait for.
+- `web/src/index.css` already animates pages, tab panels and `role="alert"`/`role="status"` messages as they appear, eases hover and focus changes, and gives everything clickable a pointer cursor. Don't repeat those per component.
+- For anything else that appears, use the classes in `web/src/lib/motion.ts`: `appear` for new content, `fadeIn` for table and list rows, `overlayMotion` and `dialogMotion` for Radix dialogs.
+- "Reduce motion" switches all of it off in `index.css`; nothing may depend on an animation finishing.
+- A selected or changed state must look deliberate: change it enough that it can't be mistaken for a misalignment, and never by colour alone.
+
+### Spacing
+
+Give content room: 32px between the header and a page title, 24px between the sections of a page, 16px inside a section. Toolbars for a panel (the diagram's "Edit diagram", the code panel's "Files") sit in a header strip on the panel, not floating above it.
+
 The exact colours, type, copy and breakpoints are in `docs/superpowers/specs/2026-12-28-ui-design-pass-design.md` (a local working note, not committed). The tokens themselves are in `web/src/index.css`, and the category-to-band mapping is in `web/src/lib/categoryBands.ts`. New screens reuse those rather than introducing new colours.
 
 ---
