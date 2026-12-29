@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
+import { Dialog } from 'radix-ui'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { ApiError, createProject, deleteIdea, generateIdeas, getIdeaHistory, getIdeasStatus } from '@/api/client'
@@ -210,7 +211,12 @@ function missingParts(idea: ProjectIdea, error: ApiError): string[] {
   return idea.owned_parts.filter((_, index) => error.fields[`parts[${index}].component_id`]).map((part) => part.name)
 }
 
+/**
+ * One idea in the history: its title, difficulty, the start of its description and a count of its
+ * parts. Choosing it opens a popup with the whole idea, where it can be saved or deleted.
+ */
 function IdeaCard({ generationId, idea }: { generationId: string; idea: StoredIdea }) {
+  const [open, setOpen] = useState(false)
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [saveError, setSaveError] = useState('')
@@ -263,73 +269,113 @@ function IdeaCard({ generationId, idea }: { generationId: string; idea: StoredId
     },
   })
 
+  const working = save.isPending || save.isSuccess || removal.isPending
+
   return (
-    <article className={`min-w-0 space-y-3 wrap-break-word ${panelClass}`}>
-      <div>
-        <h3 className="text-lg leading-tight font-semibold">{idea.title}</h3>
-        <p className="mt-1 text-sm text-muted-foreground">{idea.difficulty.charAt(0).toUpperCase() + idea.difficulty.slice(1)}</p>
-      </div>
-      <p className="text-sm">{idea.description}</p>
-      <div>
-        <h4 className="text-sm font-semibold">Owned parts</h4>
-        <ul className="mt-1 space-y-1 text-sm">
-          {idea.owned_parts.map((part) => (
-            <li key={part.component_id} className="flex items-center gap-2">
-              <CategoryBand category={part.category} />
-              <div className="min-w-0 flex-1">
-                <p>{part.name}</p>
-                <p className="text-xs text-muted-foreground">{part.category}</p>
-              </div>
-              <span className="font-mono">×{part.quantity}</span>
-            </li>
-          ))}
-        </ul>
-      </div>
-      <div>
-        <h4 className="text-sm font-semibold">Parts to buy</h4>
-        {idea.purchases.length ? (
-          <ul className="mt-1 space-y-1 text-sm">
-            {idea.purchases.map((part, index) => (
-              <li key={index} className="flex justify-between gap-2">
-                <span className="min-w-0">{part.name}</span><span className="font-mono">×{part.quantity}</span>
-              </li>
-            ))}
-          </ul>
-        ) : <p className="text-sm text-muted-foreground">None</p>}
-      </div>
-      <div>
-        <Button
-          type="button"
-          variant="outline"
-          disabled={save.isPending || save.isSuccess || removal.isPending}
-          onClick={() => {
-            if (busy.current) return
-            busy.current = true
-            removal.reset()
-            save.mutate(undefined, { onError: () => { busy.current = false } })
-          }}
-        >
-          {save.isPending ? <LoadingStatus label="Saving…" size="inline" /> : save.isSuccess ? 'Saved' : 'Save as project'}
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          className="text-destructive"
-          disabled={save.isPending || save.isSuccess || removal.isPending}
-          onClick={() => {
-            if (busy.current || !window.confirm(`Delete “${idea.title}” from idea history? This cannot be undone. Saved projects and inventory will stay unchanged.`)) return
-            busy.current = true
-            setSaveError('')
-            removal.mutate()
-          }}
-        >
-          {removal.isPending ? <LoadingStatus label="Deleting…" size="inline" /> : 'Delete idea'}
-        </Button>
-        {removal.isError && (
-          <p role="alert" className="mt-2 text-sm text-destructive">Could not delete idea. Try again.</p>
-        )}
-        {saveError && <p role="alert" className="mt-2 text-sm text-destructive">{saveError}</p>}
-      </div>
-    </article>
+    // Saving and deleting finish by taking this card away, so the popup stays put until they do.
+    <Dialog.Root open={open} onOpenChange={(next) => { if (!working) setOpen(next) }}>
+      {/* `relative` makes the card the box that the title button's overlay stretches across. */}
+      <article className={`relative min-w-0 wrap-break-word hover:border-primary/60 hover:bg-muted/60 ${panelClass}`}>
+        <h3 className="text-base leading-tight font-semibold">
+          <Dialog.Trigger asChild>
+            <button
+              type="button"
+              className="cursor-pointer text-left outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:border focus-visible:after:border-primary focus-visible:after:ring-[3px] focus-visible:after:ring-primary/20"
+            >
+              {idea.title}
+            </button>
+          </Dialog.Trigger>
+        </h3>
+        <p className="mt-1 text-sm text-muted-foreground">{difficultyLabel(idea)}</p>
+        <p className="mt-2 line-clamp-2 text-sm">{idea.description}</p>
+        <p className="mt-3 font-mono text-[12.5px] tracking-[-0.01em] text-muted-foreground">{partsSummary(idea)}</p>
+      </article>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-foreground/30" />
+        <Dialog.Content className="fixed top-1/2 left-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 space-y-4 overflow-y-auto rounded-lg border border-border bg-card p-4 wrap-break-word text-card-foreground shadow-lg outline-none sm:p-5">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <Dialog.Title className="text-lg leading-tight font-semibold">{idea.title}</Dialog.Title>
+              <p className="mt-1 text-sm text-muted-foreground">{difficultyLabel(idea)}</p>
+            </div>
+            <Dialog.Close asChild>
+              <Button type="button" variant="outline" size="sm" disabled={working}>Close</Button>
+            </Dialog.Close>
+          </div>
+          <Dialog.Description className="text-sm">{idea.description}</Dialog.Description>
+          <div>
+            <h4 className="text-sm font-semibold">Owned parts</h4>
+            <ul className="mt-1.5 divide-y divide-row border-y border-row text-sm">
+              {idea.owned_parts.map((part) => (
+                <li key={part.component_id} className="flex items-center gap-2 py-1.5">
+                  <CategoryBand category={part.category} />
+                  <div className="min-w-0 flex-1">
+                    <p>{part.name}</p>
+                    <p className="text-xs text-muted-foreground">{part.category}</p>
+                  </div>
+                  <span className="font-mono">×{part.quantity}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div>
+            <h4 className="text-sm font-semibold">Parts to buy</h4>
+            {idea.purchases.length ? (
+              <ul className="mt-1.5 divide-y divide-row border-y border-row text-sm">
+                {idea.purchases.map((part, index) => (
+                  <li key={index} className="flex justify-between gap-2 py-1.5">
+                    <span className="min-w-0">{part.name}</span><span className="font-mono">×{part.quantity}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="mt-1 text-sm text-muted-foreground">None</p>}
+          </div>
+          <div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Button
+                type="button"
+                disabled={working}
+                onClick={() => {
+                  if (busy.current) return
+                  busy.current = true
+                  removal.reset()
+                  save.mutate(undefined, { onError: () => { busy.current = false } })
+                }}
+              >
+                {save.isPending ? <LoadingStatus label="Saving…" size="inline" /> : save.isSuccess ? 'Saved' : 'Save as project'}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                className="text-destructive"
+                disabled={working}
+                onClick={() => {
+                  if (busy.current || !window.confirm(`Delete “${idea.title}” from idea history? This cannot be undone. Saved projects and inventory will stay unchanged.`)) return
+                  busy.current = true
+                  setSaveError('')
+                  removal.mutate()
+                }}
+              >
+                {removal.isPending ? <LoadingStatus label="Deleting…" size="inline" /> : 'Delete idea'}
+              </Button>
+            </div>
+            {removal.isError && (
+              <p role="alert" className="mt-2 text-sm text-destructive">Could not delete idea. Try again.</p>
+            )}
+            {saveError && <p role="alert" className="mt-2 text-sm text-destructive">{saveError}</p>}
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   )
+}
+
+function difficultyLabel(idea: ProjectIdea): string {
+  return idea.difficulty.charAt(0).toUpperCase() + idea.difficulty.slice(1)
+}
+
+/** How many kinds of part an idea uses, such as "3 owned parts · 1 to buy". */
+function partsSummary(idea: ProjectIdea): string {
+  const owned = `${idea.owned_parts.length} owned ${idea.owned_parts.length === 1 ? 'part' : 'parts'}`
+  return idea.purchases.length ? `${owned} · ${idea.purchases.length} to buy` : `${owned} · nothing to buy`
 }

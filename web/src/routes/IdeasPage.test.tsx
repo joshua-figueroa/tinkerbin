@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { IdeasPage } from './IdeasPage'
 import { renderWithProviders } from '@/test/renderWithProviders'
@@ -100,9 +100,17 @@ describe('Project ideas', () => {
     expect(await screen.findByRole('heading', { name: 'Garden base station' })).toBeInTheDocument()
     expect(screen.getByText('Read a sensor on your bench.')).toBeInTheDocument()
     expect(screen.getByText('Beginner')).toBeInTheDocument()
-    expect(screen.getByText('Board')).toBeInTheDocument()
-    expect(screen.getByText('LED')).toBeInTheDocument()
-    expect(screen.getByText('×2')).toBeInTheDocument()
+    // The card counts the parts. The popup lists them.
+    expect(screen.getByText('1 owned part · 1 to buy')).toBeInTheDocument()
+    expect(screen.queryByText('Board')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Garden base station' }))
+    const details = await screen.findByRole('dialog', { name: 'Garden base station' })
+    expect(details).toHaveTextContent('Read a sensor on your bench.')
+    expect(within(details).getByText('Board')).toBeInTheDocument()
+    expect(within(details).getByText('LED')).toBeInTheDocument()
+    expect(within(details).getByText('×2')).toBeInTheDocument()
+    fireEvent.click(within(details).getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(screen.getByText(/80 components/)).toHaveTextContent('24 KiB')
     expect(submissions()).toHaveLength(1)
     requests.mockResolvedValueOnce(json({ inventory_limited: false, ideas: [] }))
@@ -166,7 +174,8 @@ describe('Project ideas', () => {
     historyRead.mockResolvedValueOnce(json({ generations: [{ ...batch, ideas: [idea, sibling] }] }))
     vi.stubGlobal('confirm', vi.fn().mockReturnValueOnce(false).mockReturnValue(true))
     visit()
-    const [remove] = await screen.findAllByRole('button', { name: 'Delete idea' })
+    fireEvent.click(await screen.findByRole('button', { name: idea.title }))
+    const remove = await screen.findByRole('button', { name: 'Delete idea' })
     fireEvent.click(remove)
     expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining(idea.title))
     expect(requests.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false)
@@ -177,6 +186,7 @@ describe('Project ideas', () => {
     requests.mockResolvedValueOnce(new Response(null, { status: 204 }))
     fireEvent.click(remove)
     await waitFor(() => expect(screen.queryByText(idea.title)).not.toBeInTheDocument())
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.getByText('Timer')).toBeInTheDocument()
     expect(requests).toHaveBeenLastCalledWith('/api/ideas/history/batch/ideas/garden', expect.objectContaining({ method: 'DELETE' }))
   })
@@ -184,6 +194,7 @@ describe('Project ideas', () => {
   describe('Save as project', () => {
     async function historicalSave() {
       visit()
+      fireEvent.click(await screen.findByRole('button', { name: idea.title }))
       return screen.findByRole('button', { name: 'Save as project' })
     }
 
