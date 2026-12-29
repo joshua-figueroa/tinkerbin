@@ -79,7 +79,7 @@ export function DeleteComponentDialog({ componentName, deleting, projects, onCon
           variant="outline"
           disabled={deleting}
         >
-          {deleting ? <LoadingStatus label="Deleting…" size="inline" /> : 'Delete component'}
+          {deleting ? <LoadingStatus label="Deleting…" size="inline" instead="Delete component" /> : 'Delete component'}
         </Button>
       </AlertDialogTrigger>
       <AlertDialogContent className="w-[calc(100%-2rem)]">
@@ -101,7 +101,7 @@ export function DeleteComponentDialog({ componentName, deleting, projects, onCon
             disabled={deleting}
             onClick={onConfirm}
           >
-            {deleting ? <LoadingStatus label="Deleting…" size="inline" /> : 'Delete component'}
+            {deleting ? <LoadingStatus label="Deleting…" size="inline" instead="Delete component" /> : 'Delete component'}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

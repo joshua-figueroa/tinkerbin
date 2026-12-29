@@ -122,7 +122,7 @@ export function ComponentPage({ componentId }: ComponentPageProps) {
             <DeleteComponentDialog componentName={component.name} deleting={deleting} projects={projectsQuery.data ?? []} onConfirm={() => void remove()} />
             <Button type="button" variant="outline" disabled={saving} onClick={() => { setDeleteError(''); setEditing(false) }}>Cancel</Button>
             <Button type="submit" form={editFormId} disabled={saving}>
-              {saving ? <LoadingStatus label="Saving…" size="inline" /> : 'Save changes'}
+              {saving ? <LoadingStatus label="Saving…" size="inline" instead="Save changes" /> : 'Save changes'}
             </Button>
           </div>
         ) : (

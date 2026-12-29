@@ -177,7 +177,7 @@ export function ComponentForm({
       {submitPlacement === 'inline' && (
         <div className="pt-1.5">
           <Button type="submit" disabled={pending || !specsValid}>
-            {pending ? <LoadingStatus label="Saving…" size="inline" /> : submitLabel}
+            {pending ? <LoadingStatus label="Saving…" size="inline" instead={submitLabel} /> : submitLabel}
           </Button>
         </div>
       )}

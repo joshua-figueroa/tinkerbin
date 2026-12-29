@@ -343,7 +343,7 @@ function IdeaCard({ generationId, idea }: { generationId: string; idea: StoredId
                   save.mutate(undefined, { onError: () => { busy.current = false } })
                 }}
               >
-                {save.isPending ? <LoadingStatus label="Saving…" size="inline" /> : save.isSuccess ? 'Saved' : 'Save as project'}
+                {save.isPending ? <LoadingStatus label="Saving…" size="inline" instead="Save as project" /> : save.isSuccess ? 'Saved' : 'Save as project'}
               </Button>
               <Button
                 type="button"
@@ -357,7 +357,7 @@ function IdeaCard({ generationId, idea }: { generationId: string; idea: StoredId
                   removal.mutate()
                 }}
               >
-                {removal.isPending ? <LoadingStatus label="Deleting…" size="inline" /> : 'Delete idea'}
+                {removal.isPending ? <LoadingStatus label="Deleting…" size="inline" instead="Delete idea" /> : 'Delete idea'}
               </Button>
             </div>
             {removal.isError && (

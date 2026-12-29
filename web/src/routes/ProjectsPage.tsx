@@ -106,7 +106,7 @@ function NewProjectForm() {
         />
         {error && <p className="mt-1.5 text-[13px] text-destructive" role="alert">{error}</p>}
       </div>
-      <Button type="submit" disabled={creating || title.trim() === ''}>{creating ? <LoadingStatus label="Creating…" size="inline" /> : 'Start blank project'}</Button>
+      <Button type="submit" disabled={creating || title.trim() === ''}>{creating ? <LoadingStatus label="Creating…" size="inline" instead="Start blank project" /> : 'Start blank project'}</Button>
     </form>
   )
 }

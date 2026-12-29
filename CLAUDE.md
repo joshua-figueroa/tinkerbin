@@ -154,6 +154,7 @@ There is a light and a dark theme, switched from the header and remembered in th
 ### Motion and loading
 
 - **The resistor is the app's one loading animation.** Every wait shows `LoadingStatus` (`web/src/components/LoadingStatus.tsx`), which pairs the animated resistor with text that says what is waiting. No spinners, skeletons or bare "Loading…" text. Use `size="inline"` inside a button, `"hero"` for a wait that fills a panel.
+- **A quick wait shows nothing.** Most saves finish in a few milliseconds, and showing each one makes the page flicker. `LoadingStatus` stays hidden for its first 250 ms and disabled controls wait as long before they dim, so don't add your own "saving" flags that flip the UI for a moment. In a button, pass the usual label as `instead` so the text doesn't swap.
 - **Animate wherever something changes**, and keep it lightweight: CSS only, about 200 ms, `transform` and `opacity` where possible, no animation library, and nothing anyone has to wait for.
 - `web/src/index.css` already animates pages, tab panels and `role="alert"`/`role="status"` messages as they appear, eases hover and focus changes, and gives everything clickable a pointer cursor. Don't repeat those per component.
 - For anything else that appears, use the classes in `web/src/lib/motion.ts`: `appear` for new content, `fadeIn` for table and list rows, `overlayMotion` and `dialogMotion` for Radix dialogs.

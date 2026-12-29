@@ -31,7 +31,7 @@ export function DeleteProjectDialog({ projectTitle, holdsParts, deleting, onConf
           variant="outline"
           disabled={deleting}
         >
-          {deleting ? <LoadingStatus label="Deleting…" size="inline" /> : 'Delete project'}
+          {deleting ? <LoadingStatus label="Deleting…" size="inline" instead="Delete project" /> : 'Delete project'}
         </Button>
       </AlertDialogTrigger>
       <AlertDialogContent className="w-[calc(100%-2rem)]">

@@ -218,6 +218,16 @@
   }
 }
 
+/*
+ * A control that is disabled only while a quick save runs does not dim and brighten again: the
+ * dimming waits, and a save that is over by then never shows. Outside the layers, to win over
+ * the transition utilities on buttons.
+ */
+:where(button, input, select, textarea):disabled,
+:where([data-disabled]) {
+  transition: opacity 150ms ease-out 250ms;
+}
+
 /* Outside the layers, to win over the default cursor shadcn gives menu items and options. */
 :where([role='menuitem'], [role='menuitemradio'], [role='menuitemcheckbox'], [role='option']):not([data-disabled]) {
   cursor: pointer;

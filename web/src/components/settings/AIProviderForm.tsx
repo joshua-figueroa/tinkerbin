@@ -147,7 +147,7 @@ export function AIProviderForm({ settings }: { settings: AISettings }) {
       )}
       {failure && <p className="text-[13px] text-destructive" role="alert">{errorMessage(failure, 'Unable to save the settings')}</p>}
       <div className="flex flex-wrap items-center gap-3">
-        <Button type="submit" disabled={busy || !hasUnsavedChanges}>{save.isPending ? <LoadingStatus label="Saving…" size="inline" /> : 'Save'}</Button>
+        <Button type="submit" disabled={busy || !hasUnsavedChanges}>{save.isPending ? <LoadingStatus label="Saving…" size="inline" instead="Save" /> : 'Save'}</Button>
         {removeKey.isPending && <LoadingStatus label="Removing API key…" className="text-sm" />}
         {save.isSuccess && <p role="status" className="text-sm text-muted-foreground">Settings saved.</p>}
         {removeKey.isSuccess && <p role="status" className="text-sm text-muted-foreground">Key removed.</p>}

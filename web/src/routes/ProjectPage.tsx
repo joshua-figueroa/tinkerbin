@@ -435,7 +435,7 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
             disabled={loadingLatest}
             onClick={() => void loadLatestVersion()}
           >
-            {loadingLatest ? <LoadingStatus label="Loading latest version…" size="inline" /> : 'Load latest version'}
+            {loadingLatest ? <LoadingStatus label="Loading latest version…" size="inline" instead="Load latest version" /> : 'Load latest version'}
           </Button>
           {reloadFailed && <p className="mt-2 text-[13.5px] text-destructive">Could not load the latest version. Try again.</p>}
         </div>
