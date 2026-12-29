@@ -5,6 +5,7 @@ import { cn } from 'cn'
 import { componentDrawingImageUrl } from '@/api/client'
 import type { ComponentDrawing } from '@/api/types'
 import { LoadingStatus } from '@/components/LoadingStatus'
+import { EditorFullScreenButton } from '@/components/project/EditorFullScreen'
 import { Button } from '@/components/ui/button'
 import { dragThresholdPixels, useCanvasView } from '@/hooks/useCanvasView'
 import { serialMonitorId } from '@/lib/wokwi/diagram'
@@ -618,6 +619,7 @@ export function WiringDiagram({ diagram: savedDiagram, drawings = noDrawings, ed
             <span className="w-11 text-center font-mono text-[12px]">{Math.round(view.scale * 100)}%</span>
             <Button type="button" variant="ghost" size="icon-sm" aria-label="Zoom in" disabled={!canvasView.canZoomIn} onClick={() => canvasView.zoomStep('in')}><ZoomInIcon /></Button>
             <Button type="button" variant="ghost" size="sm" onClick={canvasView.centre}>Centre</Button>
+            <EditorFullScreenButton />
           </div>
         )}
       </div>

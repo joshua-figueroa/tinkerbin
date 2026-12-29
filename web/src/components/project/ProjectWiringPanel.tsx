@@ -8,6 +8,7 @@ import { AiDraftNote } from '@/components/project/AiDraftNote'
 import { CopyAndDownloadButtons } from '@/components/project/CopyAndDownloadButtons'
 import { WiringDiagram } from '@/components/project/WiringDiagram'
 import type { ComponentDrawings } from '@/components/project/WiringDiagram'
+import { EditorFullScreenProvider, LeaveFullScreenOnClose, useEditorFullScreen } from '@/components/project/EditorFullScreen'
 import { WiringEditor } from '@/components/project/WiringEditor'
 import {
   AlertDialog,
@@ -48,6 +49,10 @@ function diagramContents({ parts, wires }: Diagram): string {
   return `${parts.length} ${parts.length === 1 ? 'part' : 'parts'}, ${wires.length} ${wires.length === 1 ? 'wire' : 'wires'}`
 }
 
+const editorWindowClass = 'top-1/2 left-1/2 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-6xl -translate-x-1/2 -translate-y-1/2 rounded-lg border border-border shadow-lg'
+// Only the tools and the canvas show. The canvas takes the height the tools leave, which is two rows of them (three on a phone).
+const editorFullScreenClass = 'inset-0 [&_.drawing-paper]:h-[calc(100dvh-9rem)]! sm:[&_.drawing-paper]:h-[calc(100dvh-7.25rem)]! [&_.drawing-paper~*]:hidden'
+
 interface EditorSession {
   /** The diagram text when the editor opened, which may already have held unsaved changes. */
   textOnOpening: string
@@ -62,6 +67,8 @@ export function ProjectWiringPanel({ project, drawings, value, hasSavedDiagram, 
   const [justSaved, setJustSaved] = useState(false)
   // Set while the editor popup is open. Closing it can put the diagram back as it was on opening.
   const [editorSession, setEditorSession] = useState<EditorSession | null>(null)
+  const editorFullScreen = useEditorFullScreen()
+  const fullScreen = editorFullScreen.fullScreen
   const [confirmingClose, setConfirmingClose] = useState(false)
   const editorArea = useRef<HTMLDivElement>(null)
   const reading = useMemo(() => readDiagram(value), [value])
@@ -168,14 +175,14 @@ export function ProjectWiringPanel({ project, drawings, value, hasSavedDiagram, 
           <Dialog.Portal>
             <Dialog.Overlay className={`fixed inset-0 z-50 bg-foreground/30 ${overlayMotion}`} />
             <Dialog.Content
-              className={`fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-6xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-lg border border-border bg-background text-foreground shadow-lg outline-none ${overlayMotion}`}
+              className={`fixed z-50 flex flex-col overflow-hidden bg-background text-foreground outline-none ${fullScreen ? editorFullScreenClass : editorWindowClass} ${overlayMotion}`}
               // Inside the canvas area, Escape belongs to the editor: it gives up on a wire or a
               // selection before it asks to close.
               onEscapeKeyDown={(event) => {
                 if (event.target instanceof Node && editorArea.current?.contains(event.target)) event.preventDefault()
               }}
             >
-              <div className="flex flex-wrap items-center gap-2 border-b border-border bg-card px-4 py-3">
+              <div className={`flex flex-wrap items-center gap-2 border-b border-border bg-card px-4 py-3 ${fullScreen ? 'hidden' : ''}`}>
                 <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3">
                   <Dialog.Title className="text-base font-semibold">Edit wiring diagram</Dialog.Title>
                   <p className="text-[13px] text-muted-foreground" role="status">{hasUnsavedChanges ? 'Unsaved changes' : ''}</p>
@@ -186,18 +193,21 @@ export function ProjectWiringPanel({ project, drawings, value, hasSavedDiagram, 
               <Dialog.Description className="sr-only">
                 Move parts, join pins and add parts to the wiring diagram. Saving closes this editor.
               </Dialog.Description>
-              <div ref={editorArea} className="min-h-0 space-y-3 overflow-y-auto p-4">
+              <div ref={editorArea} className={`min-h-0 space-y-3 overflow-y-auto ${fullScreen ? 'p-3' : 'p-4'}`}>
                 {saveProblems}
-                <WiringEditor
-                  project={project}
-                  drawings={drawings}
-                  text={value}
-                  diagram={reading.diagram}
-                  disabled={disabled}
-                  onChange={(text) => { clearMessages(); onChange(text) }}
-                  onClose={requestCloseEditor}
-                  write={writeFromEditor}
-                />
+                <EditorFullScreenProvider value={editorFullScreen}>
+                  <LeaveFullScreenOnClose />
+                  <WiringEditor
+                    project={project}
+                    drawings={drawings}
+                    text={value}
+                    diagram={reading.diagram}
+                    disabled={disabled}
+                    onChange={(text) => { clearMessages(); onChange(text) }}
+                    onClose={requestCloseEditor}
+                    write={writeFromEditor}
+                  />
+                </EditorFullScreenProvider>
               </div>
             </Dialog.Content>
           </Dialog.Portal>
