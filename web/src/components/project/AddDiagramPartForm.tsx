@@ -11,7 +11,8 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { errorMessage } from '@/lib/projectLabels'
 import { attributesFor, breadboards, guessDrawing, labelledBox, partDrawings } from '@/lib/wokwi/catalogue'
-import { componentAttribute, pinNamesAttribute, splitPinNames } from '@/lib/wokwi/diagram'
+import { componentAttribute, countPartsByComponent, pinNamesAttribute, splitPinNames } from '@/lib/wokwi/diagram'
+import type { Diagram } from '@/lib/wokwi/diagram'
 import { slugFrom } from '@/lib/wokwi/edit'
 
 const ownDrawing = 'own-drawing'
@@ -23,6 +24,8 @@ export interface ChosenPart {
 
 interface AddDiagramPartFormProps {
   project: Project
+  /** The diagram so far, which says how many of each project part are already on it. */
+  diagram: Diagram
   drawings: ComponentDrawings
   disabled: boolean
   /** Runs one write with the project's current version. Resolves to nothing if the version was stale. */
@@ -39,7 +42,7 @@ interface PartOption {
   /** Null for a part to buy and for a plain breadboard. */
   componentId: string | null
   source:
-    | { kind: 'project'; partId: string; quantityNeeded: number }
+    | { kind: 'project'; partId: string; quantityNeeded: number; onDiagram: number }
     | { kind: 'inventory'; quantity: number }
     | { kind: 'breadboard'; type: string }
 }
@@ -48,7 +51,7 @@ interface PartOption {
  * Chooses a part for the diagram and how it is drawn. A component that is not in the project yet
  * joins its parts list as well, so the diagram never uses something the list doesn't have.
  */
-export function AddDiagramPartForm({ project, drawings, disabled, write, onAdd, onCancel }: AddDiagramPartFormProps) {
+export function AddDiagramPartForm({ project, diagram, drawings, disabled, write, onAdd, onCancel }: AddDiagramPartFormProps) {
   const componentsQuery = useQuery({ queryKey: ['components', '', undefined], queryFn: () => listComponents() })
   const [chosenKey, setChosenKey] = useState('')
   // Empty until the user overrules the suggestion.
@@ -58,13 +61,14 @@ export function AddDiagramPartForm({ project, drawings, disabled, write, onAdd, 
   const [error, setError] = useState('')
 
   const components = componentsQuery.data ?? []
+  const onDiagram = countPartsByComponent(diagram.parts)
   const listedComponentIds = new Set(project.parts.map((part) => part.component_id))
   const projectOptions = project.parts.map<PartOption>((part) => ({
     key: `project:${part.id}`,
     name: part.name,
     partNumber: components.find((component) => component.id === part.component_id)?.part_number ?? '',
     componentId: part.component_id,
-    source: { kind: 'project', partId: part.id, quantityNeeded: part.quantity_needed },
+    source: { kind: 'project', partId: part.id, quantityNeeded: part.quantity_needed, onDiagram: onDiagram.get(part.component_id ?? '') ?? 0 },
   }))
   const inventoryOptions = components.filter((component) => !listedComponentIds.has(component.id)).map<PartOption>((component) => ({
     key: `inventory:${component.id}`,
@@ -200,8 +204,16 @@ function PartOptions({ label, options }: { label: string; options: PartOption[] 
     <SelectGroup>
       <SelectLabel>{label}</SelectLabel>
       {options.map((option) => (
-        <SelectItem key={option.key} value={option.key}>
+        // A project part that is all on the diagram can't go on again: that would double it.
+        <SelectItem
+          key={option.key}
+          value={option.key}
+          disabled={option.source.kind === 'project' && option.source.onDiagram >= option.source.quantityNeeded}
+        >
           {option.name}
+          {option.source.kind === 'project' && option.source.onDiagram > 0 && (
+            <span className="font-mono text-[12.5px] text-muted-foreground">{option.source.onDiagram} of {option.source.quantityNeeded} on the diagram</span>
+          )}
           {option.source.kind === 'inventory' && <span className="font-mono text-[12.5px] text-muted-foreground">×{option.source.quantity}</span>}
         </SelectItem>
       ))}

@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { Dialog } from 'radix-ui'
+import { useMemo, useRef, useState } from 'react'
 import { diagramProblemsFrom } from '@/api/client'
 import type { DiagramProblem } from '@/api/client'
 import type { Project } from '@/api/types'
@@ -7,6 +8,16 @@ import { CopyAndDownloadButtons } from '@/components/project/CopyAndDownloadButt
 import { WiringDiagram } from '@/components/project/WiringDiagram'
 import type { ComponentDrawings } from '@/components/project/WiringDiagram'
 import { WiringEditor } from '@/components/project/WiringEditor'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
@@ -30,12 +41,22 @@ interface ProjectWiringPanelProps {
   write: (request: (version: number) => Promise<Project>) => Promise<Project | undefined>
 }
 
+interface EditorSession {
+  /** The diagram text when the editor opened, which may already have held unsaved changes. */
+  textOnOpening: string
+  /** True once the editor has added to the project's parts list. */
+  changedPartsList: boolean
+}
+
 /** The wiring diagram and its diagram.json text. The page owns the draft so it survives switching tabs. */
 export function ProjectWiringPanel({ project, drawings, value, hasSavedDiagram, hasUnsavedChanges, fromAiDraft, disabled, onChange, onDiscard, onSave, write }: ProjectWiringPanelProps) {
   const [error, setError] = useState('')
   const [problems, setProblems] = useState<DiagramProblem[]>([])
   const [justSaved, setJustSaved] = useState(false)
-  const [editing, setEditing] = useState(false)
+  // Set while the editor popup is open. Closing it can put the diagram back as it was on opening.
+  const [editorSession, setEditorSession] = useState<EditorSession | null>(null)
+  const [confirmingClose, setConfirmingClose] = useState(false)
+  const editorArea = useRef<HTMLDivElement>(null)
   const reading = useMemo(() => readDiagram(value), [value])
   const syntaxError = reading.kind === 'syntax-error' ? reading.error : null
   const removing = reading.kind === 'empty' && hasSavedDiagram
@@ -46,16 +67,69 @@ export function ProjectWiringPanel({ project, drawings, value, hasSavedDiagram, 
     setJustSaved(false)
   }
 
-  async function save() {
+  /** Resolves to false when the save failed with something to show beside the Save button. */
+  async function save(): Promise<boolean> {
     clearMessages()
     try {
       await onSave()
       setJustSaved(true)
+      return true
     } catch (saveError) {
       setProblems(diagramProblemsFrom(saveError))
       setError(errorMessage(saveError, 'Unable to save the wiring'))
+      return false
     }
   }
+
+  const changedInEditor = editorSession !== null && value !== editorSession.textOnOpening
+
+  function closeEditor() {
+    setEditorSession(null)
+    setConfirmingClose(false)
+  }
+
+  /** Close, Escape or a click outside the editor. Changes made in it are asked about first. */
+  function requestCloseEditor() {
+    if (disabled) return
+    if (changedInEditor) setConfirmingClose(true)
+    else closeEditor()
+  }
+
+  async function saveAndCloseEditor() {
+    setConfirmingClose(false)
+    // A save refused because the project changed elsewhere closes the editor too: the changes
+    // stay on the page as unsaved, under the notice that says what to do about them.
+    if (await save()) closeEditor()
+  }
+
+  function discardAndCloseEditor() {
+    clearMessages()
+    if (editorSession) onChange(editorSession.textOnOpening)
+    closeEditor()
+  }
+
+  /** Notes when the editor changes the parts list, which is saved at once and outlives a discard. */
+  async function writeFromEditor(request: (version: number) => Promise<Project>) {
+    const updated = await write(request)
+    if (updated) setEditorSession((session) => session && { ...session, changedPartsList: true })
+    return updated
+  }
+
+  const saveProblems = error && (
+    <div className="text-[13px] text-destructive" role="alert">
+      <p>{error}</p>
+      {problems.length > 0 && (
+        <ul className="mt-1 list-disc space-y-0.5 pl-5">
+          {problems.map((problem, index) => (
+            <li key={index}>
+              {problem.path && <span className="font-mono">{problem.path}: </span>}
+              {problem.message}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
 
   return (
     <div className="space-y-4">
@@ -63,25 +137,70 @@ export function ProjectWiringPanel({ project, drawings, value, hasSavedDiagram, 
 
       {reading.kind === 'diagram' && (
         <div className="space-y-2.5">
-          {editing ? (
-            <WiringEditor
-              project={project}
-              drawings={drawings}
-              text={value}
-              diagram={reading.diagram}
-              disabled={disabled}
-              onChange={(text) => { clearMessages(); onChange(text) }}
-              onDone={() => setEditing(false)}
-              write={write}
-            />
-          ) : (
-            <>
-              <Button type="button" variant="outline" onClick={() => setEditing(true)}>Edit diagram</Button>
-              <WiringDiagram diagram={reading.diagram} drawings={drawings} />
-            </>
-          )}
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => { clearMessages(); setEditorSession({ textOnOpening: value, changedPartsList: false }) }}
+          >
+            Edit diagram
+          </Button>
+          <WiringDiagram diagram={reading.diagram} drawings={drawings} />
         </div>
       )}
+      {reading.kind === 'diagram' && (
+        <Dialog.Root open={editorSession !== null} onOpenChange={(open) => { if (!open) requestCloseEditor() }}>
+          <Dialog.Portal>
+            <Dialog.Overlay className="fixed inset-0 z-50 bg-foreground/30" />
+            <Dialog.Content
+              className="fixed inset-2 z-50 flex flex-col overflow-hidden rounded-lg border border-border bg-background text-foreground shadow-lg outline-none sm:inset-4"
+              // Inside the canvas area, Escape belongs to the editor: it gives up on a wire or a
+              // selection before it asks to close.
+              onEscapeKeyDown={(event) => {
+                if (event.target instanceof Node && editorArea.current?.contains(event.target)) event.preventDefault()
+              }}
+            >
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border bg-card px-4 py-3">
+                <Dialog.Title className="text-base font-semibold">Edit wiring diagram</Dialog.Title>
+                <p className="mr-auto text-[13px] text-muted-foreground" role="status">{hasUnsavedChanges ? 'Unsaved changes' : ''}</p>
+                <Button type="button" disabled={disabled || !hasUnsavedChanges} onClick={() => void saveAndCloseEditor()}>Save wiring</Button>
+                <Button type="button" variant="outline" disabled={disabled} onClick={requestCloseEditor}>Close</Button>
+              </div>
+              <Dialog.Description className="sr-only">
+                Move parts, join pins and add parts to the wiring diagram. Saving closes this editor.
+              </Dialog.Description>
+              <div ref={editorArea} className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
+                {saveProblems}
+                <WiringEditor
+                  project={project}
+                  drawings={drawings}
+                  text={value}
+                  diagram={reading.diagram}
+                  disabled={disabled}
+                  onChange={(text) => { clearMessages(); onChange(text) }}
+                  onClose={requestCloseEditor}
+                  write={writeFromEditor}
+                />
+              </div>
+            </Dialog.Content>
+          </Dialog.Portal>
+        </Dialog.Root>
+      )}
+      <AlertDialog open={confirmingClose} onOpenChange={setConfirmingClose}>
+        <AlertDialogContent className="w-[calc(100%-2rem)] sm:max-w-md!">
+          <AlertDialogHeader className="place-items-start text-left">
+            <AlertDialogTitle className="font-bold font-stretch-[108%]">Save your changes to the diagram?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Discarding puts the diagram back as it was when you opened the editor.
+              {editorSession?.changedPartsList && ' Parts you added to the project\'s parts list stay there either way.'}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="bg-transparent">
+            <AlertDialogCancel>Keep editing</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" onClick={discardAndCloseEditor}>Discard changes</AlertDialogAction>
+            <AlertDialogAction onClick={() => void saveAndCloseEditor()}>Save wiring</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       {reading.kind === 'empty' && (
         <div className="rounded-md border border-border bg-card p-4">
           <p className="font-semibold">No wiring diagram yet</p>
@@ -122,21 +241,7 @@ export function ProjectWiringPanel({ project, drawings, value, hasSavedDiagram, 
         />
       </div>
 
-      {error && (
-        <div className="text-[13px] text-destructive" role="alert">
-          <p>{error}</p>
-          {problems.length > 0 && (
-            <ul className="mt-1 list-disc space-y-0.5 pl-5">
-              {problems.map((problem, index) => (
-                <li key={index}>
-                  {problem.path && <span className="font-mono">{problem.path}: </span>}
-                  {problem.message}
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
+      {saveProblems}
 
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" disabled={disabled || !hasUnsavedChanges || syntaxError !== null} onClick={() => void save()}>Save wiring</Button>

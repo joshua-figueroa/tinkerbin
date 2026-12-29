@@ -12,7 +12,7 @@ import type { ComponentDrawings, DiagramSelection } from '@/components/project/W
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { componentAttribute, splitPinNames } from '@/lib/wokwi/diagram'
+import { componentAttribute, countPartsByComponent, splitPinNames } from '@/lib/wokwi/diagram'
 import type { Diagram, DiagramPart, DiagramWire, WireEnd } from '@/lib/wokwi/diagram'
 import { addPart, addPinNames, addWire, matchToComponent, movePart, recolourWire, removePart, removeWire, rotatePart } from '@/lib/wokwi/edit'
 import { hasDrawingFor } from '@/lib/wokwi/elements'
@@ -26,7 +26,8 @@ interface WiringEditorProps {
   diagram: Diagram
   disabled: boolean
   onChange: (text: string) => void
-  onDone: () => void
+  /** Asks to leave the editor: Escape with nothing picked. Whoever shows the editor decides. */
+  onClose: () => void
   /** Runs one write with the project's current version. Resolves to nothing if the version was stale. */
   write: (request: (version: number) => Promise<Project>) => Promise<Project | undefined>
 }
@@ -43,7 +44,7 @@ const wireColours = ['black', 'red', 'green', 'blue', 'yellow', 'orange', 'purpl
 const gapBesideNewPart = 40
 
 /** The wiring diagram as a canvas: drag parts, join pins, and add parts from the project or inventory. */
-export function WiringEditor({ project, drawings, text, diagram, disabled, onChange, onDone, write }: WiringEditorProps) {
+export function WiringEditor({ project, drawings, text, diagram, disabled, onChange, onClose, write }: WiringEditorProps) {
   const [selection, setSelection] = useState<DiagramSelection | null>(null)
   const [wireStart, setWireStart] = useState<WireEnd | null>(null)
   const [zoomIndex, setZoomIndex] = useState(0)
@@ -134,7 +135,11 @@ export function WiringEditor({ project, drawings, text, diagram, disabled, onCha
       if (event.shiftKey) redo()
       else undo()
     } else if (withCommand || event.altKey) return
-    else if (event.key === 'Escape') clearPicked()
+    else if (event.key === 'Escape') {
+      // First gives up on what is picked, then on the editor itself.
+      if (selection || activeWireStart) clearPicked()
+      else onClose()
+    }
     else if (event.key === 'Delete' || event.key === 'Backspace') removeSelected()
     else if (key === 'r' && selectedPart && !disabled) apply(rotatePart(text, selectedPart.id))
     else return
@@ -149,10 +154,9 @@ export function WiringEditor({ project, drawings, text, diagram, disabled, onCha
         <Button type="button" variant="outline" size="icon" aria-label="Redo" disabled={disabled || history.future.length === 0} onClick={redo}><Redo2Icon /></Button>
         <Button type="button" variant="outline" size="icon" aria-label="Zoom out" disabled={zoomIndex === 0} onClick={() => setZoomIndex(zoomIndex - 1)}><ZoomOutIcon /></Button>
         <Button type="button" variant="outline" size="icon" aria-label="Zoom in" disabled={zoomIndex === zoomLevels.length - 1} onClick={() => setZoomIndex(zoomIndex + 1)}><ZoomInIcon /></Button>
-        <Button type="button" variant="outline" onClick={onDone}>Done editing</Button>
       </div>
 
-      {adding && <AddDiagramPartForm project={project} drawings={drawings} disabled={disabled} write={write} onAdd={addToDiagram} onCancel={() => setAdding(false)} />}
+      {adding && <AddDiagramPartForm project={project} diagram={diagram} drawings={drawings} disabled={disabled} write={write} onAdd={addToDiagram} onCancel={() => setAdding(false)} />}
 
       {/* Tall enough for two rows on a phone, so choosing a part doesn't shift the canvas mid-drag. */}
       <div className="flex min-h-16 flex-wrap content-center items-center gap-2 text-[13.5px] sm:min-h-9" aria-live="polite">
@@ -165,6 +169,8 @@ export function WiringEditor({ project, drawings, text, diagram, disabled, onCha
           <PartTools
             key={selectedPart.id}
             part={selectedPart}
+            project={project}
+            diagram={diagram}
             drawings={drawings}
             disabled={disabled}
             onRotate={() => apply(rotatePart(text, selectedPart.id))}
@@ -208,6 +214,8 @@ export function WiringEditor({ project, drawings, text, diagram, disabled, onCha
 
 interface PartToolsProps {
   part: DiagramPart
+  project: Project
+  diagram: Diagram
   drawings: ComponentDrawings
   disabled: boolean
   onRotate: () => void
@@ -218,11 +226,24 @@ interface PartToolsProps {
 
 const noComponent = 'none'
 
-function PartTools({ part, drawings, disabled, onRotate, onRemove, onMatch, onAddPins }: PartToolsProps) {
+function PartTools({ part, project, diagram, drawings, disabled, onRotate, onRemove, onMatch, onAddPins }: PartToolsProps) {
   const componentsQuery = useQuery({ queryKey: ['components', '', undefined], queryFn: () => listComponents() })
   const componentId = part.attrs[componentAttribute] ?? ''
   const drawn = drawings.has(componentId)
-  const drawnComponents = (componentsQuery.data ?? []).filter((component) => drawings.has(component.id))
+  // A part can stand for a component on the project's parts list that has a drawing, as long as
+  // the diagram's other parts haven't already used up how many the project needs.
+  const usedElsewhere = countPartsByComponent(diagram.parts.filter((other) => other.id !== part.id))
+  const choices = new Map<string, string>()
+  for (const projectPart of project.parts) {
+    const id = projectPart.component_id
+    if (id === null || !drawings.has(id)) continue
+    if (id === componentId || projectPart.quantity_needed > (usedElsewhere.get(id) ?? 0)) choices.set(id, projectPart.name)
+  }
+  // A match made before, to a component that has since left the parts list, still shows.
+  const currentDrawing = drawings.get(componentId)
+  if (currentDrawing && !choices.has(componentId)) {
+    choices.set(componentId, componentsQuery.data?.find((component) => component.id === componentId)?.name ?? currentDrawing.title)
+  }
   const undrawnMatch = drawn ? undefined : componentsQuery.data?.find((component) => component.id === componentId)
   const [pinText, setPinText] = useState('')
   const names = splitPinNames(pinText)
@@ -239,12 +260,12 @@ function PartTools({ part, drawings, disabled, onRotate, onRemove, onMatch, onAd
       <span className="font-mono text-[12.5px] font-semibold">{part.id}</span>
       <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={onRotate}>Rotate</Button>
       <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={onRemove}>Remove from diagram</Button>
-      {drawnComponents.length > 0 && (
+      {choices.size > 0 && (
         <Select value={drawn ? componentId : noComponent} disabled={disabled} onValueChange={(value) => onMatch(value === noComponent ? null : value)}>
           <SelectTrigger size="sm" className="w-56 max-w-full" aria-label={`Component for ${part.id}`}><SelectValue /></SelectTrigger>
           <SelectContent position="popper" align="start">
             <SelectItem value={noComponent}>{drawn ? 'No component' : 'Match to component…'}</SelectItem>
-            {drawnComponents.map((component) => <SelectItem key={component.id} value={component.id}>{component.name}</SelectItem>)}
+            {Array.from(choices, ([id, name]) => <SelectItem key={id} value={id}>{name}</SelectItem>)}
           </SelectContent>
         </Select>
       )}

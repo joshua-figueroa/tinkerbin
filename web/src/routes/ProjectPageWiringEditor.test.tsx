@@ -20,6 +20,7 @@ const savedDiagram = JSON.stringify({
   connections: [['uno:13', 'led1:A', 'green']],
 })
 const soilSensor = makeComponent({ id: '55555555-5555-4555-8555-555555555555', name: 'Soil moisture sensor', part_number: 'SEN0193', quantity: 4 })
+const soilPart = makeProjectPart({ id: '66666666-6666-4666-8666-666666666666', component_id: soilSensor.id, name: 'Soil moisture sensor', quantity_needed: 1 })
 const project = makeProject({ diagram: savedDiagram, wiring_from_ai_draft: true })
 const projectUrl = `/api/projects/${project.id}`
 
@@ -41,7 +42,7 @@ async function openEditor(initial: Project = project, components: Component[] = 
 }
 
 function diagram(): SavedDiagram {
-  return JSON.parse((screen.getByRole('textbox', { name: 'diagram.json' }) as HTMLTextAreaElement).value) as SavedDiagram
+  return JSON.parse((screen.getByLabelText('diagram.json') as HTMLTextAreaElement).value) as SavedDiagram
 }
 
 function part(id: string) {
@@ -74,7 +75,7 @@ test('dragging a part moves it once, can be undone and redone, and saves as the 
   await userEvent.click(screen.getByRole('button', { name: 'Redo' }))
   expect(diagram().parts[1]).toMatchObject({ left: 340, top: -25 })
 
-  const edited = (screen.getByRole('textbox', { name: 'diagram.json' }) as HTMLTextAreaElement).value
+  const edited = (screen.getByLabelText('diagram.json') as HTMLTextAreaElement).value
   api.on('PUT', `${projectUrl}/diagram`, json(makeProject({ diagram: edited, version: 4, wiring_from_ai_draft: true })))
   await userEvent.click(screen.getByRole('button', { name: 'Save wiring' }))
   expect(await screen.findByText('Wiring saved')).toBeInTheDocument()
@@ -160,10 +161,26 @@ test('an inventory part with no drawing asks for its pins and joins the parts li
   expect(await screen.findByRole('button', { name: 'Pin soil-moisture-sensor1:DOUT' })).toBeInTheDocument()
 
   // Saving goes on top of the version that adding the part made.
-  const edited = (screen.getByRole('textbox', { name: 'diagram.json' }) as HTMLTextAreaElement).value
+  const edited = (screen.getByLabelText('diagram.json') as HTMLTextAreaElement).value
   api.on('PUT', `${projectUrl}/diagram`, json(makeProject({ diagram: edited, version: 5 })))
   await userEvent.click(screen.getByRole('button', { name: 'Save wiring' }))
   await waitFor(() => expect(api.calls('PUT', `${projectUrl}/diagram`)[0].body).toMatchObject({ version: 4 }))
+})
+
+test('a project part that is all on the diagram cannot be added again', async () => {
+  const placed = JSON.stringify({
+    version: 1,
+    parts: [{ id: 'soil', type: 'custom-soil', left: 0, top: 0, attrs: { component: soilSensor.id } }],
+    connections: [],
+  })
+  // The project needs two ultrasonic sensors and one soil sensor, which is already placed.
+  await openEditor(makeProject({ diagram: placed, parts: [makeProjectPart(), soilPart] }))
+  await userEvent.click(screen.getByRole('button', { name: 'Add part' }))
+  await userEvent.click(screen.getByRole('combobox', { name: 'Part' }))
+  const taken = await screen.findByRole('option', { name: /Soil moisture sensor/ })
+  expect(taken).toHaveAttribute('aria-disabled', 'true')
+  expect(taken).toHaveTextContent('1 of 1 on the diagram')
+  expect(screen.getByRole('option', { name: /Ultrasonic distance sensor/ })).not.toHaveAttribute('aria-disabled', 'true')
 })
 
 test('an extra one of a listed part raises the quantity needed', async () => {
@@ -194,12 +211,12 @@ test("matching a box to a component shows that component's drawing and its real 
     connections: [['uno:5V', 'soil:VCC', 'red'], ['uno:A0', 'soil:SIG', 'green']],
   })
   const drawing = makeDrawing({ component_id: soilSensor.id, pins: [{ name: 'VCC', x: 5, y: 5 }, { name: 'AOUT', x: 15, y: 5 }] })
-  await openEditor(makeProject({ diagram: boxed }), undefined, [drawing])
+  await openEditor(makeProject({ diagram: boxed, parts: [makeProjectPart(), soilPart] }), undefined, [drawing])
   expect(document.querySelector('[data-placeholder-for="custom-soil"]')).not.toBeNull()
 
   await userEvent.click(await part('soil'))
   await userEvent.click(await screen.findByRole('combobox', { name: 'Component for soil' }))
-  // Only components with a drawing are worth matching to.
+  // Only the project's parts with a drawing are worth matching to.
   expect(screen.queryByRole('option', { name: 'Ultrasonic distance sensor' })).not.toBeInTheDocument()
   await userEvent.click(screen.getByRole('option', { name: 'Soil moisture sensor' }))
 
@@ -213,6 +230,40 @@ test("matching a box to a component shows that component's drawing and its real 
   expect(diagram().connections).toHaveLength(2)
   expect(document.querySelector('[data-unknown-pin="SIG"]')).not.toBeNull()
   expect(document.querySelector('[data-unknown-pin="VCC"]')).toBeNull()
+})
+
+test('a box can only be matched to a part of the project that the diagram has not used up', async () => {
+  const boxed = JSON.stringify({
+    version: 1,
+    parts: [{ id: 'soil1', type: 'custom-soil', left: 0, top: 0 }, { id: 'soil2', type: 'custom-soil', left: 400, top: 0 }],
+    connections: [],
+  })
+  const drawings = [makeDrawing(), makeDrawing({ component_id: soilSensor.id })]
+  // The project needs two ultrasonic sensors and one soil sensor.
+  await openEditor(makeProject({ diagram: boxed, parts: [makeProjectPart(), soilPart] }), undefined, drawings)
+
+  await userEvent.click(await part('soil1'))
+  await userEvent.click(await screen.findByRole('combobox', { name: 'Component for soil1' }))
+  await userEvent.click(screen.getByRole('option', { name: 'Soil moisture sensor' }))
+
+  await userEvent.click(await part('soil2'))
+  await userEvent.click(await screen.findByRole('combobox', { name: 'Component for soil2' }))
+  expect(screen.getByRole('option', { name: 'Ultrasonic distance sensor' })).toBeInTheDocument()
+  expect(screen.queryByRole('option', { name: 'Soil moisture sensor' })).not.toBeInTheDocument()
+  await userEvent.keyboard('{Escape}')
+
+  // The part that holds the match still offers it.
+  await userEvent.click(await part('soil1'))
+  await userEvent.click(await screen.findByRole('combobox', { name: 'Component for soil1' }))
+  expect(screen.getByRole('option', { name: 'Soil moisture sensor' })).toBeInTheDocument()
+})
+
+test('a box is not offered a component that is not on the parts list', async () => {
+  const boxed = JSON.stringify({ version: 1, parts: [{ id: 'soil', type: 'custom-soil', left: 0, top: 0 }], connections: [] })
+  await openEditor(makeProject({ diagram: boxed }), undefined, [makeDrawing({ component_id: soilSensor.id })])
+  await userEvent.click(await part('soil'))
+  expect(screen.getByRole('button', { name: 'Remove from diagram' })).toBeInTheDocument()
+  expect(screen.queryByRole('combobox', { name: 'Component for soil' })).not.toBeInTheDocument()
 })
 
 test('a part whose component has a drawing is added with it, unless another drawing is chosen', async () => {
@@ -239,4 +290,59 @@ test('a drafted part whose component has no drawing links to where one is chosen
   await userEvent.click(await part('soil'))
   expect(await screen.findByRole('link', { name: 'Choose a drawing for Soil moisture sensor' })).toHaveAttribute('href', `/components/${soilSensor.id}`)
   expect(screen.getByRole('textbox', { name: 'New pins for soil' })).toBeInTheDocument()
+})
+
+test('saving in the editor closes it', async () => {
+  const api = await openEditor()
+  await drag('led1', { x: 40, y: 0 })
+  const edited = (screen.getByLabelText('diagram.json') as HTMLTextAreaElement).value
+  api.on('PUT', `${projectUrl}/diagram`, json(makeProject({ diagram: edited, wiring_from_ai_draft: true, version: 4 })))
+  await userEvent.click(screen.getByRole('button', { name: 'Save wiring' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  expect(api.calls('PUT', `${projectUrl}/diagram`)).toHaveLength(1)
+  expect(screen.getByText('Wiring saved')).toBeInTheDocument()
+})
+
+test('a save the server refuses keeps the editor open and says why', async () => {
+  const api = await openEditor()
+  await drag('led1', { x: 40, y: 0 })
+  api.on('PUT', `${projectUrl}/diagram`, apiError(422, 'validation_failed', 'The diagram is invalid'))
+  await userEvent.click(screen.getByRole('button', { name: 'Save wiring' }))
+  expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent('The diagram is invalid')
+})
+
+test('closing the editor with nothing changed needs no answer', async () => {
+  await openEditor()
+  await userEvent.click(screen.getByRole('button', { name: 'Close' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+})
+
+test('closing the editor with changes asks, and discarding puts the diagram back', async () => {
+  await openEditor()
+  await drag('led1', { x: 40, y: 0 })
+  await userEvent.click(screen.getByRole('button', { name: 'Close' }))
+  const question = await screen.findByRole('alertdialog', { name: 'Save your changes to the diagram?' })
+
+  await userEvent.click(within(question).getByRole('button', { name: 'Keep editing' }))
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+  expect(screen.getByRole('dialog', { name: 'Edit wiring diagram' })).toBeInTheDocument()
+  expect(diagram().parts[1].left).toBe(340)
+
+  await userEvent.click(screen.getByRole('button', { name: 'Close' }))
+  await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Discard changes' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  expect(diagram().parts[1].left).toBe(300)
+  expect(screen.getByRole('button', { name: 'Save wiring' })).toBeDisabled()
+})
+
+test('saving from the question saves the wiring and closes the editor', async () => {
+  const api = await openEditor()
+  await drag('led1', { x: 40, y: 0 })
+  const edited = (screen.getByLabelText('diagram.json') as HTMLTextAreaElement).value
+  api.on('PUT', `${projectUrl}/diagram`, json(makeProject({ diagram: edited, wiring_from_ai_draft: true, version: 4 })))
+  await userEvent.keyboard('{Escape}')
+  await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Save wiring' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  expect(api.calls('PUT', `${projectUrl}/diagram`)).toHaveLength(1)
 })

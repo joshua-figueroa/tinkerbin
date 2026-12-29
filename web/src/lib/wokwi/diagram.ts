@@ -139,3 +139,13 @@ export function readDiagram(text: string): DiagramReading {
   const wires = (root.connections as unknown[]).map(readWire).filter((wire) => wire !== null)
   return { kind: 'diagram', diagram: { parts, wires } }
 }
+
+/** How many of the parts stand for each inventory component, by component ID. */
+export function countPartsByComponent(parts: DiagramPart[]): Map<string, number> {
+  const counts = new Map<string, number>()
+  for (const part of parts) {
+    const componentId = part.attrs[componentAttribute]
+    if (componentId) counts.set(componentId, (counts.get(componentId) ?? 0) + 1)
+  }
+  return counts
+}
