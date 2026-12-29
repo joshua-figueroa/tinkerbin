@@ -79,6 +79,26 @@ test('changes the status with the current version', async () => {
   })
 })
 
+test('moves the status before the server answers, and puts it back if the save fails', async () => {
+  const api = setup()
+  let refuse: (response: Response) => void = () => undefined
+  api.on('PUT', projectUrl, () => new Promise<Response>((resolve) => { refuse = resolve }))
+  await loaded()
+
+  await userEvent.click(screen.getByRole('radio', { name: 'Finished' }))
+  expect(screen.getByRole('radio', { name: 'Finished' })).toBeChecked()
+  expect(screen.getByRole('radio', { name: 'Finished' })).toBeEnabled()
+
+  // A second click while the first is saving is ignored.
+  await userEvent.click(screen.getByRole('radio', { name: 'Building' }))
+  expect(screen.getByRole('radio', { name: 'Finished' })).toBeChecked()
+  expect(api.calls('PUT', projectUrl)).toHaveLength(1)
+
+  refuse(apiError(500, 'internal', 'The database is offline'))
+  expect(await screen.findByRole('alert')).toHaveTextContent('The database is offline')
+  expect(screen.getByRole('radio', { name: 'Planned' })).toBeChecked()
+})
+
 test('edits the title and description', async () => {
   const api = setup()
   api.on('PUT', projectUrl, json(makeProject({ title: 'Garage parking sensor', version: 4 })))

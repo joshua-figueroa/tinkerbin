@@ -4,7 +4,6 @@ import { PencilIcon } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Dialog } from 'radix-ui'
 import { ApiError, deleteProject, generateProjectDraft, getProject, getProjectDraftPreview, isProjectChanged, saveProjectCode, saveProjectDiagram, updateProject } from '@/api/client'
-import { projectStatusValues } from '@/api/types'
 import type { AIDraft, Project, ProjectDetailsInput, ProjectStatus } from '@/api/types'
 import { PageTitle } from '@/components/PageTitle'
 import { LoadingStatus } from '@/components/LoadingStatus'
@@ -15,14 +14,14 @@ import { ProjectDetailsForm } from '@/components/project/ProjectDetailsForm'
 import { ProjectDrawerTabs } from '@/components/project/ProjectDrawerTabs'
 import { ProjectNotesPanel } from '@/components/project/ProjectNotesPanel'
 import { ProjectPartsPanel } from '@/components/project/ProjectPartsPanel'
+import { ProjectStatusTrack } from '@/components/project/ProjectStatusTrack'
 import { ProjectWiringPanel } from '@/components/project/ProjectWiringPanel'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent } from '@/components/ui/tabs'
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { useComponentDrawings } from '@/hooks/useComponentDrawings'
 import { useUnsavedChangesWarning } from '@/hooks/useUnsavedChangesWarning'
 import { sameFolder, type CodeFolder } from '@/lib/codeFiles'
-import { difficultyLabels, errorMessage, statusLabels } from '@/lib/projectLabels'
+import { difficultyLabels, errorMessage } from '@/lib/projectLabels'
 import { defaultProjectTab, isProjectTab } from '@/lib/projectTabs'
 import type { ProjectTab } from '@/lib/projectTabs'
 
@@ -31,15 +30,6 @@ interface ProjectPageProps {
 }
 
 const backLinkClass = 'mt-4 inline-block rounded-sm text-[13.5px] font-semibold text-primary underline underline-offset-4 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:ring-[3px] focus-visible:ring-primary/20'
-const statusChipClass = [
-  'h-8 border-border bg-card px-3 text-[13px] font-normal hover:bg-muted',
-  'data-[state=on]:border-foreground data-[state=on]:bg-foreground data-[state=on]:text-card',
-  'data-[state=on]:hover:bg-foreground data-[state=on]:hover:text-card',
-].join(' ')
-
-function isStatus(value: string): value is ProjectStatus {
-  return projectStatusValues.some((status) => status === value)
-}
 
 function BackToProjectsLink() {
   return <Link className={backLinkClass} to="/projects">Back to projects</Link>
@@ -98,6 +88,8 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
   const editDetailsButton = useRef<HTMLButtonElement>(null)
   const wasEditingDetails = useRef(false)
   const [headerError, setHeaderError] = useState('')
+  /** Shown while it is being saved, so the status moves on the click and not on the reply. */
+  const [savingStatus, setSavingStatus] = useState<ProjectStatus | null>(null)
   const [deleting, setDeleting] = useState(false)
   // Null until the notes are edited, so a reload shows the saved notes rather than a stale copy.
   const [notesDraft, setNotesDraft] = useState<string | null>(null)
@@ -216,11 +208,15 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
   }
 
   async function changeStatus(status: ProjectStatus) {
+    if (busy) return
     setHeaderError('')
+    setSavingStatus(status)
     try {
       await write((version) => updateProject(project.id, version, details({ status })))
     } catch (error) {
       setHeaderError(errorMessage(error, 'Unable to change the status'))
+    } finally {
+      setSavingStatus(null)
     }
   }
 
@@ -385,24 +381,15 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
           </Button>
         </div>
       )}
-      {busy && <LoadingStatus label="Saving project changes…" className="mt-3 text-[13px]" />}
+      {busy && <LoadingStatus label="Saving project changes…" className={savingStatus === null ? 'mt-3 text-[13px]' : 'sr-only'} />}
       {deleting && <LoadingStatus label="Deleting project…" className="mt-3 text-[13px]" />}
 
       <div className="mt-3.5 flex flex-wrap items-center justify-between gap-3">
-        <ToggleGroup
-          type="single"
-          variant="outline"
-          size="sm"
-          spacing={1.5}
-          aria-label="Status"
-          value={project.status}
-          disabled={busy}
-          onValueChange={(value) => { if (isStatus(value) && value !== project.status) void changeStatus(value) }}
-        >
-          {projectStatusValues.map((status) => (
-            <ToggleGroupItem className={statusChipClass} key={status} value={status}>{statusLabels[status]}</ToggleGroupItem>
-          ))}
-        </ToggleGroup>
+        <ProjectStatusTrack
+          status={savingStatus ?? project.status}
+          disabled={busy && savingStatus === null}
+          onChange={(status) => void changeStatus(status)}
+        />
         <div className="flex flex-wrap gap-2">
           <Dialog.Root open={draftOpen} onOpenChange={(open) => { if (!applyingDraft) setDraftOpen(open) }}>
             <Dialog.Trigger asChild>
