@@ -22,7 +22,7 @@ func streamed(stopReason string, blocks ...string) string {
 		}
 		send("content_block_stop", fmt.Sprintf(`{"type":"content_block_stop","index":%d}`, index))
 	}
-	send("message_delta", fmt.Sprintf(`{"type":"message_delta","delta":{"stop_reason":%q},"usage":{"output_tokens":5}}`, stopReason))
+	send("message_delta", fmt.Sprintf(`{"type":"message_delta","delta":{"stop_reason":%q},"usage":{"input_tokens":100,"cache_creation_input_tokens":2000,"cache_read_input_tokens":9000,"output_tokens":5,"server_tool_use":{"web_search_requests":1}}}`, stopReason))
 	send("message_stop", `{"type":"message_stop"}`)
 	return events.String()
 }
@@ -33,6 +33,11 @@ const (
 )
 
 func runResearch(t *testing.T, status int, replies ...string) (string, []string, error) {
+	t.Helper()
+	return runCountedResearch(t, nil, status, replies...)
+}
+
+func runCountedResearch(t *testing.T, usage *tokenUsage, status int, replies ...string) (string, []string, error) {
 	t.Helper()
 	var bodies []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -47,7 +52,8 @@ func runResearch(t *testing.T, status int, replies ...string) (string, []string,
 	}))
 	defer server.Close()
 	text, err := newClaude("key", "m", server.URL, server.Client()).generate(t.Context(), providerRequest{
-		data: "{}", schema: map[string]any{"type": "object"}, outputTokens: 32_000, webResearch: true,
+		data: "{}", schema: map[string]any{"type": "object"}, outputTokens: 32_000, webResearch: true, usage: usage,
+		instructions: "Draw it",
 	})
 	return text, bodies, err
 }
@@ -106,5 +112,43 @@ func TestClaudeResearch_Failures(t *testing.T) {
 				t.Errorf("got %v after %d requests, want %v", err, len(bodies), tc.want)
 			}
 		})
+	}
+}
+
+func TestClaudeResearch_CachesAndCountsEveryStep(t *testing.T) {
+	var usage tokenUsage
+	_, bodies, err := runCountedResearch(t, &usage, http.StatusOK,
+		streamed("pause_turn", searchCall, searchResult), streamed("end_turn", `{"type":"text","text":"{}"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for index, body := range bodies {
+		var sent struct {
+			System []struct {
+				CacheControl struct{ Type string } `json:"cache_control"`
+			}
+		}
+		if err := json.Unmarshal([]byte(body), &sent); err != nil || len(sent.System) != 1 || sent.System[0].CacheControl.Type != "ephemeral" {
+			t.Errorf("request %d is not cached: %+v (%v)", index, sent, err)
+		}
+	}
+	if want := (tokenUsage{uncachedInput: 200, cacheWrite: 4000, cacheRead: 18000, output: 10, webSearches: 2}); usage != want {
+		t.Errorf("usage = %+v, want %+v", usage, want)
+	}
+}
+
+func TestClaude_SingleRequestsAreNotCached(t *testing.T) {
+	var body string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		contents, _ := io.ReadAll(r.Body)
+		body = string(contents)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"type":"message","role":"assistant","content":[{"type":"text","text":"{}"}],"stop_reason":"end_turn","usage":{"input_tokens":30,"output_tokens":4}}`)
+	}))
+	defer server.Close()
+	var usage tokenUsage
+	_, err := newClaude("key", "m", server.URL, server.Client()).generate(t.Context(), providerRequest{data: "{}", outputTokens: 10, usage: &usage})
+	if err != nil || strings.Contains(body, "cache_control") || usage != (tokenUsage{uncachedInput: 30, output: 4}) {
+		t.Errorf("body %s, usage %+v, %v", body, usage, err)
 	}
 }

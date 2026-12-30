@@ -42,7 +42,7 @@ func (a claudeAdapter) generate(ctx context.Context, request providerRequest) (s
 		},
 	}
 	if request.webResearch {
-		return a.research(ctx, params)
+		return a.research(ctx, params, request.usage)
 	}
 	var response *http.Response
 	message, err := a.messages.New(ctx, params, option.WithResponseInto(&response))
@@ -50,6 +50,7 @@ func (a claudeAdapter) generate(ctx context.Context, request providerRequest) (s
 	if err != nil || status < 200 || status >= 300 {
 		return "", classifyFailure(ctx, err, status)
 	}
+	request.usage.add(claudeUsage(message.Usage))
 	if err := checkStopReason(message.StopReason); err != nil {
 		return "", err
 	}
@@ -75,7 +76,11 @@ const (
 
 // research lets Claude use Anthropic's own web search and page reading before it answers. The
 // basic versions of both tools work with every Claude model that can be chosen in the settings.
-func (a claudeAdapter) research(ctx context.Context, params anthropic.MessageNewParams) (string, error) {
+func (a claudeAdapter) research(ctx context.Context, params anthropic.MessageNewParams, usage *tokenUsage) (string, error) {
+	// Each search or page makes Claude read everything so far again. One marker is enough: with it,
+	// the API caches every search result and page as well. On the instructions, it also lets the
+	// next part within five minutes reuse them.
+	params.System[len(params.System)-1].CacheControl = anthropic.NewCacheControlEphemeralParam()
 	params.Tools = []anthropic.ToolUnionParam{
 		{OfWebSearchTool20250305: &anthropic.WebSearchTool20250305Param{MaxUses: anthropic.Int(maxWebSearches)}},
 		{OfWebFetchTool20250910: &anthropic.WebFetchTool20250910Param{
@@ -83,7 +88,7 @@ func (a claudeAdapter) research(ctx context.Context, params anthropic.MessageNew
 		}},
 	}
 	for range maxResearchResumes + 1 {
-		message, err := a.stream(ctx, params)
+		message, err := a.stream(ctx, params, usage)
 		if err != nil {
 			return "", err
 		}
@@ -106,10 +111,12 @@ func (a claudeAdapter) research(ctx context.Context, params anthropic.MessageNew
 	return "", ErrIncompleteResponse
 }
 
-func (a claudeAdapter) stream(ctx context.Context, params anthropic.MessageNewParams) (anthropic.Message, error) {
+func (a claudeAdapter) stream(ctx context.Context, params anthropic.MessageNewParams, usage *tokenUsage) (anthropic.Message, error) {
 	stream := a.messages.NewStreaming(ctx, params)
 	defer func() { _ = stream.Close() }()
 	var message anthropic.Message
+	// A request that is stopped or fails part way has still been charged for.
+	defer func() { usage.add(claudeUsage(message.Usage)) }()
 	for stream.Next() {
 		if err := message.Accumulate(stream.Current()); err != nil {
 			return anthropic.Message{}, ErrUnusableResponse
@@ -124,6 +131,16 @@ func (a claudeAdapter) stream(ctx context.Context, params anthropic.MessageNewPa
 		return anthropic.Message{}, classifyFailure(ctx, err, status)
 	}
 	return message, nil
+}
+
+func claudeUsage(used anthropic.Usage) tokenUsage {
+	return tokenUsage{
+		uncachedInput: used.InputTokens,
+		cacheWrite:    used.CacheCreationInputTokens,
+		cacheRead:     used.CacheReadInputTokens,
+		output:        used.OutputTokens,
+		webSearches:   used.ServerToolUse.WebSearchRequests,
+	}
 }
 
 func checkStopReason(reason anthropic.StopReason) error {

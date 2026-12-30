@@ -94,6 +94,7 @@ type providerRequest struct {
 	outputTokens int
 	images       []ImageInput
 	webResearch  bool
+	usage        *tokenUsage
 }
 type adapter interface {
 	generate(context.Context, providerRequest) (string, error)

@@ -66,6 +66,11 @@ func (a openAIAdapter) generate(ctx context.Context, request providerRequest) (s
 	if err != nil || status < 200 || status >= 300 {
 		return "", classifyFailure(ctx, err, status)
 	}
+	request.usage.add(tokenUsage{
+		uncachedInput: response.Usage.InputTokens - response.Usage.InputTokensDetails.CachedTokens,
+		cacheRead:     response.Usage.InputTokensDetails.CachedTokens,
+		output:        response.Usage.OutputTokens,
+	})
 	if response.Status == "failed" {
 		if response.Error.Code == "rate_limit_exceeded" {
 			return "", ErrRateLimited

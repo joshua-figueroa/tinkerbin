@@ -15,7 +15,8 @@ type adapterFixture struct {
 	err      error
 }
 
-func (fixture adapterFixture) generate(context.Context, providerRequest) (string, error) {
+func (fixture adapterFixture) generate(_ context.Context, request providerRequest) (string, error) {
+	request.usage.add(tokenUsage{uncachedInput: 7, cacheRead: 90, output: 3})
 	return fixture.response, fixture.err
 }
 
@@ -48,6 +49,9 @@ func TestLoggedAdapter(t *testing.T) {
 			}
 			if _, ok := line["duration_ms"].(float64); !ok {
 				t.Errorf("duration_ms = %v, want a number", line["duration_ms"])
+			}
+			if line["input_tokens"] != 7.0 || line["cache_read_tokens"] != 90.0 || line["output_tokens"] != 3.0 {
+				t.Errorf("token counts missing: %v", line)
 			}
 			if test.wantLevel == "WARN" && line["error"] != test.err.Error() {
 				t.Errorf("error = %v, want %v", line["error"], test.err)

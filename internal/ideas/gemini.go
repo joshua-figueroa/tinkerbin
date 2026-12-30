@@ -52,6 +52,13 @@ func (a geminiAdapter) generate(ctx context.Context, request providerRequest) (s
 	if err != nil {
 		return "", geminiFailure(ctx, err)
 	}
+	if used := response.UsageMetadata; used != nil {
+		request.usage.add(tokenUsage{
+			uncachedInput: int64(used.PromptTokenCount - used.CachedContentTokenCount),
+			cacheRead:     int64(used.CachedContentTokenCount),
+			output:        int64(used.CandidatesTokenCount + used.ThoughtsTokenCount),
+		})
+	}
 	if response.PromptFeedback != nil && response.PromptFeedback.BlockReason != "" &&
 		response.PromptFeedback.BlockReason != genai.BlockedReasonUnspecified {
 		return "", ErrRefusedResponse
