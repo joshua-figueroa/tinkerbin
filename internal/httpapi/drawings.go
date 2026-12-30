@@ -248,8 +248,23 @@ func (handlers drawingHandlers) libraryPart(w http.ResponseWriter, r *http.Reque
 	}{drawing.Title, drawing.Width, drawing.Height, drawing.Pins})
 }
 
+// libraryDrawing reads a part from Fritzing's library. A hosted workshop gets it with the editor
+// leftovers taken out, since few of Fritzing's own files pass the passive check as they are.
+func (handlers drawingHandlers) libraryDrawing(r *http.Request, id string) (fritzing.Drawing, error) {
+	drawing, err := handlers.library.Drawing(id)
+	if err != nil {
+		return fritzing.Drawing{}, err
+	}
+	if passive, _ := r.Context().Value(passiveDrawingKey{}).(bool); passive {
+		if drawing.SVG, err = fritzing.CleanPassiveSVG(drawing.SVG); err != nil {
+			return fritzing.Drawing{}, err
+		}
+	}
+	return drawing, nil
+}
+
 func (handlers drawingHandlers) libraryImage(w http.ResponseWriter, r *http.Request) {
-	drawing, err := handlers.library.Drawing(r.URL.Query().Get("id"))
+	drawing, err := handlers.libraryDrawing(r, r.URL.Query().Get("id"))
 	if err != nil {
 		writeDrawingError(w, r, "read Fritzing part", err)
 		return
@@ -273,7 +288,7 @@ func (handlers drawingHandlers) useLibraryPart(w http.ResponseWriter, r *http.Re
 		writeDecodeError(w, err)
 		return
 	}
-	drawing, err := handlers.library.Drawing(request.LibraryPartID)
+	drawing, err := handlers.libraryDrawing(r, request.LibraryPartID)
 	if err != nil {
 		writeDrawingError(w, r, "read Fritzing part", err)
 		return
