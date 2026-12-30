@@ -19,3 +19,13 @@ func MigrateDownTo(ctx context.Context, pool *pgxpool.Pool, version int64) error
 	goose.SetBaseFS(migrationFiles)
 	return goose.DownToContext(ctx, gooseDB, "migrations", version)
 }
+
+func MigrateUpTo(ctx context.Context, pool *pgxpool.Pool, version int64) error {
+	gooseDB := stdlib.OpenDBFromPool(pool)
+	defer func() { _ = gooseDB.Close() }()
+	if err := goose.SetDialect("postgres"); err != nil {
+		return err
+	}
+	goose.SetBaseFS(migrationFiles)
+	return goose.UpToContext(ctx, gooseDB, "migrations", version)
+}

@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/joshua-figueroa/tinkerbin/internal/database"
@@ -31,6 +33,32 @@ func TestMain(m *testing.M) {
 		exitCode = 1
 	}
 	os.Exit(exitCode)
+}
+
+func startDatabaseAt(t *testing.T, version int64) *pgxpool.Pool {
+	t.Helper()
+	ctx := t.Context()
+	name := "migration_" + uuid.NewString()
+	identifier := pgx.Identifier{name}.Sanitize()
+	if _, err := databaseTestPool.Exec(ctx, "CREATE DATABASE "+identifier); err != nil {
+		t.Fatalf("create database in the isolated test cluster: %v", err)
+	}
+	t.Cleanup(func() {
+		if _, err := databaseTestPool.Exec(context.Background(), "DROP DATABASE "+identifier); err != nil {
+			t.Errorf("drop isolated migration database: %v", err)
+		}
+	})
+	config := databaseTestPool.Config()
+	config.ConnConfig.Database = name
+	pool, err := pgxpool.NewWithConfig(ctx, config)
+	if err != nil {
+		t.Fatalf("open isolated migration database: %v", err)
+	}
+	t.Cleanup(pool.Close)
+	if err := database.MigrateUpTo(ctx, pool, version); err != nil {
+		t.Fatalf("migrate fresh database to version %d: %v", version, err)
+	}
+	return pool
 }
 
 func TestMigrate_CreatesComponentsTable(t *testing.T) {
@@ -61,18 +89,9 @@ func TestMigrate_RejectsNegativeQuantity(t *testing.T) {
 
 func TestMigrate_ProjectsApplyToADatabaseThatAlreadyHasComponents(t *testing.T) {
 	ctx := context.Background()
-	databasetest.Truncate(t, databaseTestPool)
-	if err := database.MigrateDownTo(ctx, databaseTestPool, 1); err != nil {
-		t.Fatalf("roll back to the components-only schema: %v", err)
-	}
-	t.Cleanup(func() {
-		// Leave the full schema in place for the other tests whatever happens here.
-		if err := database.Migrate(ctx, databaseTestPool); err != nil {
-			t.Errorf("restore schema: %v", err)
-		}
-	})
+	pool := startDatabaseAt(t, 1)
 	var componentID string
-	err := databaseTestPool.QueryRow(ctx, `
+	err := pool.QueryRow(ctx, `
 		insert into components (name, category, quantity, location, specs, notes)
 		values ('Arduino Uno', 'microcontroller', 3, 'Drawer 2', '{"voltage":"5V"}', 'tested')
 		returning id::text
@@ -81,13 +100,13 @@ func TestMigrate_ProjectsApplyToADatabaseThatAlreadyHasComponents(t *testing.T) 
 		t.Fatalf("insert component before the projects migration: %v", err)
 	}
 
-	if err := database.Migrate(ctx, databaseTestPool); err != nil {
+	if err := database.Migrate(ctx, pool); err != nil {
 		t.Fatalf("Migrate() over existing components error = %v", err)
 	}
 
 	var name, location, notes string
 	var quantity int
-	err = databaseTestPool.QueryRow(ctx, `
+	err = pool.QueryRow(ctx, `
 		select name, quantity, (select location from component_stock where component_id = components.id), notes
 		from components where id = $1`, componentID).
 		Scan(&name, &quantity, &location, &notes)
@@ -95,10 +114,10 @@ func TestMigrate_ProjectsApplyToADatabaseThatAlreadyHasComponents(t *testing.T) 
 		t.Fatalf("component after migration = %q %d %q %q, %v", name, quantity, location, notes, err)
 	}
 	var projectID, partID string
-	if err := databaseTestPool.QueryRow(ctx, "insert into projects (title) values ('Blink') returning id::text").Scan(&projectID); err != nil {
+	if err := pool.QueryRow(ctx, "insert into projects (title) values ('Blink') returning id::text").Scan(&projectID); err != nil {
 		t.Fatalf("insert project: %v", err)
 	}
-	err = databaseTestPool.QueryRow(ctx, `
+	err = pool.QueryRow(ctx, `
 		insert into project_parts (project_id, component_id, name, quantity_needed, quantity_taken)
 		values ($1, $2, 'Arduino Uno', 2, 1) returning id::text
 	`, projectID, componentID).Scan(&partID)
@@ -125,7 +144,7 @@ func TestMigrate_ProjectsApplyToADatabaseThatAlreadyHasComponents(t *testing.T) 
 		{"deleting a component a project holds", "delete from components where id = $1", []any{componentID}, checkViolation},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
-			_, err := databaseTestPool.Exec(ctx, testCase.statement, testCase.arguments...)
+			_, err := pool.Exec(ctx, testCase.statement, testCase.arguments...)
 			var postgresError *pgconn.PgError
 			if !errors.As(err, &postgresError) || postgresError.Code != testCase.wantCode {
 				t.Fatalf("error = %v, want code %s", err, testCase.wantCode)
@@ -136,32 +155,24 @@ func TestMigrate_ProjectsApplyToADatabaseThatAlreadyHasComponents(t *testing.T) 
 
 func TestMigrate_WiringAndCodeApplyToADatabaseThatAlreadyHasProjects(t *testing.T) {
 	ctx := context.Background()
-	databasetest.Truncate(t, databaseTestPool)
-	if err := database.MigrateDownTo(ctx, databaseTestPool, 2); err != nil {
-		t.Fatalf("roll back to the schema before wiring and code: %v", err)
-	}
-	t.Cleanup(func() {
-		if err := database.Migrate(ctx, databaseTestPool); err != nil {
-			t.Errorf("restore schema: %v", err)
-		}
-	})
+	pool := startDatabaseAt(t, 2)
 	var projectID string
-	err := databaseTestPool.QueryRow(ctx, "insert into projects (title, notes, status) values ('Blink', 'keep me', 'building') returning id::text").Scan(&projectID)
+	err := pool.QueryRow(ctx, "insert into projects (title, notes, status) values ('Blink', 'keep me', 'building') returning id::text").Scan(&projectID)
 	if err != nil {
 		t.Fatalf("insert project before the migration: %v", err)
 	}
-	if _, err := databaseTestPool.Exec(ctx, "insert into project_parts (project_id, name, quantity_needed) values ($1, 'Buzzer', 2)", projectID); err != nil {
+	if _, err := pool.Exec(ctx, "insert into project_parts (project_id, name, quantity_needed) values ($1, 'Buzzer', 2)", projectID); err != nil {
 		t.Fatalf("insert project part before the migration: %v", err)
 	}
 
-	if err := database.Migrate(ctx, databaseTestPool); err != nil {
+	if err := database.Migrate(ctx, pool); err != nil {
 		t.Fatalf("Migrate() over existing projects error = %v", err)
 	}
 
 	var notes, status string
 	var hasDiagram, wiringFromDraft, codeFromDraft bool
 	var partCount, fileCount int
-	err = databaseTestPool.QueryRow(ctx, `
+	err = pool.QueryRow(ctx, `
 		select notes, status, diagram is not null, wiring_from_ai_draft, code_from_ai_draft,
 		       (select count(*) from project_parts where project_id = projects.id),
 		       (select count(*) from project_files where project_id = projects.id)
@@ -183,46 +194,38 @@ func TestMigrate_WiringAndCodeApplyToADatabaseThatAlreadyHasProjects(t *testing.
 		{"oversized diagram", "update projects set diagram = json_build_object('author', repeat('a', 262144)) where id = $1", []any{projectID}, checkViolation},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
-			_, err := databaseTestPool.Exec(ctx, testCase.statement, testCase.arguments...)
+			_, err := pool.Exec(ctx, testCase.statement, testCase.arguments...)
 			var postgresError *pgconn.PgError
 			if !errors.As(err, &postgresError) || postgresError.Code != testCase.wantCode {
 				t.Fatalf("error = %v, want code %s", err, testCase.wantCode)
 			}
 		})
 	}
-	if _, err := databaseTestPool.Exec(ctx, `update projects set diagram = '{"version":1,"parts":[],"connections":[]}' where id = $1`, projectID); err != nil {
+	if _, err := pool.Exec(ctx, `update projects set diagram = '{"version":1,"parts":[],"connections":[]}' where id = $1`, projectID); err != nil {
 		t.Fatalf("valid diagram rejected: %v", err)
 	}
 }
 
 func TestMigrate_ProjectFilesCarryExistingCodeAcross(t *testing.T) {
 	ctx := context.Background()
-	databasetest.Truncate(t, databaseTestPool)
-	if err := database.MigrateDownTo(ctx, databaseTestPool, 8); err != nil {
-		t.Fatalf("roll back to the schema with one code file for each project: %v", err)
-	}
-	t.Cleanup(func() {
-		if err := database.Migrate(ctx, databaseTestPool); err != nil {
-			t.Errorf("restore schema: %v", err)
-		}
-	})
+	pool := startDatabaseAt(t, 8)
 	var withCodeID, withoutCodeID string
-	err := databaseTestPool.QueryRow(ctx, "insert into projects (title, code, code_filename, code_from_ai_draft) values ('Blink', 'void setup() {}', 'blink.ino', true) returning id::text").Scan(&withCodeID)
+	err := pool.QueryRow(ctx, "insert into projects (title, code, code_filename, code_from_ai_draft) values ('Blink', 'void setup() {}', 'blink.ino', true) returning id::text").Scan(&withCodeID)
 	if err != nil {
 		t.Fatalf("insert project with code before the migration: %v", err)
 	}
-	if err := databaseTestPool.QueryRow(ctx, "insert into projects (title, code_filename) values ('Empty', 'later.ino') returning id::text").Scan(&withoutCodeID); err != nil {
+	if err := pool.QueryRow(ctx, "insert into projects (title, code_filename) values ('Empty', 'later.ino') returning id::text").Scan(&withoutCodeID); err != nil {
 		t.Fatalf("insert project without code before the migration: %v", err)
 	}
 
-	if err := database.Migrate(ctx, databaseTestPool); err != nil {
+	if err := database.MigrateUpTo(ctx, pool, 9); err != nil {
 		t.Fatalf("Migrate() over existing code error = %v", err)
 	}
 
 	var path, content string
 	var isMain, fromDraft bool
 	var fileCount, emptyProjectFileCount, oldColumnCount int
-	err = databaseTestPool.QueryRow(ctx, `
+	err = pool.QueryRow(ctx, `
 		select min(path), min(content), bool_and(is_main), count(*),
 		       (select code_from_ai_draft from projects where id = $1),
 		       (select count(*) from project_files where project_id = $2),
@@ -249,22 +252,22 @@ func TestMigrate_ProjectFilesCarryExistingCodeAcross(t *testing.T) {
 		{"oversized content", "insert into project_files (project_id, path, content) values ($1, 'big.h', repeat('x', 204801))", checkViolation},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
-			_, err := databaseTestPool.Exec(ctx, testCase.statement, withCodeID)
+			_, err := pool.Exec(ctx, testCase.statement, withCodeID)
 			var postgresError *pgconn.PgError
 			if !errors.As(err, &postgresError) || postgresError.Code != testCase.wantCode {
 				t.Fatalf("error = %v, want code %s", err, testCase.wantCode)
 			}
 		})
 	}
-	if _, err := databaseTestPool.Exec(ctx, "insert into project_files (project_id, path, content) values ($1, 'src/a/b/motor.h', 'x')", withCodeID); err != nil {
+	if _, err := pool.Exec(ctx, "insert into project_files (project_id, path, content) values ($1, 'src/a/b/motor.h', 'x')", withCodeID); err != nil {
 		t.Fatalf("valid nested file rejected: %v", err)
 	}
 
-	if err := database.MigrateDownTo(ctx, databaseTestPool, 8); err != nil {
+	if err := database.MigrateDownTo(ctx, pool, 8); err != nil {
 		t.Fatalf("roll back over project files: %v", err)
 	}
 	var code, filename, emptyCode, emptyFilename string
-	err = databaseTestPool.QueryRow(ctx, `
+	err = pool.QueryRow(ctx, `
 		select with_code.code, with_code.code_filename, without_code.code, without_code.code_filename
 		from projects with_code, projects without_code
 		where with_code.id = $1 and without_code.id = $2`, withCodeID, withoutCodeID).
@@ -276,17 +279,9 @@ func TestMigrate_ProjectFilesCarryExistingCodeAcross(t *testing.T) {
 
 func TestMigrate_ComponentsThatShareANameBecomeOneWithStockInEachPlace(t *testing.T) {
 	ctx := context.Background()
-	databasetest.Truncate(t, databaseTestPool)
-	if err := database.MigrateDownTo(ctx, databaseTestPool, 7); err != nil {
-		t.Fatalf("roll back to the schema with one location for each component: %v", err)
-	}
-	t.Cleanup(func() {
-		if err := database.Migrate(ctx, databaseTestPool); err != nil {
-			t.Errorf("restore schema: %v", err)
-		}
-	})
+	pool := startDatabaseAt(t, 7)
 	var mainBinID, shieldKitID, buzzerID, emptyDrawerID, firstPartID string
-	err := databaseTestPool.QueryRow(ctx, `
+	err := pool.QueryRow(ctx, `
 		with inserted as (
 			insert into components (name, category, part_number, quantity, location, specs, notes, created_at)
 			values ('Arduino UNO R3', 'microcontroller', '', 1, 'Main Bin', '{"voltage":"5V"}', '', now() - interval '3 days'),
@@ -305,20 +300,20 @@ func TestMigrate_ComponentsThatShareANameBecomeOneWithStockInEachPlace(t *testin
 	if err != nil {
 		t.Fatalf("insert components before the migration: %v", err)
 	}
-	_, err = databaseTestPool.Exec(ctx, `
+	_, err = pool.Exec(ctx, `
 		insert into component_drawings (component_id, title, source, svg, width, height, pins)
 		values ($1, 'Clone drawing', 'upload', '<svg/>', 10, 10, '[{"name":"GND","x":1,"y":1}]')`, shieldKitID)
 	if err != nil {
 		t.Fatalf("insert drawing before the migration: %v", err)
 	}
 	var projectID, otherProjectID string
-	if err := databaseTestPool.QueryRow(ctx, "insert into projects (title) values ('Robot') returning id::text").Scan(&projectID); err != nil {
+	if err := pool.QueryRow(ctx, "insert into projects (title) values ('Robot') returning id::text").Scan(&projectID); err != nil {
 		t.Fatalf("insert project: %v", err)
 	}
-	if err := databaseTestPool.QueryRow(ctx, "insert into projects (title) values ('Clock') returning id::text").Scan(&otherProjectID); err != nil {
+	if err := pool.QueryRow(ctx, "insert into projects (title) values ('Clock') returning id::text").Scan(&otherProjectID); err != nil {
 		t.Fatalf("insert second project: %v", err)
 	}
-	err = databaseTestPool.QueryRow(ctx, `
+	err = pool.QueryRow(ctx, `
 		with inserted as (
 			insert into project_parts (project_id, component_id, name, quantity_needed, quantity_taken, created_at)
 			values ($1, $3, 'Arduino UNO R3', 2, 1, now() - interval '1 hour'),
@@ -333,13 +328,13 @@ func TestMigrate_ComponentsThatShareANameBecomeOneWithStockInEachPlace(t *testin
 		t.Fatalf("insert project parts before the migration: %v", err)
 	}
 
-	if err := database.Migrate(ctx, databaseTestPool); err != nil {
+	if err := database.Migrate(ctx, pool); err != nil {
 		t.Fatalf("Migrate() over components that share a name error = %v", err)
 	}
 
 	var names, stock, drawingTitle, specs, category, partNumber, notes string
 	var quantity int
-	err = databaseTestPool.QueryRow(ctx, `
+	err = pool.QueryRow(ctx, `
 		select (select string_agg(name, ', ' order by name) from components),
 		       (select string_agg(location || '=' || quantity, ', ' order by location) from component_stock where component_id = components.id),
 		       (select title from component_drawings where component_id = components.id),
@@ -363,13 +358,13 @@ func TestMigrate_ComponentsThatShareANameBecomeOneWithStockInEachPlace(t *testin
 	}
 
 	var emptyStock string
-	err = databaseTestPool.QueryRow(ctx, "select string_agg(location || '=' || quantity, ', ') from component_stock where component_id = $1", emptyDrawerID).Scan(&emptyStock)
+	err = pool.QueryRow(ctx, "select string_agg(location || '=' || quantity, ', ') from component_stock where component_id = $1", emptyDrawerID).Scan(&emptyStock)
 	if err != nil || emptyStock != "Drawer=0" {
 		t.Errorf("stock of merged components with nothing in stock = %q, %v; want one empty place", emptyStock, err)
 	}
 
 	var partLines, sources string
-	err = databaseTestPool.QueryRow(ctx, `
+	err = pool.QueryRow(ctx, `
 		select (select string_agg(coalesce(component_id::text, 'none') || ' needs ' || quantity_needed || ' holds ' || quantity_taken, ', ' order by quantity_needed desc)
 		        from project_parts where project_id = $1),
 		       (select string_agg(location || '=' || quantity, ', ' order by location) from project_part_sources where project_part_id = $2)`,
@@ -384,7 +379,7 @@ func TestMigrate_ComponentsThatShareANameBecomeOneWithStockInEachPlace(t *testin
 		t.Errorf("where held parts came from = %q, want Main Bin=1, Shield Kit=2", sources)
 	}
 	var otherProjectComponentID string
-	if err := databaseTestPool.QueryRow(ctx, "select component_id::text from project_parts where project_id = $1", otherProjectID).Scan(&otherProjectComponentID); err != nil || otherProjectComponentID != mainBinID {
+	if err := pool.QueryRow(ctx, "select component_id::text from project_parts where project_id = $1", otherProjectID).Scan(&otherProjectComponentID); err != nil || otherProjectComponentID != mainBinID {
 		t.Errorf("second project's component = %q, %v; want the kept component %s", otherProjectComponentID, err, mainBinID)
 	}
 
@@ -401,7 +396,7 @@ func TestMigrate_ComponentsThatShareANameBecomeOneWithStockInEachPlace(t *testin
 		{"a source with nothing taken", "insert into project_part_sources (project_part_id, location, quantity) values ($1, 'Desk', 0)", []any{firstPartID}, checkViolation},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
-			_, err := databaseTestPool.Exec(ctx, testCase.statement, testCase.arguments...)
+			_, err := pool.Exec(ctx, testCase.statement, testCase.arguments...)
 			var postgresError *pgconn.PgError
 			if !errors.As(err, &postgresError) || postgresError.Code != testCase.wantCode {
 				t.Fatalf("error = %v, want code %s", err, testCase.wantCode)
@@ -409,10 +404,10 @@ func TestMigrate_ComponentsThatShareANameBecomeOneWithStockInEachPlace(t *testin
 		})
 	}
 
-	if _, err := databaseTestPool.Exec(ctx, "update component_stock set quantity = 9 where component_id = $1", buzzerID); err != nil {
+	if _, err := pool.Exec(ctx, "update component_stock set quantity = 9 where component_id = $1", buzzerID); err != nil {
 		t.Fatalf("change a place's count: %v", err)
 	}
-	if err := databaseTestPool.QueryRow(ctx, "select quantity from components where id = $1", buzzerID).Scan(&quantity); err != nil || quantity != 9 {
+	if err := pool.QueryRow(ctx, "select quantity from components where id = $1", buzzerID).Scan(&quantity); err != nil || quantity != 9 {
 		t.Errorf("component quantity after its place changed = %d, %v; want 9", quantity, err)
 	}
 }
