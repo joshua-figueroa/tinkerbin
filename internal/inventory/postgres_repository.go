@@ -127,9 +127,11 @@ func (repository *PostgresRepository) Create(ctx context.Context, input Componen
 		if err != nil {
 			return fmt.Errorf("create component: %w", err)
 		}
-		err = queries.AddComponentStock(ctx, sqlcgen.AddComponentStockParams{ComponentID: row.ID, Location: input.Location, Quantity: input.Quantity})
-		if err != nil {
-			return fmt.Errorf("create component stock: %w", err)
+		for _, line := range input.StartingStock() {
+			err = queries.AddComponentStock(ctx, sqlcgen.AddComponentStockParams{ComponentID: row.ID, Location: line.Location, Quantity: line.Quantity})
+			if err != nil {
+				return fmt.Errorf("create component stock: %w", err)
+			}
 		}
 		created, err = loadComponent(ctx, queries, row.ID)
 		return err

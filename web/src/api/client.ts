@@ -11,6 +11,7 @@ import type {
   ComponentPage,
   ComponentProjectUse,
   FritzingPartDrawing,
+  FritzingPartFile,
   FritzingPartSearch,
   IdeaHistoryPage,
   IdeasInput,
@@ -141,6 +142,15 @@ export function getFritzingPart(partId: string): Promise<FritzingPartDrawing> {
 
 export function fritzingPartImageUrl(partId: string): string {
   return `/api/fritzing/part/image?${new URLSearchParams({ id: partId }).toString()}`
+}
+
+/** Reads a .fzpz file without saving it. */
+export function previewFritzingPartFile(file: Blob): Promise<FritzingPartFile> {
+  return request<FritzingPartFile>('/api/fritzing/part-file', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/zip' },
+    body: file,
+  })
 }
 
 export function drawComponentAsFritzingPart(componentId: string, partId: string): Promise<ComponentDrawing> {

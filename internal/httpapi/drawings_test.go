@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -86,7 +87,8 @@ func TestDrawingsHTTP_UseLibraryPart(t *testing.T) {
 	}
 }
 
-func TestDrawingsHTTP_Upload(t *testing.T) {
+func partFile(t *testing.T) string {
+	t.Helper()
 	var file bytes.Buffer
 	writer := zip.NewWriter(&file)
 	for name, contents := range map[string]string{
@@ -105,9 +107,38 @@ func TestDrawingsHTTP_Upload(t *testing.T) {
 	if err := writer.Close(); err != nil {
 		t.Fatal(err)
 	}
+	return file.String()
+}
 
+func TestDrawingsHTTP_PreviewUploadSavesNothing(t *testing.T) {
+	const previewURL = "/api/fritzing/part-file"
 	repository := &drawingsFixture{}
-	response := requestDrawing(repository, libraryFixture{}, http.MethodPost, drawingURL, "application/zip", file.String())
+	response := requestDrawing(repository, libraryFixture{}, http.MethodPost, previewURL, "application/zip", partFile(t))
+	var preview struct {
+		Title string
+		Width float64
+		Pins  []fritzing.Pin
+		SVG   []byte
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &preview); err != nil {
+		t.Fatal(err)
+	}
+	if response.Code != http.StatusOK || preview.Title != "My LED" || preview.Width != 96 || len(preview.Pins) != 1 || !strings.Contains(string(preview.SVG), "<svg") {
+		t.Errorf("%d %s", response.Code, response.Body)
+	}
+	response = requestDrawing(repository, libraryFixture{}, http.MethodPost, previewURL, "application/zip", "hello")
+	if response.Code != http.StatusUnprocessableEntity || !strings.Contains(response.Body.String(), "not a .fzpz part") {
+		t.Errorf("not a part: %d %s", response.Code, response.Body)
+	}
+	if len(repository.saved) != 0 {
+		t.Errorf("a preview was saved")
+	}
+}
+
+func TestDrawingsHTTP_Upload(t *testing.T) {
+	file := partFile(t)
+	repository := &drawingsFixture{}
+	response := requestDrawing(repository, libraryFixture{}, http.MethodPost, drawingURL, "application/zip", file)
 	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"pins":[{"name":"A","x":9,"y":8}]`) || repository.saved[0].source != drawings.SourceUpload {
 		t.Fatalf("%d %s", response.Code, response.Body)
 	}
@@ -117,7 +148,7 @@ func TestDrawingsHTTP_Upload(t *testing.T) {
 		message           string
 	}{
 		"not a part":   {"application/zip", "hello", http.StatusUnprocessableEntity, "This part can't be used: the file is not a .fzpz part"},
-		"plain form":   {"text/plain", file.String(), http.StatusUnsupportedMediaType, "application/zip"},
+		"plain form":   {"text/plain", file, http.StatusUnsupportedMediaType, "application/zip"},
 		"far too big":  {"application/zip", strings.Repeat("x", fritzing.MaxArchiveBytes+1), http.StatusRequestEntityTooLarge, "larger than 8 MB"},
 		"empty upload": {"application/zip", "", http.StatusUnprocessableEntity, "not a .fzpz part"},
 	} {

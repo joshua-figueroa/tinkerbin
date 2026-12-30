@@ -43,7 +43,7 @@ func newTestRepository(t *testing.T) *PostgresRepository {
 func createTestComponent(t *testing.T, repository *PostgresRepository, name string, category Category, quantity int32) Component {
 	t.Helper()
 	component, err := repository.Create(context.Background(), ComponentInput{
-		Name: name, Category: category, Quantity: quantity,
+		Name: name, Category: category, Stock: []StockLine{{Quantity: quantity}},
 	})
 	if err != nil {
 		t.Fatalf("Create(%q) error = %v", name, err)
@@ -55,7 +55,7 @@ func TestCreateAndGet_RoundTrip(t *testing.T) {
 	repository := newTestRepository(t)
 	created, err := repository.Create(context.Background(), ComponentInput{
 		Name: " Arduino Nano ", Category: CategoryMicrocontroller, Manufacturer: " Acme ",
-		PartNumber: " A-1 ", Quantity: 4, Location: " Drawer 2 ",
+		PartNumber: " A-1 ", Stock: []StockLine{{Location: " Drawer 2 ", Quantity: 4}},
 		Specs: map[string]any{"voltage": "5V", "pins": 4}, Notes: " tested ",
 	})
 	if err != nil {
@@ -150,7 +150,7 @@ func TestList_SearchTreatsWildcardsLiterally(t *testing.T) {
 func createTestComponentWithPartNumber(t *testing.T, repository *PostgresRepository, name string, category Category, partNumber string, quantity int32) Component {
 	t.Helper()
 	component, err := repository.Create(context.Background(), ComponentInput{
-		Name: name, Category: category, PartNumber: partNumber, Quantity: quantity,
+		Name: name, Category: category, PartNumber: partNumber, Stock: []StockLine{{Quantity: quantity}},
 	})
 	if err != nil {
 		t.Fatalf("Create(%q) error = %v", name, err)
@@ -265,12 +265,26 @@ func TestUpdate_LeavesStockAlone(t *testing.T) {
 	if _, err := repository.AdjustQuantity(t.Context(), component.ID, "", -3); err != nil {
 		t.Fatalf("AdjustQuantity() error = %v", err)
 	}
-	updated, err := repository.Update(t.Context(), component.ID, ComponentInput{Name: "Uno R3", Category: CategoryMicrocontroller, Quantity: 5})
+	updated, err := repository.Update(t.Context(), component.ID, ComponentInput{Name: "Uno R3", Category: CategoryMicrocontroller, Stock: []StockLine{{Quantity: 5}}})
 	if err != nil {
 		t.Fatalf("Update() error = %v", err)
 	}
 	if updated.Name != "Uno R3" || updated.Quantity != 2 {
 		t.Errorf("Update() = %q with quantity %d, want \"Uno R3\" with quantity 2", updated.Name, updated.Quantity)
+	}
+}
+
+func TestCreate_InSeveralPlaces(t *testing.T) {
+	repository := newTestRepository(t)
+	created, err := repository.Create(t.Context(), ComponentInput{Name: "LED", Category: CategoryPassive, Stock: []StockLine{
+		{Location: "Desk", Quantity: 2}, {Location: "Shelf"}, {Location: "Main Bin", Quantity: 8},
+	}})
+	if err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+	want := []StockLine{{Location: "Main Bin", Quantity: 8}, {Location: "Desk", Quantity: 2}}
+	if created.Quantity != 10 || !reflect.DeepEqual(created.Stock, want) {
+		t.Errorf("Create() = quantity %d, stock %+v; want 10, %+v", created.Quantity, created.Stock, want)
 	}
 }
 
@@ -375,7 +389,7 @@ func TestCreateAndUpdate_RefuseANameAnotherComponentHas(t *testing.T) {
 	nano := createTestComponent(t, repository, "Arduino Nano", CategoryMicrocontroller, 1)
 
 	var nameTaken *NameTakenError
-	_, err := repository.Create(t.Context(), ComponentInput{Name: " arduino uno r3 ", Category: CategoryMicrocontroller, Quantity: 1, Location: "Shield Kit"})
+	_, err := repository.Create(t.Context(), ComponentInput{Name: " arduino uno r3 ", Category: CategoryMicrocontroller, Stock: []StockLine{{Location: "Shield Kit", Quantity: 1}}})
 	if !errors.As(err, &nameTaken) || nameTaken.ExistingID != uno.ID {
 		t.Fatalf("Create() with a taken name error = %v, want NameTakenError for %s", err, uno.ID)
 	}
@@ -390,7 +404,7 @@ func TestCreateAndUpdate_RefuseANameAnotherComponentHas(t *testing.T) {
 
 func TestAdjustQuantity_CountsEachPlaceSeparately(t *testing.T) {
 	repository := newTestRepository(t)
-	created, err := repository.Create(t.Context(), ComponentInput{Name: "Arduino UNO R3", Category: CategoryMicrocontroller, Quantity: 1, Location: "Main Bin"})
+	created, err := repository.Create(t.Context(), ComponentInput{Name: "Arduino UNO R3", Category: CategoryMicrocontroller, Stock: []StockLine{{Location: "Main Bin", Quantity: 1}}})
 	if err != nil {
 		t.Fatalf("Create() error = %v", err)
 	}
@@ -421,7 +435,7 @@ func TestAdjustQuantity_CountsEachPlaceSeparately(t *testing.T) {
 
 func TestMoveStock(t *testing.T) {
 	repository := newTestRepository(t)
-	created, err := repository.Create(t.Context(), ComponentInput{Name: "LED", Category: CategoryPassive, Quantity: 10, Location: "Main Bin"})
+	created, err := repository.Create(t.Context(), ComponentInput{Name: "LED", Category: CategoryPassive, Stock: []StockLine{{Location: "Main Bin", Quantity: 10}}})
 	if err != nil {
 		t.Fatalf("Create() error = %v", err)
 	}
@@ -469,7 +483,7 @@ func TestMoveStock(t *testing.T) {
 
 func TestList_IncludesEachComponentsStock(t *testing.T) {
 	repository := newTestRepository(t)
-	uno, err := repository.Create(t.Context(), ComponentInput{Name: "Arduino UNO R3", Category: CategoryMicrocontroller, Quantity: 1, Location: "Main Bin"})
+	uno, err := repository.Create(t.Context(), ComponentInput{Name: "Arduino UNO R3", Category: CategoryMicrocontroller, Stock: []StockLine{{Location: "Main Bin", Quantity: 1}}})
 	if err != nil {
 		t.Fatalf("Create() error = %v", err)
 	}

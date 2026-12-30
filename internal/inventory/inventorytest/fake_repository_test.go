@@ -12,7 +12,7 @@ import (
 func TestFakeRepository_AdjustQuantityMatchesPostgresSemantics(t *testing.T) {
 	repository := NewFakeRepository()
 	component, err := repository.Create(context.Background(), inventory.ComponentInput{
-		Name: "Sensor", Category: inventory.CategorySensor, Quantity: 1,
+		Name: "Sensor", Category: inventory.CategorySensor, Stock: []inventory.StockLine{{Quantity: 1}},
 	})
 	if err != nil {
 		t.Fatalf("Create() error = %v", err)
@@ -41,7 +41,7 @@ func TestFakeRepository_AdjustQuantityMatchesPostgresSemantics(t *testing.T) {
 func TestFakeRepository_StockMatchesPostgresSemantics(t *testing.T) {
 	repository := NewFakeRepository()
 	ctx := context.Background()
-	component, err := repository.Create(ctx, inventory.ComponentInput{Name: "LED", Category: inventory.CategoryPassive, Quantity: 3, Location: "Main Bin"})
+	component, err := repository.Create(ctx, inventory.ComponentInput{Name: "LED", Category: inventory.CategoryPassive, Stock: []inventory.StockLine{{Location: "Main Bin", Quantity: 3}}})
 	if err != nil {
 		t.Fatalf("Create() error = %v", err)
 	}

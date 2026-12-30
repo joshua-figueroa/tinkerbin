@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -124,11 +125,22 @@ type ComponentInput struct {
 	Category     Category `json:"category"`
 	Manufacturer string   `json:"manufacturer"`
 	PartNumber   string   `json:"part_number"`
-	// Quantity and Location are the stock a new component starts with. Update ignores both.
-	Quantity int32          `json:"quantity"`
-	Location string         `json:"location"`
-	Specs    map[string]any `json:"specs"`
-	Notes    string         `json:"notes"`
+	// Stock is what a new component starts with, one line for each place. Update ignores it.
+	Stock []StockLine    `json:"stock"`
+	Specs map[string]any `json:"specs"`
+	Notes string         `json:"notes"`
+}
+
+// StartingStock is Stock as it is kept: at least one place, and an empty one only when alone.
+func (input ComponentInput) StartingStock() []StockLine {
+	stocked := slices.DeleteFunc(slices.Clone(input.Stock), func(line StockLine) bool { return line.Quantity == 0 })
+	if len(stocked) > 0 {
+		return stocked
+	}
+	if len(input.Stock) > 0 {
+		return input.Stock[:1]
+	}
+	return []StockLine{{}}
 }
 
 func (input ComponentInput) Normalized() ComponentInput {
@@ -136,7 +148,10 @@ func (input ComponentInput) Normalized() ComponentInput {
 	input.Category = Category(strings.TrimSpace(string(input.Category)))
 	input.Manufacturer = strings.TrimSpace(input.Manufacturer)
 	input.PartNumber = strings.TrimSpace(input.PartNumber)
-	input.Location = strings.TrimSpace(input.Location)
+	input.Stock = slices.Clone(input.Stock)
+	for index := range input.Stock {
+		input.Stock[index].Location = strings.TrimSpace(input.Stock[index].Location)
+	}
 	input.Notes = strings.TrimSpace(input.Notes)
 	if input.Specs == nil {
 		input.Specs = map[string]any{}
@@ -153,17 +168,12 @@ func (input ComponentInput) Validate() error {
 	if !input.Category.Valid() {
 		fields["category"] = "is not a supported category"
 	}
-	if input.Quantity < 0 || input.Quantity > MaxQuantity {
-		fields["quantity"] = "must be between 0 and 100000"
-	}
+	validateStock(input.Stock, fields)
 	if runeLength(input.Manufacturer) > 120 {
 		fields["manufacturer"] = "must be at most 120 characters"
 	}
 	if runeLength(input.PartNumber) > 120 {
 		fields["part_number"] = "must be at most 120 characters"
-	}
-	if message := locationProblem(input.Location); message != "" {
-		fields["location"] = message
 	}
 	if runeLength(input.Notes) > 2000 {
 		fields["notes"] = "must be at most 2000 characters"
@@ -188,6 +198,28 @@ func (input ComponentInput) Validate() error {
 		return &ValidationError{Fields: fields}
 	}
 	return nil
+}
+
+// validateStock names a field by its line, such as "stock.1.location".
+func validateStock(stock []StockLine, fields map[string]string) {
+	seen := make(map[string]bool, len(stock))
+	var total int64
+	for index, line := range stock {
+		if line.Quantity < 0 || line.Quantity > MaxQuantity {
+			fields[fmt.Sprintf("stock.%d.quantity", index)] = "must be between 0 and 100000"
+		} else {
+			total += int64(line.Quantity)
+		}
+		if message := locationProblem(line.Location); message != "" {
+			fields[fmt.Sprintf("stock.%d.location", index)] = message
+		} else if seen[line.Location] {
+			fields[fmt.Sprintf("stock.%d.location", index)] = "is already listed"
+		}
+		seen[line.Location] = true
+	}
+	if total > MaxQuantity {
+		fields["stock"] = "must add up to at most 100000"
+	}
 }
 
 type ValidationError struct {
@@ -266,7 +298,7 @@ type Repository interface {
 	Get(ctx context.Context, id uuid.UUID) (Component, error)
 	// Create and Update return a *NameTakenError when another component has the name.
 	Create(ctx context.Context, input ComponentInput) (Component, error)
-	// Update ignores input.Quantity and input.Location: only AdjustQuantity, MoveStock and projects change stock.
+	// Update ignores input.Stock: only AdjustQuantity, MoveStock and projects change stock.
 	Update(ctx context.Context, id uuid.UUID, input ComponentInput) (Component, error)
 	Delete(ctx context.Context, id uuid.UUID) error
 	// Adding to a place the component isn't in yet starts it.

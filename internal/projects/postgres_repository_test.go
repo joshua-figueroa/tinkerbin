@@ -49,7 +49,7 @@ func newFixture(t *testing.T) fixture {
 
 func (f fixture) component(name string, quantity int32) inventory.Component {
 	f.t.Helper()
-	component, err := f.components.Create(context.Background(), inventory.ComponentInput{Name: name, Category: inventory.CategorySensor, Quantity: quantity})
+	component, err := f.components.Create(context.Background(), inventory.ComponentInput{Name: name, Category: inventory.CategorySensor, Stock: []inventory.StockLine{{Quantity: quantity}}})
 	if err != nil {
 		f.t.Fatalf("create component %q: %v", name, err)
 	}
@@ -252,7 +252,7 @@ func TestTakeAndReturn_MoveStockOnce(t *testing.T) {
 func TestTakeAndReturn_UseTheFullestPlaceFirstAndPutPartsBackWhereTheyWere(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	led, err := f.components.Create(ctx, inventory.ComponentInput{Name: "LED", Category: inventory.CategoryPassive, Quantity: 2, Location: "Shield Kit"})
+	led, err := f.components.Create(ctx, inventory.ComponentInput{Name: "LED", Category: inventory.CategoryPassive, Stock: []inventory.StockLine{{Location: "Shield Kit", Quantity: 2}}})
 	if err != nil {
 		t.Fatalf("create component: %v", err)
 	}
@@ -300,7 +300,7 @@ func TestTakeAndReturn_UseTheFullestPlaceFirstAndPutPartsBackWhereTheyWere(t *te
 func TestTakeParts_EmptyingEveryPlaceKeepsOneToReturnTo(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	board, err := f.components.Create(ctx, inventory.ComponentInput{Name: "Arduino UNO R3", Category: inventory.CategoryMicrocontroller, Quantity: 1, Location: "Main Bin"})
+	board, err := f.components.Create(ctx, inventory.ComponentInput{Name: "Arduino UNO R3", Category: inventory.CategoryMicrocontroller, Stock: []inventory.StockLine{{Location: "Main Bin", Quantity: 1}}})
 	if err != nil {
 		t.Fatalf("create component: %v", err)
 	}
@@ -649,8 +649,8 @@ func TestAddPartToInventory(t *testing.T) {
 	buzzer, piezo := project.Parts[0], project.Parts[1]
 
 	var validationError *ValidationError
-	_, err = f.projects.AddPartToInventory(ctx, project.ID, buzzer.ID, AddToInventoryInput{Name: "Buzzer", Category: "gadget", Quantity: 2, Version: project.Version})
-	if !errors.As(err, &validationError) || validationError.Fields["category"] == "" {
+	_, err = f.projects.AddPartToInventory(ctx, project.ID, buzzer.ID, AddToInventoryInput{Name: "Buzzer", Category: "gadget", Quantity: -2, Version: project.Version})
+	if !errors.As(err, &validationError) || validationError.Fields["category"] == "" || validationError.Fields["quantity"] == "" {
 		t.Fatalf("bad category error = %v, want validation error", err)
 	}
 

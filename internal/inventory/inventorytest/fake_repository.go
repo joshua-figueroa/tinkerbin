@@ -102,13 +102,12 @@ func (repository *FakeRepository) Create(_ context.Context, input inventory.Comp
 		Category:     input.Category,
 		Manufacturer: input.Manufacturer,
 		PartNumber:   input.PartNumber,
-		Quantity:     input.Quantity,
-		Stock:        []inventory.StockLine{{Location: input.Location, Quantity: input.Quantity}},
 		Specs:        cloneSpecs(input.Specs),
 		Notes:        input.Notes,
 		CreatedAt:    now,
 		UpdatedAt:    now,
 	}
+	setStock(&component, input.StartingStock())
 	repository.components[component.ID] = component
 	return cloneComponent(component), nil
 }
@@ -190,7 +189,6 @@ func (repository *FakeRepository) MoveStock(_ context.Context, id uuid.UUID, mov
 	})
 }
 
-// Rebuilds the stock the way the database keeps it: fullest first, an empty place only when alone.
 func (repository *FakeRepository) changeStock(id uuid.UUID, change func(stock map[string]int32, total int32) error) (inventory.Component, error) {
 	repository.mu.Lock()
 	defer repository.mu.Unlock()
@@ -206,11 +204,18 @@ func (repository *FakeRepository) changeStock(id uuid.UUID, change func(stock ma
 		return inventory.Component{}, err
 	}
 	lines := make([]inventory.StockLine, 0, len(stock))
-	var total int32
 	for location, quantity := range stock {
 		lines = append(lines, inventory.StockLine{Location: location, Quantity: quantity})
-		total += quantity
 	}
+	setStock(&component, lines)
+	component.UpdatedAt = time.Now().UTC()
+	repository.components[id] = component
+	return cloneComponent(component), nil
+}
+
+// Keeps the stock the way the database does: fullest first, an empty place only when alone.
+func setStock(component *inventory.Component, lines []inventory.StockLine) {
+	lines = slices.Clone(lines)
 	sort.Slice(lines, func(left, right int) bool {
 		if lines[left].Quantity != lines[right].Quantity {
 			return lines[left].Quantity > lines[right].Quantity
@@ -221,10 +226,10 @@ func (repository *FakeRepository) changeStock(id uuid.UUID, change func(stock ma
 		lines = lines[:len(lines)-1]
 	}
 	component.Stock = lines
-	component.Quantity = total
-	component.UpdatedAt = time.Now().UTC()
-	repository.components[id] = component
-	return cloneComponent(component), nil
+	component.Quantity = 0
+	for _, line := range lines {
+		component.Quantity += line.Quantity
+	}
 }
 
 func cloneComponent(component inventory.Component) inventory.Component {

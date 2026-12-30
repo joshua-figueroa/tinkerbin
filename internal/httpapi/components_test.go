@@ -126,7 +126,7 @@ func seedComponent(t *testing.T, repository *inventorytest.FakeRepository, input
 
 func TestCreateComponent_Created(t *testing.T) {
 	repository := inventorytest.NewFakeRepository()
-	response := request(t, newComponentRouter(repository), http.MethodPost, "/api/components", `{"name":"  HC-SR04  ","category":"sensor","quantity":3}`)
+	response := request(t, newComponentRouter(repository), http.MethodPost, "/api/components", `{"name":"  HC-SR04  ","category":"sensor","stock":[{"location":" Main Bin ","quantity":3},{"location":"Desk","quantity":2}]}`)
 	if response.Code != http.StatusCreated {
 		t.Fatalf("status = %d, want 201; body=%s", response.Code, response.Body.String())
 	}
@@ -134,7 +134,7 @@ func TestCreateComponent_Created(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &component); err != nil {
 		t.Fatalf("decode component: %v", err)
 	}
-	if component.Name != "HC-SR04" || component.Quantity != 3 {
+	if component.Name != "HC-SR04" || component.Quantity != 5 || len(component.Stock) != 2 || component.Stock[0].Location != "Main Bin" {
 		t.Errorf("component = %+v", component)
 	}
 	if got, want := response.Header().Get("Location"), "/api/components/"+component.ID.String(); got != want {
@@ -181,7 +181,7 @@ func TestGetComponent_Missing(t *testing.T) {
 
 func TestGetComponent_OK(t *testing.T) {
 	repository := inventorytest.NewFakeRepository()
-	component := seedComponent(t, repository, inventory.ComponentInput{Name: "Sensor", Category: inventory.CategorySensor, Quantity: 3})
+	component := seedComponent(t, repository, inventory.ComponentInput{Name: "Sensor", Category: inventory.CategorySensor, Stock: []inventory.StockLine{{Quantity: 3}}})
 	response := request(t, newComponentRouter(repository), http.MethodGet, "/api/components/"+component.ID.String(), "")
 	if response.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200; body=%s", response.Code, response.Body.String())
@@ -216,9 +216,9 @@ func TestListComponents_PassesFilter(t *testing.T) {
 
 func TestListComponents_ReturnsOnePageWithTotalsForEveryMatch(t *testing.T) {
 	repository := inventorytest.NewFakeRepository()
-	seedComponent(t, repository, inventory.ComponentInput{Name: "A resistor", Category: inventory.CategoryPassive, Quantity: 10})
-	seedComponent(t, repository, inventory.ComponentInput{Name: "B capacitor", Category: inventory.CategoryPassive, Quantity: 5})
-	seedComponent(t, repository, inventory.ComponentInput{Name: "C sensor", Category: inventory.CategorySensor, Quantity: 1})
+	seedComponent(t, repository, inventory.ComponentInput{Name: "A resistor", Category: inventory.CategoryPassive, Stock: []inventory.StockLine{{Quantity: 10}}})
+	seedComponent(t, repository, inventory.ComponentInput{Name: "B capacitor", Category: inventory.CategoryPassive, Stock: []inventory.StockLine{{Quantity: 5}}})
+	seedComponent(t, repository, inventory.ComponentInput{Name: "C sensor", Category: inventory.CategorySensor, Stock: []inventory.StockLine{{Quantity: 1}}})
 
 	for _, test := range []struct {
 		url       string
@@ -290,7 +290,7 @@ func TestListComponents_UnknownCategory(t *testing.T) {
 
 func TestUpdateComponent_OK(t *testing.T) {
 	repository := inventorytest.NewFakeRepository()
-	component := seedComponent(t, repository, inventory.ComponentInput{Name: "Old", Category: inventory.CategorySensor, Quantity: 1})
+	component := seedComponent(t, repository, inventory.ComponentInput{Name: "Old", Category: inventory.CategorySensor, Stock: []inventory.StockLine{{Quantity: 1}}})
 	response := request(t, newComponentRouter(repository), http.MethodPut, "/api/components/"+component.ID.String(), `{"name":"New","category":"actuator"}`)
 	if response.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200; body=%s", response.Code, response.Body.String())
@@ -304,33 +304,23 @@ func TestUpdateComponent_OK(t *testing.T) {
 	}
 }
 
-func TestUpdateComponent_RefusesQuantity(t *testing.T) {
+func TestUpdateComponent_RefusesStock(t *testing.T) {
 	repository := inventorytest.NewFakeRepository()
-	component := seedComponent(t, repository, inventory.ComponentInput{Name: "Old", Category: inventory.CategorySensor, Quantity: 1})
-	response := request(t, newComponentRouter(repository), http.MethodPut, "/api/components/"+component.ID.String(), `{"name":"New","category":"sensor","quantity":0}`)
+	component := seedComponent(t, repository, inventory.ComponentInput{Name: "Old", Category: inventory.CategorySensor, Stock: []inventory.StockLine{{Quantity: 1}}})
+	response := request(t, newComponentRouter(repository), http.MethodPut, "/api/components/"+component.ID.String(), `{"name":"New","category":"sensor","stock":[{"location":"Desk","quantity":0}]}`)
 	body := assertAPIError(t, response, http.StatusUnprocessableEntity, "validation_failed")
-	if body.Error.Fields["quantity"] == "" {
-		t.Errorf("error fields = %#v, want quantity", body.Error.Fields)
+	if body.Error.Fields["stock"] == "" {
+		t.Errorf("error fields = %#v, want stock", body.Error.Fields)
 	}
 	if unchanged, err := repository.Get(t.Context(), component.ID); err != nil || unchanged.Name != "Old" {
 		t.Errorf("component after refused update = %+v, %v", unchanged, err)
 	}
 }
 
-func TestUpdateComponent_RefusesLocation(t *testing.T) {
-	repository := inventorytest.NewFakeRepository()
-	component := seedComponent(t, repository, inventory.ComponentInput{Name: "Old", Category: inventory.CategorySensor, Quantity: 1})
-	response := request(t, newComponentRouter(repository), http.MethodPut, "/api/components/"+component.ID.String(), `{"name":"New","category":"sensor","location":"Desk"}`)
-	body := assertAPIError(t, response, http.StatusUnprocessableEntity, "validation_failed")
-	if body.Error.Fields["location"] == "" {
-		t.Errorf("error fields = %#v, want location", body.Error.Fields)
-	}
-}
-
 func TestCreateComponent_NameAlreadyInInventory(t *testing.T) {
 	repository := inventorytest.NewFakeRepository()
-	existing := seedComponent(t, repository, inventory.ComponentInput{Name: "Arduino UNO R3", Category: inventory.CategoryMicrocontroller, Quantity: 1, Location: "Main Bin"})
-	response := request(t, newComponentRouter(repository), http.MethodPost, "/api/components", `{"name":"arduino uno r3","category":"microcontroller","quantity":1,"location":"Shield Kit"}`)
+	existing := seedComponent(t, repository, inventory.ComponentInput{Name: "Arduino UNO R3", Category: inventory.CategoryMicrocontroller, Stock: []inventory.StockLine{{Location: "Main Bin", Quantity: 1}}})
+	response := request(t, newComponentRouter(repository), http.MethodPost, "/api/components", `{"name":"arduino uno r3","category":"microcontroller","stock":[{"location":"Shield Kit","quantity":1}]}`)
 	body := assertAPIError(t, response, http.StatusConflict, "component_exists")
 	if body.Error.Fields["name"] == "" {
 		t.Errorf("error fields = %#v, want name", body.Error.Fields)
@@ -349,7 +339,7 @@ func TestCreateComponent_NameAlreadyInInventory(t *testing.T) {
 
 func TestAdjustQuantity_InOnePlace(t *testing.T) {
 	repository := inventorytest.NewFakeRepository()
-	component := seedComponent(t, repository, inventory.ComponentInput{Name: "Arduino UNO R3", Category: inventory.CategoryMicrocontroller, Quantity: 1, Location: "Main Bin"})
+	component := seedComponent(t, repository, inventory.ComponentInput{Name: "Arduino UNO R3", Category: inventory.CategoryMicrocontroller, Stock: []inventory.StockLine{{Location: "Main Bin", Quantity: 1}}})
 	router := newComponentRouter(repository)
 	target := "/api/components/" + component.ID.String() + "/quantity-adjustments"
 
@@ -376,7 +366,7 @@ func TestAdjustQuantity_InOnePlace(t *testing.T) {
 
 func TestMoveStock(t *testing.T) {
 	repository := inventorytest.NewFakeRepository()
-	component := seedComponent(t, repository, inventory.ComponentInput{Name: "LED", Category: inventory.CategoryPassive, Quantity: 10, Location: "Main Bin"})
+	component := seedComponent(t, repository, inventory.ComponentInput{Name: "LED", Category: inventory.CategoryPassive, Stock: []inventory.StockLine{{Location: "Main Bin", Quantity: 10}}})
 	router := newComponentRouter(repository)
 	target := "/api/components/" + component.ID.String() + "/stock-moves"
 
@@ -411,14 +401,14 @@ func TestDeleteComponent_NoContent(t *testing.T) {
 
 func TestAdjustQuantity_Insufficient(t *testing.T) {
 	repository := inventorytest.NewFakeRepository()
-	component := seedComponent(t, repository, inventory.ComponentInput{Name: "Sensor", Category: inventory.CategorySensor, Quantity: 1})
+	component := seedComponent(t, repository, inventory.ComponentInput{Name: "Sensor", Category: inventory.CategorySensor, Stock: []inventory.StockLine{{Quantity: 1}}})
 	response := request(t, newComponentRouter(repository), http.MethodPost, "/api/components/"+component.ID.String()+"/quantity-adjustments", `{"delta":-2}`)
 	assertAPIError(t, response, http.StatusConflict, "insufficient_quantity")
 }
 
 func TestAdjustQuantity_OK(t *testing.T) {
 	repository := inventorytest.NewFakeRepository()
-	component := seedComponent(t, repository, inventory.ComponentInput{Name: "Sensor", Category: inventory.CategorySensor, Quantity: 1})
+	component := seedComponent(t, repository, inventory.ComponentInput{Name: "Sensor", Category: inventory.CategorySensor, Stock: []inventory.StockLine{{Quantity: 1}}})
 	response := request(t, newComponentRouter(repository), http.MethodPost, "/api/components/"+component.ID.String()+"/quantity-adjustments", `{"delta":2}`)
 	if response.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200; body=%s", response.Code, response.Body.String())
@@ -434,7 +424,7 @@ func TestAdjustQuantity_OK(t *testing.T) {
 
 func TestAdjustQuantity_ZeroDelta(t *testing.T) {
 	repository := inventorytest.NewFakeRepository()
-	component := seedComponent(t, repository, inventory.ComponentInput{Name: "Sensor", Category: inventory.CategorySensor, Quantity: 1})
+	component := seedComponent(t, repository, inventory.ComponentInput{Name: "Sensor", Category: inventory.CategorySensor, Stock: []inventory.StockLine{{Quantity: 1}}})
 	response := request(t, newComponentRouter(repository), http.MethodPost, "/api/components/"+component.ID.String()+"/quantity-adjustments", `{"delta":0}`)
 	body := assertAPIError(t, response, http.StatusUnprocessableEntity, "validation_failed")
 	if _, ok := body.Error.Fields["delta"]; !ok {

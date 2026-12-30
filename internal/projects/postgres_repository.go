@@ -241,10 +241,15 @@ func (repository *PostgresRepository) AddPartToInventory(ctx context.Context, id
 				return false, fmt.Errorf("look up component to link: %w", err)
 			}
 		} else {
-			componentInput := inventory.ComponentInput{Name: input.Name, Category: input.Category, Quantity: input.Quantity}.Normalized()
+			componentInput := inventory.ComponentInput{Name: input.Name, Category: input.Category, Stock: []inventory.StockLine{{Quantity: input.Quantity}}}.Normalized()
 			if err := componentInput.Validate(); err != nil {
 				var inventoryError *inventory.ValidationError
 				if errors.As(err, &inventoryError) {
+					// This form has one quantity, not a list of places.
+					if message, ok := inventoryError.Fields["stock.0.quantity"]; ok {
+						delete(inventoryError.Fields, "stock.0.quantity")
+						inventoryError.Fields["quantity"] = message
+					}
 					return false, &ValidationError{Fields: inventoryError.Fields}
 				}
 				return false, err
@@ -258,7 +263,7 @@ func (repository *PostgresRepository) AddPartToInventory(ctx context.Context, id
 			if err != nil {
 				return false, fmt.Errorf("create component from project part: %w", err)
 			}
-			err = queries.AddComponentStock(ctx, sqlcgen.AddComponentStockParams{ComponentID: component.ID, Quantity: componentInput.Quantity})
+			err = queries.AddComponentStock(ctx, sqlcgen.AddComponentStockParams{ComponentID: component.ID, Quantity: input.Quantity})
 			if err != nil {
 				return false, fmt.Errorf("create stock for component from project part: %w", err)
 			}

@@ -23,11 +23,10 @@ type componentInputRequest struct {
 	Category     inventory.Category `json:"category"`
 	Manufacturer string             `json:"manufacturer"`
 	PartNumber   string             `json:"part_number"`
-	// Quantity and Location are nil when they were left out, which an update requires.
-	Quantity *int32          `json:"quantity"`
-	Location *string         `json:"location"`
-	Specs    json.RawMessage `json:"specs"`
-	Notes    string          `json:"notes"`
+	// Stock is nil when it was left out, which an update requires.
+	Stock []inventory.StockLine `json:"stock"`
+	Specs json.RawMessage       `json:"specs"`
+	Notes string                `json:"notes"`
 }
 
 func (request componentInputRequest) input() (inventory.ComponentInput, error) {
@@ -36,13 +35,8 @@ func (request componentInputRequest) input() (inventory.ComponentInput, error) {
 		Category:     request.Category,
 		Manufacturer: request.Manufacturer,
 		PartNumber:   request.PartNumber,
+		Stock:        request.Stock,
 		Notes:        request.Notes,
-	}
-	if request.Location != nil {
-		input.Location = *request.Location
-	}
-	if request.Quantity != nil {
-		input.Quantity = *request.Quantity
 	}
 	if len(request.Specs) == 0 {
 		input.Specs = map[string]any{}
@@ -185,12 +179,8 @@ func (handlers componentHandlers) updateComponent(w http.ResponseWriter, r *http
 	if !decodeComponentRequest(w, r, &request) {
 		return
 	}
-	if request.Quantity != nil {
-		writeInventoryError(w, r, &inventory.ValidationError{Fields: map[string]string{"quantity": "can't be changed here. Adjust the stock instead"}})
-		return
-	}
-	if request.Location != nil {
-		writeInventoryError(w, r, &inventory.ValidationError{Fields: map[string]string{"location": "can't be changed here. Move the stock instead"}})
+	if request.Stock != nil {
+		writeInventoryError(w, r, &inventory.ValidationError{Fields: map[string]string{"stock": "can't be changed here. Adjust or move it instead"}})
 		return
 	}
 	input, ok := validComponentInput(w, r, request)

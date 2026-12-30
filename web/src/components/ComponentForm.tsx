@@ -3,32 +3,26 @@ import type { FormEvent, ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { ApiError } from '@/api/client'
 import type { Category, ComponentInput } from '@/api/types'
-import { LoadingStatus } from '@/components/LoadingStatus'
-import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { CategoryBand } from './CategoryBand'
-import { LocationInput } from './LocationInput'
 import { SpecsEditor } from './SpecsEditor'
+import { StartingStockFields } from './StartingStockFields'
 
 interface ComponentFormProps {
   initial?: ComponentInput
   categories: Category[]
   onSubmit: (input: ComponentInput) => Promise<void>
-  submitLabel: string
+  onInputChange?: (input: ComponentInput) => void
+  /** The page supplies the submit button: `<button type="submit" form={formId}>`. */
   formId: string
   /**
-   * `editable` shows the Quantity and Location fields (add screen). `hidden` leaves them out
+   * `editable` shows the places and quantities to start with (add screen). `hidden` leaves them out
    * because the stock panel owns them (edit screen); the page must then ignore what is submitted.
    */
-  quantityField: 'editable' | 'hidden'
-  /**
-   * `inline` renders the submit button below the fields. `external` renders none: the page
-   * supplies its own `<button type="submit" form={formId}>`.
-   */
-  submitPlacement: 'inline' | 'external'
+  stockFields: 'editable' | 'hidden'
   autoFocusName?: boolean
 }
 
@@ -38,8 +32,7 @@ function emptyInput(): ComponentInput {
     category: 'other',
     manufacturer: '',
     part_number: '',
-    quantity: 0,
-    location: '',
+    stock: [{ location: '', quantity: 0 }],
     specs: {},
     notes: '',
   }
@@ -49,10 +42,9 @@ export function ComponentForm({
   initial,
   categories,
   onSubmit,
-  submitLabel,
+  onInputChange,
   formId,
-  quantityField,
-  submitPlacement,
+  stockFields,
   autoFocusName = false,
 }: ComponentFormProps) {
   const [input, setInput] = useState<ComponentInput>(() => initial ?? emptyInput())
@@ -60,11 +52,13 @@ export function ComponentForm({
   const [formError, setFormError] = useState('')
   const [existingComponentId, setExistingComponentId] = useState('')
   const [specsValid, setSpecsValid] = useState(true)
-  const [pending, setPending] = useState(false)
 
   function update<K extends keyof ComponentInput>(field: K, value: ComponentInput[K]) {
-    setInput((current) => ({ ...current, [field]: value }))
-    setFieldErrors((current) => ({ ...current, [field]: '' }))
+    const changed = { ...input, [field]: value }
+    setInput(changed)
+    onInputChange?.(changed)
+    // A stock error is named by its line, such as `stock.1.location`, and lines can move.
+    setFieldErrors((current) => Object.fromEntries(Object.entries(current).filter(([name]) => name !== field && !name.startsWith(`${field}.`))))
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -73,7 +67,6 @@ export function ComponentForm({
       setFormError('Remove duplicate specification keys before saving.')
       return
     }
-    setPending(true)
     setFormError('')
     setFieldErrors({})
     setExistingComponentId('')
@@ -82,9 +75,8 @@ export function ComponentForm({
       name: input.name.trim(),
       manufacturer: input.manufacturer.trim(),
       part_number: input.part_number.trim(),
-      location: input.location.trim(),
       notes: input.notes.trim(),
-      quantity: Number(input.quantity),
+      stock: input.stock.map((line) => ({ ...line, location: line.location.trim() })),
     }
     try {
       await onSubmit(normalized)
@@ -96,8 +88,6 @@ export function ComponentForm({
       } else {
         setFormError(error instanceof Error ? error.message : 'Unable to save component')
       }
-    } finally {
-      setPending(false)
     }
   }
 
@@ -106,7 +96,8 @@ export function ComponentForm({
   const categoryOptions = categories.includes(input.category) ? categories : [input.category, ...categories]
 
   return (
-    <form className="animate-appear space-y-4" id={formId} onSubmit={submit}>
+    <form className="flex animate-appear flex-col gap-4" id={formId} onSubmit={submit}>
+      {stockFields === 'editable' && <StartingStockFields stock={input.stock} errors={fieldErrors} onChange={(stock) => update('stock', stock)} />}
       <Field id="component-name" label="Name" error={fieldErrors.name}>
         <Input
           autoComplete="off"
@@ -157,30 +148,13 @@ export function ComponentForm({
           <Input id="component-part-number" className="font-mono text-[13px]" maxLength={120} value={input.part_number} aria-invalid={Boolean(fieldErrors.part_number)} onChange={(event) => update('part_number', event.currentTarget.value)} />
         </Field>
       </div>
-      {quantityField === 'editable' && (
-        <div className="grid gap-x-3 gap-y-3.5 sm:grid-cols-2">
-          <Field id="component-quantity" label="Quantity" error={fieldErrors.quantity}>
-            <Input id="component-quantity" className="font-mono text-[13px]" type="number" min={0} max={100000} step={1} value={input.quantity} aria-invalid={Boolean(fieldErrors.quantity)} onChange={(event) => update('quantity', Number(event.currentTarget.value))} />
-          </Field>
-          <Field id="component-location" label="Location" error={fieldErrors.location}>
-            <LocationInput id="component-location" value={input.location} invalid={Boolean(fieldErrors.location)} onChange={(location) => update('location', location)} />
-          </Field>
-        </div>
-      )}
       <Field label="Specifications" error={fieldErrors.specs}>
         <SpecsEditor value={input.specs} onChange={(specs) => update('specs', specs)} onValidityChange={setSpecsValid} />
       </Field>
       <Field id="component-notes" label="Notes" error={fieldErrors.notes}>
         <Textarea id="component-notes" maxLength={2000} rows={3} value={input.notes} aria-invalid={Boolean(fieldErrors.notes)} onChange={(event) => update('notes', event.currentTarget.value)} />
       </Field>
-      {formError && <p className="text-[13px] text-destructive" role="alert">{formError}</p>}
-      {submitPlacement === 'inline' && (
-        <div className="pt-1.5">
-          <Button type="submit" disabled={pending || !specsValid}>
-            {pending ? <LoadingStatus label="Saving…" size="inline" instead={submitLabel} /> : submitLabel}
-          </Button>
-        </div>
-      )}
+      {formError && <p className="text-[13px] text-destructive max-md:order-last" role="alert">{formError}</p>}
     </form>
   )
 }

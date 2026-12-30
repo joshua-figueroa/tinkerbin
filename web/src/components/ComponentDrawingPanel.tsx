@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { ChangeEvent, FormEvent } from 'react'
+import type { ChangeEvent, FormEvent, ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Dialog } from 'radix-ui'
 import {
@@ -23,27 +23,70 @@ import { errorMessage } from '@/lib/projectLabels'
 /** More names than this, such as a breadboard's holes, are a count rather than a list. */
 const maxListedPins = 60
 
-interface ComponentDrawingPanelProps {
-  component: Component
-}
-
 /** How the component looks on wiring diagrams: its drawing, or a way to find or import one. */
-export function ComponentDrawingPanel({ component }: ComponentDrawingPanelProps) {
+export function ComponentDrawingPanel({ component }: { component: Component }) {
   const queryClient = useQueryClient()
   const drawingsQuery = useQuery({ queryKey: ['component-drawings'], queryFn: listComponentDrawings })
+  const drawing = drawingsQuery.data?.find((candidate) => candidate.component_id === component.id)
+
+  async function change(request: Promise<ComponentDrawing | void>) {
+    await request
+    await queryClient.invalidateQueries({ queryKey: ['component-drawings'] })
+    // The pins are part of what an AI draft would send.
+    void queryClient.invalidateQueries({ queryKey: ['project-draft-preview'] })
+  }
+
+  return (
+    <DrawingPanel
+      shown={drawing && { drawing, source: drawing.source, src: componentDrawingImageUrl(drawing) }}
+      ready={drawingsQuery.data !== undefined}
+      searchText={component.part_number || component.name}
+      changingLabel="Saving drawing…"
+      onUse={(partId) => change(drawComponentAsFritzingPart(component.id, partId))}
+      onImport={(file) => change(importComponentDrawing(component.id, file))}
+      onRemove={() => change(removeComponentDrawing(component.id))}
+    >
+      {drawingsQuery.isPending && <LoadingStatus label="Loading drawing…" className="text-[13px]" />}
+      {drawingsQuery.isError && (
+        <div className="text-[13.5px]">
+          <p className="text-destructive" role="alert">Could not load the drawing.</p>
+          <Button type="button" variant="outline" className="mt-2" onClick={() => void drawingsQuery.refetch()}>Try again</Button>
+        </div>
+      )}
+    </DrawingPanel>
+  )
+}
+
+export interface ShownDrawing {
+  drawing: FritzingPartDrawing
+  source: ComponentDrawing['source']
+  src: string
+}
+
+interface DrawingPanelProps {
+  shown?: ShownDrawing
+  /** False until it is known whether there is a drawing. */
+  ready?: boolean
+  /** What the part search starts with. */
+  searchText: string
+  changingLabel: string
+  onUse: (partId: string, drawing: FritzingPartDrawing) => Promise<void>
+  onImport: (file: File) => Promise<void>
+  onRemove: () => Promise<void>
+  children?: ReactNode
+}
+
+/** The panel itself, wherever the drawing is kept. A rejected change is shown in the panel. */
+export function DrawingPanel({ shown, ready = true, searchText, changingLabel, onUse, onImport, onRemove, children }: DrawingPanelProps) {
   const [choosing, setChoosing] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  const drawing = drawingsQuery.data?.find((candidate) => candidate.component_id === component.id)
 
-  async function change(request: () => Promise<ComponentDrawing | void>) {
+  async function change(request: () => Promise<void>) {
     setSaving(true)
     setError('')
     try {
       await request()
-      await queryClient.invalidateQueries({ queryKey: ['component-drawings'] })
-      // The pins are part of what an AI draft would send.
-      void queryClient.invalidateQueries({ queryKey: ['project-draft-preview'] })
       setChoosing(false)
     } catch (changeError) {
       setError(errorMessage(changeError, 'Unable to change the drawing'))
@@ -60,7 +103,7 @@ export function ComponentDrawingPanel({ component }: ComponentDrawingPanelProps)
 
   const progress = (
     <>
-      {saving && <LoadingStatus label="Saving drawing…" className="text-[13px]" />}
+      {saving && <LoadingStatus label={changingLabel} className="text-[13px]" />}
       {error && <p className="text-[13px] text-destructive" role="alert">{error}</p>}
     </>
   )
@@ -68,35 +111,29 @@ export function ComponentDrawingPanel({ component }: ComponentDrawingPanelProps)
   return (
     <section className="overflow-hidden rounded-lg border border-border bg-card" aria-labelledby="component-drawing">
       <h2 id="component-drawing" className="sr-only">Drawing</h2>
-      {drawing && <DrawingPicture drawing={drawing} src={componentDrawingImageUrl(drawing)} />}
-      <div className={drawing ? 'space-y-3 border-t border-row px-4 py-3.5' : 'space-y-3 px-4 py-8 text-center'}>
-        {drawingsQuery.isPending && <LoadingStatus label="Loading drawing…" className="text-[13px]" />}
-        {drawingsQuery.isError && (
-          <div className="text-[13.5px]">
-            <p className="text-destructive" role="alert">Could not load the drawing.</p>
-            <Button type="button" variant="outline" className="mt-2" onClick={() => void drawingsQuery.refetch()}>Try again</Button>
-          </div>
-        )}
-        {drawing && (
+      {shown && <DrawingPicture drawing={shown.drawing} src={shown.src} />}
+      <div className={shown ? 'space-y-3 border-t border-row px-4 py-3.5' : 'space-y-3 px-4 py-8 text-center'}>
+        {children}
+        {shown && (
           <>
-            <PinNames pins={drawing.pins} />
+            <PinNames pins={shown.drawing.pins} />
             <p className="text-[13px] text-muted-foreground">
-              {drawing.source === 'library' ? `“${drawing.title}” from Fritzing, CC BY-SA 3.0.` : `“${drawing.title}”, imported from a Fritzing part file.`}{' '}
+              {shown.source === 'library' ? `“${shown.drawing.title}” from Fritzing, CC BY-SA 3.0.` : `“${shown.drawing.title}”, imported from a Fritzing part file.`}{' '}
               Check the pins against your part before you wire it.
             </p>
           </>
         )}
-        {drawingsQuery.data && !drawing && (
+        {ready && !shown && (
           <p className="mx-auto max-w-72 text-[13.5px] text-muted-foreground">No drawing yet. Choose one to show this part, with its real pins, on wiring diagrams.</p>
         )}
-        {drawingsQuery.data && (
+        {ready && (
           <Dialog.Root open={choosing} onOpenChange={openChooser}>
-            <div className={drawing ? 'flex flex-wrap gap-2' : undefined}>
+            <div className={shown ? 'flex flex-wrap gap-2' : undefined}>
               <Dialog.Trigger asChild>
-                <Button type="button" variant="outline" disabled={saving}>{drawing ? 'Change drawing' : 'Choose a drawing'}</Button>
+                <Button type="button" variant="outline" disabled={saving}>{shown ? 'Change drawing' : 'Choose a drawing'}</Button>
               </Dialog.Trigger>
-              {drawing && (
-                <Button type="button" variant="ghost" disabled={saving} onClick={() => void change(() => removeComponentDrawing(component.id))}>Remove drawing</Button>
+              {shown && (
+                <Button type="button" variant="ghost" disabled={saving} onClick={() => void change(onRemove)}>Remove drawing</Button>
               )}
             </div>
             <Dialog.Portal>
@@ -106,16 +143,16 @@ export function ComponentDrawingPanel({ component }: ComponentDrawingPanelProps)
                 aria-describedby={undefined}
               >
                 <div className="flex items-center justify-between gap-3">
-                  <Dialog.Title className="text-base font-semibold">{drawing ? 'Change drawing' : 'Choose a drawing'}</Dialog.Title>
+                  <Dialog.Title className="text-base font-semibold">{shown ? 'Change drawing' : 'Choose a drawing'}</Dialog.Title>
                   <Dialog.Close asChild>
                     <Button type="button" variant="outline" size="sm" disabled={saving}>Close</Button>
                   </Dialog.Close>
                 </div>
                 <DrawingChooser
-                  component={component}
+                  searchText={searchText}
                   saving={saving}
-                  onUse={(partId) => void change(() => drawComponentAsFritzingPart(component.id, partId))}
-                  onImport={(file) => void change(() => importComponentDrawing(component.id, file))}
+                  onUse={(partId, partDrawing) => void change(() => onUse(partId, partDrawing))}
+                  onImport={(file) => void change(() => onImport(file))}
                 />
                 {progress}
               </Dialog.Content>
@@ -129,14 +166,14 @@ export function ComponentDrawingPanel({ component }: ComponentDrawingPanelProps)
 }
 
 interface DrawingChooserProps {
-  component: Component
+  searchText: string
   saving: boolean
-  onUse: (partId: string) => void
+  onUse: (partId: string, drawing: FritzingPartDrawing) => void
   onImport: (file: File) => void
 }
 
-function DrawingChooser({ component, saving, onUse, onImport }: DrawingChooserProps) {
-  const [text, setText] = useState(component.part_number || component.name)
+function DrawingChooser({ searchText, saving, onUse, onImport }: DrawingChooserProps) {
+  const [text, setText] = useState(searchText)
   // Empty until the first search, which still says whether the library is there.
   const [searched, setSearched] = useState('')
   const [chosen, setChosen] = useState<FritzingPart | null>(null)
@@ -208,7 +245,7 @@ function DrawingChooser({ component, saving, onUse, onImport }: DrawingChooserPr
             <DrawingPicture drawing={partQuery.data} src={fritzingPartImageUrl(chosen.id)} />
           </div>
           <PinNames pins={partQuery.data.pins} />
-          <Button type="button" disabled={saving} onClick={() => onUse(chosen.id)}>Use this drawing</Button>
+          <Button type="button" disabled={saving} onClick={() => onUse(chosen.id, partQuery.data)}>Use this drawing</Button>
         </div>
       )}
       <label className="flex flex-wrap items-center gap-2 text-[13.5px]">

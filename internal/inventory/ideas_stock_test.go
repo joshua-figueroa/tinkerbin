@@ -15,9 +15,9 @@ func TestIdeasStockProjectionAndOrder(t *testing.T) {
 	}
 	for _, input := range []ComponentInput{
 		{Name: "Zero", Category: CategoryMicrocontroller},
-		{Name: "Z board", Category: CategoryMicrocontroller, Quantity: 1},
-		{Name: "A board", Category: CategoryMicrocontroller, Quantity: 2, PartNumber: "P1", Location: "private", Notes: "private", Manufacturer: "private", Specs: map[string]any{"private": "private"}},
-		{Name: "B sensor", Category: CategorySensor, Quantity: 1},
+		{Name: "Z board", Category: CategoryMicrocontroller, Stock: []StockLine{{Quantity: 1}}},
+		{Name: "A board", Category: CategoryMicrocontroller, Stock: []StockLine{{Location: "private", Quantity: 2}}, PartNumber: "P1", Notes: "private", Manufacturer: "private", Specs: map[string]any{"private": "private"}},
+		{Name: "B sensor", Category: CategorySensor, Stock: []StockLine{{Quantity: 1}}},
 	} {
 		if _, err := repository.Create(ctx, input); err != nil {
 			t.Fatal(err)

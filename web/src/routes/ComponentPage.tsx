@@ -28,8 +28,7 @@ function componentInput(component: Component): ComponentInput {
     category: component.category,
     manufacturer: component.manufacturer,
     part_number: component.part_number,
-    quantity: component.quantity,
-    location: '',
+    stock: component.stock,
     specs: component.specs,
     notes: component.notes,
   }
@@ -62,7 +61,7 @@ export function ComponentPage({ componentId }: ComponentPageProps) {
 
   async function save(input: ComponentInput) {
     // Stock may have changed since this page loaded, so it is never sent.
-    const { quantity: _quantity, location: _location, ...details } = input
+    const { stock: _stock, ...details } = input
     setSaving(true)
     try {
       const updated = await updateComponent(componentId, details)
@@ -151,10 +150,8 @@ export function ComponentPage({ componentId }: ComponentPageProps) {
               initial={componentInput(component)}
               categories={categoriesQuery.data ?? []}
               onSubmit={save}
-              submitLabel="Save changes"
               formId={editFormId}
-              quantityField="hidden"
-              submitPlacement="external"
+              stockFields="hidden"
               autoFocusName
             />
           ) : (

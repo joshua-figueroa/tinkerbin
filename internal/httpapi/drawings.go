@@ -31,6 +31,7 @@ func (handlers drawingHandlers) register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/fritzing/parts", handlers.search)
 	mux.HandleFunc("GET /api/fritzing/part", handlers.libraryPart)
 	mux.HandleFunc("GET /api/fritzing/part/image", handlers.libraryImage)
+	mux.HandleFunc("POST /api/fritzing/part-file", handlers.previewUpload)
 }
 
 func (handlers drawingHandlers) list(w http.ResponseWriter, r *http.Request) {
@@ -115,24 +116,8 @@ func (handlers drawingHandlers) upload(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	// Browsers let any web page post a plain form here, but must ask first to send this type.
-	if r.Header.Get("Content-Type") != "application/zip" {
-		writeError(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "Send the .fzpz file as application/zip", nil)
-		return
-	}
-	contents, err := io.ReadAll(http.MaxBytesReader(w, r.Body, fritzing.MaxArchiveBytes))
-	var tooLarge *http.MaxBytesError
-	if errors.As(err, &tooLarge) {
-		writeError(w, http.StatusRequestEntityTooLarge, "payload_too_large", "The part file is larger than 8 MB", nil)
-		return
-	}
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_body", "The part file did not arrive in full. Try again", nil)
-		return
-	}
-	drawing, err := fritzing.ReadArchive(contents)
-	if err != nil {
-		writeDrawingError(w, r, "read Fritzing part file", err)
+	drawing, ok := readUploadedPart(w, r)
+	if !ok {
 		return
 	}
 	saved, err := handlers.repository.Save(r.Context(), id, drawings.SourceUpload, drawing)
@@ -141,6 +126,47 @@ func (handlers drawingHandlers) upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, saved)
+}
+
+// previewUpload reads a .fzpz file without saving it, for a component that doesn't exist yet.
+func (handlers drawingHandlers) previewUpload(w http.ResponseWriter, r *http.Request) {
+	drawing, ok := readUploadedPart(w, r)
+	if !ok {
+		return
+	}
+	writeJSON(w, http.StatusOK, struct {
+		Title  string         `json:"title"`
+		Width  float64        `json:"width"`
+		Height float64        `json:"height"`
+		Pins   []fritzing.Pin `json:"pins"`
+		// SVG is base64 in the JSON, which keeps a file that isn't UTF-8 intact.
+		SVG []byte `json:"svg"`
+	}{drawing.Title, drawing.Width, drawing.Height, drawing.Pins, drawing.SVG})
+}
+
+// readUploadedPart writes the error response itself when it returns false.
+func readUploadedPart(w http.ResponseWriter, r *http.Request) (fritzing.Drawing, bool) {
+	// Browsers let any web page post a plain form here, but must ask first to send this type.
+	if r.Header.Get("Content-Type") != "application/zip" {
+		writeError(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "Send the .fzpz file as application/zip", nil)
+		return fritzing.Drawing{}, false
+	}
+	contents, err := io.ReadAll(http.MaxBytesReader(w, r.Body, fritzing.MaxArchiveBytes))
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		writeError(w, http.StatusRequestEntityTooLarge, "payload_too_large", "The part file is larger than 8 MB", nil)
+		return fritzing.Drawing{}, false
+	}
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_body", "The part file did not arrive in full. Try again", nil)
+		return fritzing.Drawing{}, false
+	}
+	drawing, err := fritzing.ReadArchive(contents)
+	if err != nil {
+		writeDrawingError(w, r, "read Fritzing part file", err)
+		return fritzing.Drawing{}, false
+	}
+	return drawing, true
 }
 
 func (handlers drawingHandlers) delete(w http.ResponseWriter, r *http.Request) {

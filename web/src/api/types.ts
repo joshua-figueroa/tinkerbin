@@ -48,14 +48,14 @@ export interface ComponentInput {
   category: Category
   manufacturer: string
   part_number: string
-  quantity: number
-  location: string
+  /** What a new component starts with, one line for each place. */
+  stock: StockLine[]
   specs: Record<string, unknown>
   notes: string
 }
 
 /** What saving a component's details sends. Stock is left out: it moves only through the stock panel and projects. */
-export type ComponentDetails = Omit<ComponentInput, 'quantity' | 'location'>
+export type ComponentDetails = Omit<ComponentInput, 'stock'>
 
 export function isCategory(value: unknown): value is Category {
   return typeof value === 'string' && categoryValues.some((category) => category === value)
@@ -249,6 +249,9 @@ export interface FritzingPartSearch {
 }
 
 export type FritzingPartDrawing = Pick<ComponentDrawing, 'title' | 'width' | 'height' | 'pins'>
+
+/** `svg` is the picture, base64-encoded. */
+export type FritzingPartFile = FritzingPartDrawing & { svg: string }
 
 export type NewProjectPartInput =
   | { component_id: string; quantity: number }
