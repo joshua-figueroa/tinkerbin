@@ -1,0 +1,26 @@
+services:
+  app:
+    environment:
+      TINKERBIN_TRUSTED_PROXY: 172.29.173.2/32
+    networks:
+      proxy:
+        ipv4_address: 172.29.173.3
+  caddy:
+    environment:
+      TINKERBIN_DEV_CADDY_OPTIONS: |-
+        auto_https disable_redirects
+        skip_install_trust
+      TINKERBIN_DEV_CADDY_TLS: tls internal
+    ports: !override
+      - '127.0.0.1:18443:18443'
+    networks:
+      proxy:
+        ipv4_address: 172.29.173.2
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, --no-check-certificate, 'https://localhost:18443/api/health']
+
+networks:
+  proxy:
+    ipam:
+      config: !override
+        - subnet: 172.29.173.0/28

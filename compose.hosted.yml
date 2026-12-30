@@ -1,0 +1,132 @@
+name: tinkerbin-trial
+
+x-app: &app
+  image: ${TINKERBIN_HOSTED_IMAGE:?Set the image for the source revision being hosted}
+  read_only: true
+  tmpfs:
+    - /tmp:mode=1777,size=64m
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  logging: &rotating-logs
+    driver: json-file
+    options:
+      max-size: 5m
+      max-file: '2'
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    command: [postgres, -c, log_error_verbosity=terse, -c, log_min_error_statement=panic, -c, log_parameter_max_length_on_error=0]
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${TINKERBIN_POSTGRES_ADMIN_PASSWORD:?Set the hosted database admin password}
+      POSTGRES_DB: tinkerbin_trial
+      TINKERBIN_MIGRATOR_PASSWORD: ${TINKERBIN_MIGRATOR_PASSWORD:?Set the migration login password}
+      TINKERBIN_RUNTIME_PASSWORD: ${TINKERBIN_RUNTIME_PASSWORD:?Set the runtime login password}
+      TINKERBIN_CLEANUP_PASSWORD: ${TINKERBIN_CLEANUP_PASSWORD:?Set the expiry login password}
+    volumes:
+      - hosted-postgres:/var/lib/postgresql
+      - ./deploy/hosted/init-postgres.sh:/docker-entrypoint-initdb.d/10-tinkerbin.sh:ro
+    networks: [database]
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -h 127.0.0.1 -U postgres -d tinkerbin_trial']
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    logging: *rotating-logs
+
+  migrate:
+    <<: *app
+    command: [hosted, migrate]
+    restart: 'no'
+    environment:
+      TINKERBIN_MODE: hosted
+      DATABASE_URL: ${TINKERBIN_HOSTED_MIGRATION_URL:?Set the hosted migration database URL}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [database]
+
+  app:
+    <<: *app
+    restart: unless-stopped
+    environment:
+      TINKERBIN_MODE: hosted
+      DATABASE_URL: ${TINKERBIN_HOSTED_RUNTIME_URL:?Set the hosted runtime database URL}
+      TINKERBIN_HOSTED_ORIGIN: https://${TINKERBIN_TRIAL_HOST:?Set the trial hostname}
+      TINKERBIN_SOURCE_URL: ${TINKERBIN_SOURCE_URL:?Set the HTTPS source URL for the running revision}
+      TINKERBIN_TRUSTED_PROXY: 172.29.172.2/32
+      TINKERBIN_WORKSHOP_READ_ONLY: ${TINKERBIN_WORKSHOP_READ_ONLY:-false}
+    volumes:
+      - ${TINKERBIN_HOSTED_FRITZING_DIR:-./deploy/hosted/empty-library}:/app/data/fritzing-parts:ro
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks:
+      proxy:
+        ipv4_address: 172.29.172.3
+        aliases: [tinkerbin-trial-app]
+      database: {}
+      outbound: {}
+    healthcheck:
+      test: [CMD, /tinkerbin, hosted, ready]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  expiry:
+    <<: *app
+    command: [hosted, expire]
+    restart: unless-stopped
+    environment:
+      TINKERBIN_MODE: hosted
+      DATABASE_URL: ${TINKERBIN_HOSTED_CLEANUP_URL:?Set the hosted expiry database URL}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks: [database]
+
+  caddy:
+    image: caddy:2.10-alpine
+    restart: unless-stopped
+    labels:
+      io.tinkerbin.caddyfile: ${TINKERBIN_CADDYFILE_HASH:-}
+    environment:
+      TINKERBIN_TRIAL_HOST: ${TINKERBIN_TRIAL_HOST:?Set the trial hostname}
+      TINKERBIN_ACME_EMAIL: ${TINKERBIN_ACME_EMAIL:?Set the TLS certificate contact email}
+    ports:
+      - '80:80'
+      - '443:443'
+    volumes:
+      - ./deploy/hosted/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      app:
+        condition: service_healthy
+    networks:
+      proxy:
+        ipv4_address: 172.29.172.2
+      outbound: {}
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, 'http://127.0.0.1:2016/api/health']
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    logging: *rotating-logs
+
+networks:
+  proxy:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.29.172.0/28
+  database:
+    internal: true
+  outbound: {}
+
+volumes:
+  hosted-postgres:
+  caddy-data:
+  caddy-config:

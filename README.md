@@ -22,6 +22,10 @@ Open <http://localhost:8080>.
 
 **Tinkerbin has no login.** Anyone who can reach port 8080 can use it, so keep it on a network you trust.
 
+In **Settings → Workshop copies**, save or open a `.tinkerbin` file with inventory, drawings, projects and idea history. [Workshop transfer, upgrade and recovery guide](docs/workshops.md)
+
+The optional hosted trial uses a separate database and a private, expiring workshop tied to your browser. Use `make dev-hosted` to try it locally over HTTPS. [Local HTTPS setup](docs/workshops.md#local-hosted-development) · [Production commands and operating limits](docs/workshops.md#hosted-operations)
+
 ## AI setup
 
 Ideas is optional. To use it, add your own Anthropic, OpenAI or Google Gemini API key in **Settings**.

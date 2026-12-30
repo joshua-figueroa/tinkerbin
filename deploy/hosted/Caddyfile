@@ -1,0 +1,56 @@
+{
+	admin off
+	email {$TINKERBIN_ACME_EMAIL}
+	{$TINKERBIN_DEV_CADDY_OPTIONS}
+	log {
+		exclude http.log.error http.log.access
+	}
+	servers {
+		max_header_size 16KiB
+		timeouts {
+			read_header 5s
+			read_body 2m
+			write 4m
+			idle 60s
+		}
+	}
+}
+
+{$TINKERBIN_TRIAL_HOST} {
+	{$TINKERBIN_DEV_CADDY_TLS}
+	@publicHost not host localhost
+	header @publicHost Strict-Transport-Security "max-age=31536000"
+
+	@workshopUploads {
+		method POST
+		path /api/workshop/import /api/workshop/import/preview
+	}
+	request_body @workshopUploads {
+		max_size 16MiB
+	}
+
+	reverse_proxy tinkerbin-trial-app:8080 {
+		header_up X-Tinkerbin-Client-IP {http.request.remote.host}
+		flush_interval 100ms
+		transport http {
+			dial_timeout 3s
+			response_header_timeout 3m
+			read_timeout 65s
+			write_timeout 2m
+		}
+	}
+
+	handle_errors {
+		@large expression {err.status_code} == 413
+		handle @large {
+            header Content-Type application/json
+            respond `{"error":{"code":"workshop_file_too_large","message":"This saved copy exceeds the trial's 16 MiB upload limit."}}` 413
+        }
+		respond "The Tinkerbin trial is temporarily unavailable. Please try again later." 503
+	}
+}
+
+http://127.0.0.1:2016 {
+	bind 127.0.0.1
+	reverse_proxy /api/health tinkerbin-trial-app:8080
+}

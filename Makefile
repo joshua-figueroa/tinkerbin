@@ -1,4 +1,5 @@
 .PHONY: dev db-up db-down db-up-local db-down-local generate dev-server dev-web dev-vision fritzing-parts test test-go test-web test-vision build-web build
+.PHONY: dev-hosted dev-hosted-down dev-hosted-logs prod prod-down prod-logs prod-backup prod-update
 
 POSTGRES_FORMULA := postgresql@18
 
@@ -9,6 +10,9 @@ POSTGRES_FORMULA := postgresql@18
 dev: .env db-up-local
 	@command -v mprocs >/dev/null || brew install dekit
 	@mprocs
+
+dev-hosted dev-hosted-down dev-hosted-logs prod prod-down prod-logs prod-backup prod-update:
+	@python3 deploy/hosted/manage.py $@
 
 # Only runs when .env is missing, so it never overwrites an existing one.
 .env:

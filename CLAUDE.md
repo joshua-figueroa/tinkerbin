@@ -8,9 +8,9 @@ Open source. Self-hosted. Bring your own AI key. Nobody's inventory leaves their
 
 ## Shared values
 
-- **Self-hosted, single-tenant.** One install = one person's workshop. No accounts, no multi-tenancy, no hosted service. Don't add auth until there's a real reason.
+- **Self-hosted by default.** A normal install runs one login-free workshop on a trusted network. Hosted trials explicitly opt in to isolated browser sessions, expiring data and a separately provisioned database. Neither mode has accounts.
 - **Privacy-first.** No analytics, no telemetry, no third-party crash reporting. If a dependency phones home, disable it or don't adopt it.
-- **Bring your own key.** AI calls use the user's own API key, set on the Settings page and stored unencrypted in Postgres. Never hard-code keys, never log them, never send them to the browser except masked (last four characters).
+- **Bring your own key.** Self-hosted keys are configured in Settings and stored unencrypted in Postgres. Hosted keys live in tab memory and travel only with idea and project draft requests. Never hard-code or log keys. Return only masked values from self-hosted settings.
 - **Optional features stay optional.** The vision service, camera and voice are add-ons. The core app must work with them switched off.
 - **Readable code over clever code.** Verbose names beat terse ones. Future-me is the primary audience.
 - **Test what breaks.** Unit tests for logic, integration tests against a real Postgres. Table-driven where it fits. No tests for boilerplate.
@@ -93,7 +93,7 @@ One Go module at the repo root: `github.com/joshua-figueroa/tinkerbin`.
 
 **Database**: PostgreSQL 18. Extensions as features need them: `pg_trgm` (fuzzy search, from day one), `pgvector` (semantic search, later), TimescaleDB (device telemetry, maybe later).
 
-**Deployment**: Docker Compose — `tinkerbin` + `postgres`, with `vision` behind the `vision` profile.
+**Deployment**: The default Compose file runs self-hosted Tinkerbin with its bundled PostgreSQL 18 database. Vision stays behind its optional profile. The separate hosted Compose file provisions trial PostgreSQL, migrations, a restricted runtime, an expiry worker and Caddy. See [Workshop copies and hosted trials](docs/workshops.md).
 
 ---
 
@@ -101,6 +101,8 @@ One Go module at the repo root: `github.com/joshua-figueroa/tinkerbin`.
 
 ```bash
 make dev            # no Docker: Homebrew Postgres + Go server + Vite (macOS)
+make dev-hosted     # isolated hosted stack on https://localhost:18443
+make prod           # build and deploy the hosted production stack
 make db-up          # start Postgres in Docker (dev)
 make generate       # sqlc + buf (Go and Python stubs)
 make dev-server     # run the Go server against the dev database
