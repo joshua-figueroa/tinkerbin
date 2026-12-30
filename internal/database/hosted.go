@@ -28,10 +28,10 @@ func OpenHosted(ctx context.Context, databaseURL, purpose string) (*pgxpool.Pool
 	cfg.ConnConfig.RuntimeParams["lock_timeout"] = "4s"
 	cfg.ConnConfig.RuntimeParams["idle_in_transaction_session_timeout"] = "45s"
 	if purpose == "migrate" {
-		cfg.ConnConfig.RuntimeParams["tinkerbin.installation_mode"] = "hosted"
 		cfg.ConnConfig.RuntimeParams["statement_timeout"] = "5min"
 		cfg.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
-			_, err := conn.Exec(ctx, "set role tinkerbin_host_owner")
+			// Managed proxies may discard custom startup parameters.
+			_, err := conn.Exec(ctx, "set role tinkerbin_host_owner; set tinkerbin.installation_mode = 'hosted'")
 			return err
 		}
 	} else {
