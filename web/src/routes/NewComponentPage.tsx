@@ -135,6 +135,8 @@ export function NewComponentPage() {
             })}
             formId={newFormId}
             stockFields="editable"
+            hasDrawingDraft={chosenDrawing !== undefined}
+            discardDrawingDraft={() => setChosenDrawing(undefined)}
             autoFocusName
           />
         </div>

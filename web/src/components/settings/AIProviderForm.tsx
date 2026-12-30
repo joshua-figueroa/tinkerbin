@@ -12,6 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useUnsavedChangesWarning } from '@/hooks/useUnsavedChangesWarning'
 import { aiProviderNames } from '@/lib/aiProviders'
 import { errorMessage } from '@/lib/projectLabels'
+import { useWorkshopDraft } from '@/lib/workshopDrafts'
 
 // The select can't hold an empty value, so "no provider" gets a name of its own.
 const off = 'off'
@@ -65,6 +66,16 @@ export function AIProviderForm({ settings }: { settings: AISettings }) {
     setApiKey('')
     setModel(modelInUse(settings, next))
   }
+
+  useWorkshopDraft(hasUnsavedChanges, {
+    save: async () => { await save.mutateAsync({ provider, api_key: apiKey.trim(), model: enteredModel === defaultModel ? '' : enteredModel }) },
+    discard: () => {
+      setProvider(settings.provider)
+      setModel(modelInUse(settings, settings.provider))
+      setApiKey('')
+      clearMessages()
+    },
+  })
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()

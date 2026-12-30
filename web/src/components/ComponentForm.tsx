@@ -10,6 +10,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { CategoryBand } from './CategoryBand'
 import { SpecsEditor } from './SpecsEditor'
 import { StartingStockFields } from './StartingStockFields'
+import { useWorkshopDraft } from '@/lib/workshopDrafts'
 
 interface ComponentFormProps {
   initial?: ComponentInput
@@ -24,6 +25,8 @@ interface ComponentFormProps {
    */
   stockFields: 'editable' | 'hidden'
   autoFocusName?: boolean
+  hasDrawingDraft?: boolean
+  discardDrawingDraft?: () => void
 }
 
 function emptyInput(): ComponentInput {
@@ -46,6 +49,8 @@ export function ComponentForm({
   formId,
   stockFields,
   autoFocusName = false,
+  hasDrawingDraft = false,
+  discardDrawingDraft,
 }: ComponentFormProps) {
   const [input, setInput] = useState<ComponentInput>(() => initial ?? emptyInput())
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
@@ -61,15 +66,8 @@ export function ComponentForm({
     setFieldErrors((current) => Object.fromEntries(Object.entries(current).filter(([name]) => name !== field && !name.startsWith(`${field}.`))))
   }
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!specsValid) {
-      setFormError('Remove duplicate specification keys before saving.')
-      return
-    }
-    setFormError('')
-    setFieldErrors({})
-    setExistingComponentId('')
+  async function saveComponent() {
+    if (!specsValid) throw new Error('Remove duplicate specification keys before saving.')
     const normalized: ComponentInput = {
       ...input,
       name: input.name.trim(),
@@ -78,8 +76,27 @@ export function ComponentForm({
       notes: input.notes.trim(),
       stock: input.stock.map((line) => ({ ...line, location: line.location.trim() })),
     }
+    await onSubmit(normalized)
+  }
+
+  useWorkshopDraft(hasDrawingDraft || !specsValid || JSON.stringify(input) !== JSON.stringify(initial ?? emptyInput()), {
+    save: saveComponent,
+    discard: () => {
+      const discarded = initial ?? emptyInput()
+      setInput(discarded)
+      setSpecsValid(true)
+      onInputChange?.(discarded)
+      discardDrawingDraft?.()
+    },
+  })
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setFormError('')
+    setFieldErrors({})
+    setExistingComponentId('')
     try {
-      await onSubmit(normalized)
+      await saveComponent()
     } catch (error) {
       if (error instanceof ApiError) {
         setFieldErrors(error.fields)

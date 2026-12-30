@@ -4,6 +4,7 @@ import { useCallback, useEffect } from 'react'
 import { isCategory } from './api/types'
 import type { Category } from './api/types'
 import { ThemeSwitcher } from './components/ThemeSwitcher'
+import { WorkshopBanner } from './components/WorkshopTransfer'
 import { TinkerbinLogo } from './components/TinkerbinLogo'
 import { rememberComponentListSearch } from './lib/componentListReturn'
 import { defaultProjectTab, isProjectTab } from './lib/projectTabs'
@@ -33,6 +34,7 @@ const navClass = [
 ].join(' ')
 
 function RootLayout() {
+  const navigate = useNavigate()
   return (
     <div className="min-h-screen bg-background text-foreground">
       <header className="border-b border-border bg-card">
@@ -60,6 +62,7 @@ function RootLayout() {
           </div>
         </div>
       </header>
+      <WorkshopBanner onOpen={() => void navigate({ to: '/components', replace: true, ignoreBlocker: true })} />
       <div className="mx-auto max-w-6xl px-4 pb-20">
         <main>
           <Outlet />

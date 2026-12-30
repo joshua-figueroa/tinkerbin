@@ -1,3 +1,4 @@
+import { acceptWorkshopResponse, captureWorkshop, clientHeader, combineWorkshopSignal, hostedAI, noteWorkshopVisit, revalidateWorkshop, workshopHeader, workshopState } from './workshopState'
 import type {
   AIProvider,
   AISettingsInput,
@@ -57,31 +58,59 @@ export class ApiError extends Error {
   }
 }
 
+export async function apiFailure(response: Response): Promise<ApiError> {
+  const body = await response.json().catch(() => null) as ErrorBody | null
+  const error = body?.error
+  const fields: Record<string, string> = {}
+  if (error?.fields && typeof error.fields === 'object' && !Array.isArray(error.fields)) {
+    for (const [field, value] of Object.entries(error.fields as Record<string, unknown>)) {
+      if (typeof value === 'string') fields[field] = value
+    }
+  }
+  return new ApiError(
+    response.status,
+    typeof error?.code === 'string' ? error.code : 'internal',
+    typeof error?.message === 'string' ? error.message : 'The request failed',
+    fields,
+    error?.details,
+  )
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const start = captureWorkshop()
+  const mutation = init.method !== undefined && init.method !== 'GET'
   const headers = new Headers(init.headers)
+  if (start.scope) headers.set(workshopHeader, start.scope)
+  if (mutation) headers.set(clientHeader, '1')
   if (init.body !== undefined && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json')
   }
-  const response = await fetch(path, { ...init, headers })
-  if (!response.ok) {
-    const body = await response.json().catch(() => null) as ErrorBody | null
-    const error = body?.error
-    const fields: Record<string, string> = {}
-    if (error?.fields && typeof error.fields === 'object' && !Array.isArray(error.fields)) {
-      for (const [field, value] of Object.entries(error.fields as Record<string, unknown>)) {
-        if (typeof value === 'string') fields[field] = value
-      }
-    }
-    throw new ApiError(
-      response.status,
-      typeof error?.code === 'string' ? error.code : 'internal',
-      typeof error?.message === 'string' ? error.message : 'The request failed',
-      fields,
-      error?.details,
-    )
+  if (start.current?.mode === 'hosted' && init.method === 'POST' &&
+    (path === '/api/ideas/generate' || /^\/api\/projects\/[^/]+\/draft$/.test(path))) {
+    const ai = hostedAI()
+    if (!ai.key || !ai.provider) throw new ApiError(422, 'ai_not_configured', 'Enter your API key in Settings')
+    headers.set('X-Tinkerbin-AI-Key', ai.key)
+    headers.set('X-Tinkerbin-AI-Provider', ai.provider)
+    if (ai.model) headers.set('X-Tinkerbin-AI-Model', ai.model)
   }
-  if (response.status === 204) return undefined as T
-  return response.json() as Promise<T>
+  const response = await fetch(path, {
+    ...init, headers, credentials: 'same-origin', redirect: 'error',
+    signal: start.current ? combineWorkshopSignal(start.signal, init.signal) : init.signal,
+  })
+  if (!response.ok) {
+    const error = await apiFailure(response)
+    if (error.code === 'workshop_changed' || error.code === 'workshop_unavailable') revalidateWorkshop()
+    throw error
+  }
+  const data = response.status === 204 ? undefined : await response.json() as T
+  const sharedLibrary = /^\/api\/fritzing\/(?:parts|part)(?:\?|$)/.test(path)
+  if (!acceptWorkshopResponse(start, response) ||
+    (start.current?.mode === 'hosted' && start.scope && !sharedLibrary && response.headers.get(workshopHeader) !== start.scope)) {
+    revalidateWorkshop()
+    throw new ApiError(409, 'workshop_changed', 'The workshop changed before this request finished')
+  }
+  if (mutation && start.current?.mode === 'hosted') noteWorkshopVisit(start.scope)
+  return data as T
 }
 
 export async function listComponents(filter: { q?: string; category?: Category } = {}): Promise<Component[]> {
@@ -133,7 +162,10 @@ export async function listComponentDrawings(): Promise<ComponentDrawing[]> {
 
 /** The address of a component's picture. It changes with the drawing, so an old one is never shown. */
 export function componentDrawingImageUrl(drawing: ComponentDrawing): string {
-  return `/api/components/${encodeURIComponent(drawing.component_id)}/drawing/image?v=${encodeURIComponent(drawing.created_at)}`
+  const query = new URLSearchParams({ v: drawing.created_at })
+  const scope = workshopState()?.scope
+  if (scope) query.set('scope', scope)
+  return `/api/components/${encodeURIComponent(drawing.component_id)}/drawing/image?${query}`
 }
 
 export function searchFritzingParts(query: string): Promise<FritzingPartSearch> {
@@ -249,8 +281,13 @@ export function removeAIProviderKey(provider: AIProvider): Promise<Settings> {
   return request<Settings>(`/api/settings/ai/providers/${encodeURIComponent(provider)}/key`, { method: 'DELETE' })
 }
 
-export function getIdeasStatus(signal?: AbortSignal): Promise<IdeasStatus> {
-  return request<IdeasStatus>('/api/ideas/status', { signal })
+export async function getIdeasStatus(signal?: AbortSignal): Promise<IdeasStatus> {
+  const status = await request<IdeasStatus & { has_stock?: boolean }>('/api/ideas/status', { signal })
+  if (workshopState()?.mode !== 'hosted') return status
+  const { provider, key } = hostedAI()
+  if (!provider) return { available: false, missing_setting: 'provider' }
+  if (!key) return { available: false, missing_setting: 'api_key', provider }
+  return { available: true, provider, has_stock: status.has_stock ?? false }
 }
 
 export function getIdeaHistory(before?: string, signal?: AbortSignal): Promise<IdeaHistoryPage> {
@@ -283,8 +320,12 @@ export function getProject(id: string): Promise<Project> {
   return request<Project>(projectPath(id))
 }
 
-export function getProjectDraftPreview(id: string, signal?: AbortSignal): Promise<ProjectDraftPreview> {
-  return request<ProjectDraftPreview>(projectPath(id, '/draft-preview'), { signal })
+export async function getProjectDraftPreview(id: string, signal?: AbortSignal): Promise<ProjectDraftPreview> {
+  const preview = await request<ProjectDraftPreview>(projectPath(id, '/draft-preview'), { signal })
+  if (workshopState()?.mode !== 'hosted') return preview
+  const { provider, key } = hostedAI()
+  return { ...preview, provider: provider || undefined, available: Boolean(provider && key),
+    missing_setting: provider ? (key ? undefined : 'api_key') : 'provider' }
 }
 
 export function generateProjectDraft(id: string, signal?: AbortSignal): Promise<AIDraft> {

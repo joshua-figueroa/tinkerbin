@@ -8,6 +8,7 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { difficultyLabels, errorMessage } from '@/lib/projectLabels'
+import { useWorkshopDraft } from '@/lib/workshopDrafts'
 
 interface ProjectDetailsFormProps {
   project: Project
@@ -27,6 +28,11 @@ export function ProjectDetailsForm({ project, disabled, onSave, onCancel }: Proj
   const [difficulty, setDifficulty] = useState<ProjectDifficulty>(project.difficulty)
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [formError, setFormError] = useState('')
+
+  useWorkshopDraft(title !== project.title || description !== project.description || difficulty !== project.difficulty, {
+    save: () => onSave({ title: title.trim(), description: description.trim(), difficulty }),
+    discard: onCancel,
+  })
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()

@@ -21,6 +21,7 @@ import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent } from '@/components/ui/tabs'
 import { useComponentDrawings } from '@/hooks/useComponentDrawings'
 import { useUnsavedChangesWarning } from '@/hooks/useUnsavedChangesWarning'
+import { useWorkshopDraft } from '@/lib/workshopDrafts'
 import { sameFolder, type CodeFolder } from '@/lib/codeFiles'
 import { difficultyLabels, errorMessage } from '@/lib/projectLabels'
 import { defaultProjectTab, isProjectTab } from '@/lib/projectTabs'
@@ -84,6 +85,7 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
   const queryClient = useQueryClient()
   const [writesInFlight, setWritesInFlight] = useState(0)
   const writing = useRef(false)
+  const lastWrittenVersion = useRef<number | undefined>(undefined)
   const [saveRefused, setSaveRefused] = useState(false)
   const [reloadFailed, setReloadFailed] = useState(false)
   const [loadingLatest, setLoadingLatest] = useState(false)
@@ -161,6 +163,7 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
       // The lower of the two, in case a slow refresh put an older copy back on screen.
       const currentVersion = versionOverride ?? Math.min(baseVersion, project.version)
       const updated = await request(currentVersion)
+      lastWrittenVersion.current = updated.version
       queryClient.setQueryData(['project', project.id], updated)
       setBaseVersion(updated.version)
       setSaveRefused(false)
@@ -224,35 +227,57 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
     }
   }
 
-  async function saveNotes() {
+  async function saveNotes(versionOverride?: number) {
     if (notesDraft === null) return
-    const saved = await write((version) => updateProject(project.id, version, details({ notes: notesDraft })))
+    const latest = queryClient.getQueryData<Project>(['project', project.id]) ?? project
+    const saved = await write((version) => updateProject(project.id, version, {
+      title: latest.title, description: latest.description, status: latest.status, difficulty: latest.difficulty, notes: notesDraft,
+    }), versionOverride)
     if (saved) setNotesDraft(null)
+    return saved
   }
 
-  async function saveDiagram() {
+  async function saveDiagram(versionOverride?: number) {
     if (diagramDraft === null) return
     // Blank text removes the diagram. Anything else is saved exactly as typed.
     const diagram = diagramDraft.trim() === '' ? null : diagramDraft
-    const saved = await write((version) => saveProjectDiagram(project.id, version, diagram, diagram !== null && (diagramDraftFromAI ?? project.wiring_from_ai_draft)))
+    const saved = await write((version) => saveProjectDiagram(project.id, version, diagram, diagram !== null && (diagramDraftFromAI ?? project.wiring_from_ai_draft)), versionOverride)
     if (saved) {
       setDiagramDraft(null)
       setDiagramDraftFromAI(null)
     }
+    return saved
   }
 
-  async function saveCode() {
+  async function saveCode(versionOverride?: number) {
     const folder = codeDraft ?? savedCode
     const saved = await write((version) => saveProjectCode(
       project.id, version, { files: folder.files, main_path: folder.mainPath },
       folder.files.length > 0 && (codeDraftFromAI ?? project.code_from_ai_draft),
-    ))
+    ), versionOverride)
     if (saved) {
       setCodeDraft(null)
       setCodeDraftFromAI(null)
       setDraftSaveNotice('')
     }
+    return saved
   }
+
+  useWorkshopDraft(notesChanged || diagramChanged || codeChanged, {
+    save: async () => {
+      let version = lastWrittenVersion.current === undefined ? undefined : Math.max(baseVersion, lastWrittenVersion.current)
+      const saves = [...(notesChanged ? [saveNotes] : []), ...(diagramChanged ? [saveDiagram] : []), ...(codeChanged ? [saveCode] : [])]
+      for (const save of saves) {
+        const saved = await save(version)
+        if (!saved) throw new Error('The project changed before the draft could be saved. Review the project before continuing.')
+        version = saved.version
+      }
+    },
+    discard: () => {
+      setNotesDraft(null); setDiagramDraft(null); setDiagramDraftFromAI(null)
+      setCodeDraft(null); setCodeDraftFromAI(null); setDraftSaveNotice('')
+    },
+  })
 
   function showCodeFile(path: string) {
     setOpenCodePaths([path])
@@ -368,8 +393,10 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
             disabled={busy}
             onCancel={() => setEditingDetails(false)}
             onSave={async (changes) => {
-              const saved = await write((version) => updateProject(project.id, version, details(changes)))
-              if (saved) setEditingDetails(false)
+              const latest = queryClient.getQueryData<Project>(['project', project.id]) ?? project
+              const saved = await write((version) => updateProject(project.id, version, details({ notes: latest.notes, ...changes })), lastWrittenVersion.current === undefined ? undefined : Math.max(baseVersion, lastWrittenVersion.current))
+              if (!saved) throw new Error('The project changed before its details could be saved.')
+              setEditingDetails(false)
             }}
           />
         </>
@@ -490,7 +517,7 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
             disabled={busy}
             onChange={setDiagramDraft}
             onDiscard={() => { setDiagramDraft(null); setDiagramDraftFromAI(null) }}
-            onSave={saveDiagram}
+            onSave={async () => { await saveDiagram() }}
             write={write}
           />
         </TabsContent>
@@ -506,7 +533,7 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
             onFolderChange={setCodeDraft}
             onOpenPathsChange={(openPaths, activePath) => { setOpenCodePaths(openPaths); setActiveCodePath(activePath) }}
             onDiscard={() => { setCodeDraft(null); setCodeDraftFromAI(null); setDraftSaveNotice('') }}
-            onSave={saveCode}
+            onSave={async () => { await saveCode() }}
           />
         </TabsContent>
         <TabsContent value="notes">
@@ -515,7 +542,7 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
             hasUnsavedChanges={notesChanged}
             disabled={busy}
             onChange={setNotesDraft}
-            onSave={saveNotes}
+            onSave={async () => { await saveNotes() }}
           />
         </TabsContent>
       </Tabs>

@@ -17,6 +17,7 @@ import {
 } from '@/api/client'
 import type { Component, ComponentDrawing, FritzingDrawingDraft, FritzingPart, FritzingPartDrawing, FritzingPartFile } from '@/api/types'
 import { hasLastDrawingDraft } from '@/lib/lastDrawingDraft'
+import { useWorkshop } from '@/api/workshopState'
 import { dialogMotion, overlayMotion } from '@/lib/motion'
 import { DrawingDraftForm } from '@/components/DrawingDraftForm'
 import type { DrawingDraftDetails } from '@/components/DrawingDraftForm'
@@ -217,7 +218,8 @@ function DrawingChooser({ searchText, details, saving, replacing, onUse, onImpor
   const [chosen, setChosen] = useState<FritzingPart | null>(null)
   const queryClient = useQueryClient()
   // Reopens on a result that was left behind when the dialog closed.
-  const [mode, setMode] = useState<'picker' | 'draft' | 'download'>(() => hasLastDrawingDraft(queryClient, details.name) ? 'draft' : 'picker')
+  const hosted = useWorkshop()?.mode === 'hosted'
+  const [mode, setMode] = useState<'picker' | 'draft' | 'download'>(() => !hosted && hasLastDrawingDraft(queryClient, details.name) ? 'draft' : 'picker')
   const [uploaded, setUploaded] = useState<{ file: File; drawing: FritzingPartFile }>()
   const [uploadNotes, setUploadNotes] = useState('')
   const [uploadVerified, setUploadVerified] = useState(false)
@@ -285,8 +287,8 @@ function DrawingChooser({ searchText, details, saving, replacing, onUse, onImpor
         <>
           {searchQuery.data?.library_ready === false ? (
             <p className="text-[13.5px]">
-              To search Fritzing's parts, run <code className="font-mono text-[12.5px]">make fritzing-parts</code> once where Tinkerbin runs. It copies the
-              whole library there, so nothing you search for leaves your machine.
+              {hosted ? 'The Fritzing library is unavailable here. You can import a .fzpz part file.' : <>To search Fritzing's parts, run <code className="font-mono text-[12.5px]">make fritzing-parts</code> once where Tinkerbin runs. It copies the
+              whole library there, so nothing you search for leaves your machine.</>}
             </p>
           ) : (
             <form className="flex flex-wrap items-end gap-2" role="search" onSubmit={search}>
@@ -368,7 +370,7 @@ function DrawingChooser({ searchText, details, saving, replacing, onUse, onImpor
           <p className="text-[13.5px] text-muted-foreground">Can't find the right part?</p>
           <div className="grid gap-2 sm:grid-cols-2">
             <FilePickerButton label="Import a .fzpz file" accept=".fzpz" disabled={saving} onChange={importFile} />
-            <Button type="button" variant="outline" disabled={saving} onClick={() => setMode('draft')}>Find or draw with AI</Button>
+            {!hosted && <Button type="button" variant="outline" disabled={saving} onClick={() => setMode('draft')}>Find or draw with AI</Button>}
           </div>
         </div>
       )}

@@ -8,7 +8,7 @@ export function downloadBytes(filename: string, bytes: Uint8Array, mimeType: str
   downloadBlob(filename, new Blob([bytes.slice()], { type: mimeType }))
 }
 
-function downloadBlob(filename: string, blob: Blob): void {
+export function downloadBlob(filename: string, blob: Blob): void {
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
