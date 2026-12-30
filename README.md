@@ -10,17 +10,22 @@ Planned: adding parts from a photo, a bench camera, voice, and a dashboard for f
 
 ## Run it
 
-You need Docker.
+You need Docker and a PostgreSQL 18 database.
 
 ```bash
 git clone https://github.com/joshua-figueroa/tinkerbin.git
 cd tinkerbin
+cp .env.example .env    # then set DATABASE_URL to your database
 docker compose up -d
 ```
 
+If Postgres runs on the same machine under Docker Desktop, use `host.docker.internal` instead of `localhost` in `DATABASE_URL`.
+
+**Upgrading from a version that included Postgres?** Before you pull, save your data with `docker compose exec -T postgres pg_dump -U tinkerbin -Fc tinkerbin > tinkerbin.dump`, then load it into the new database with `pg_restore --no-owner -d "<your DATABASE_URL>" tinkerbin.dump`.
+
 Open <http://localhost:8080>.
 
-**Tinkerbin has no login.** Anyone who can reach port 8080 can use it, so keep it on a network you trust.
+**Self-hosted Tinkerbin has no login.** Anyone who can reach port 8080 can use it, so keep it on a network you trust.
 
 In **Settings → Workshop copies**, save or open a `.tinkerbin` file with inventory, drawings, projects and idea history. [Workshop transfer, upgrade and recovery guide](docs/workshops.md)
 
@@ -57,7 +62,7 @@ History entries include an ID for each idea. `DELETE /api/ideas/history/{generat
 
 ## Development
 
-You need Go 1.25+, Node 24+ with pnpm, Python 3.12+ with [uv](https://docs.astral.sh/uv/), and Docker for the tests.
+You need Go 1.25+, Node 24+ with pnpm, Python 3.12+ with [uv](https://docs.astral.sh/uv/), and PostgreSQL 18 with its programs (`initdb`, `pg_ctl`) on your `PATH`. The tests start their own temporary Postgres.
 
 Build the web UI once first, because the Go server embeds it and won't compile without it:
 
@@ -66,11 +71,10 @@ pnpm --dir web install
 make build-web
 ```
 
-On macOS with Homebrew, `make dev` then starts Postgres, the Go server and Vite. Otherwise:
+On macOS with Homebrew, `make dev` then installs and starts Postgres, the Go server and Vite. Otherwise, start Postgres yourself and:
 
 ```bash
-cp .env.example .env
-make db-up         # Postgres in Docker
+cp .env.example .env    # set DATABASE_URL if yours differs
 make dev-server    # Go API on :8080
 make dev-web       # web UI on :5173, in a second terminal
 ```

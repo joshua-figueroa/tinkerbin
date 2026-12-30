@@ -1,25 +1,10 @@
 services:
-  postgres:
-    image: postgres:18-alpine
-    environment:
-      POSTGRES_USER: tinkerbin
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-tinkerbin}
-      POSTGRES_DB: tinkerbin
-    volumes:
-      - pgdata:/var/lib/postgresql
-    ports:
-      - "127.0.0.1:5432:5432"
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U tinkerbin"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-
   tinkerbin:
     build: .
     environment:
       TINKERBIN_LISTEN_ADDR: :8080
-      DATABASE_URL: postgres://tinkerbin:${POSTGRES_PASSWORD:-tinkerbin}@postgres:5432/tinkerbin?sslmode=disable
+      # Inside the container, localhost is the container itself, not this machine.
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env to a PostgreSQL 18 database}
       # Set TINKERBIN_VISION_ADDR=vision:50051 when starting the vision profile.
       TINKERBIN_VISION_ADDR: ${TINKERBIN_VISION_ADDR:-}
       TINKERBIN_LOG_LEVEL: ${TINKERBIN_LOG_LEVEL:-}
@@ -29,15 +14,9 @@ services:
       - ./data/fritzing-parts:/app/data/fritzing-parts:ro
     ports:
       - "8080:8080"
-    depends_on:
-      postgres:
-        condition: service_healthy
 
   vision:
     build: ./vision
     profiles: ["vision"]
     expose:
       - "50051"
-
-volumes:
-  pgdata:

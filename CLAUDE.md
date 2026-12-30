@@ -77,7 +77,7 @@ One Go module at the repo root: `github.com/joshua-figueroa/tinkerbin`.
 - Database: PostgreSQL via `jackc/pgx/v5` (pgxpool). Queries written in SQL and generated with `sqlc`. Migrations with `goose`, embedded in the binary and run on startup.
 - RPC: `connectrpc.com/connect` client speaking the gRPC protocol to the Python service.
 - Code-gen tools (`sqlc`, `goose`, `buf`, `protoc-gen-go`, `protoc-gen-connect-go`) are pinned as `tool` directives in `go.mod` and run with `go tool <name>` — no global installs.
-- Tests: `testing` + `testcontainers-go` (Postgres module) for anything touching the database.
+- Tests: `testing`, with a throwaway local Postgres from `internal/database/databasetest` for anything touching the database. It needs the PostgreSQL 18 programs on `PATH`, not Docker.
 
 **Web UI**
 - React + Vite + TypeScript (strict). pnpm.
@@ -93,17 +93,17 @@ One Go module at the repo root: `github.com/joshua-figueroa/tinkerbin`.
 
 **Database**: PostgreSQL 18. Extensions as features need them: `pg_trgm` (fuzzy search, from day one), `pgvector` (semantic search, later), TimescaleDB (device telemetry, maybe later).
 
-**Deployment**: The default Compose file runs self-hosted Tinkerbin with its bundled PostgreSQL 18 database. Vision stays behind its optional profile. The separate hosted Compose file provisions trial PostgreSQL, migrations, a restricted runtime, an expiry worker and Caddy. See [Workshop copies and hosted trials](docs/workshops.md).
+**Deployment**: The default Compose file runs self-hosted Tinkerbin against a supplied PostgreSQL 18 database. Vision stays behind its optional profile. The separate hosted Compose file provisions trial PostgreSQL, migrations, a restricted runtime, an expiry worker and Caddy. See [Workshop copies and hosted trials](docs/workshops.md).
 
 ---
 
 ## Commands
 
 ```bash
-make dev            # no Docker: Homebrew Postgres + Go server + Vite (macOS)
+make dev            # Homebrew Postgres + Go server + Vite (macOS)
 make dev-hosted     # isolated hosted stack on https://localhost:18443
 make prod           # build and deploy the hosted production stack
-make db-up          # start Postgres in Docker (dev)
+make db-up-local    # start Homebrew Postgres and create the dev database
 make generate       # sqlc + buf (Go and Python stubs)
 make dev-server     # run the Go server against the dev database
 make dev-web        # Vite dev server on :5173, proxies /api to :8080
@@ -192,7 +192,7 @@ The exact colours, type, copy and breakpoints are in `docs/superpowers/specs/202
 
 Mark a breaking change with `!` before the colon and explain it in a `BREAKING CHANGE:` footer.
 
-Examples: `feat(server): add component quantity adjustment endpoint`, `fix(web): keep unsaved text when a refresh fails`, `build: add docker compose for postgres`.
+Examples: `feat(server): add component quantity adjustment endpoint`, `fix(web): keep unsaved text when a refresh fails`, `build: add docker compose for the vision service`.
 
 Don't commit without the user's go-ahead unless they've explicitly said you can. Never add a `Co-Authored-By: Claude` trailer.
 

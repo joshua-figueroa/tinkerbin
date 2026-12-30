@@ -1,4 +1,4 @@
-.PHONY: dev db-up db-down db-up-local db-down-local generate dev-server dev-web dev-vision fritzing-parts test test-go test-web test-vision build-web build
+.PHONY: dev db-up-local db-down-local generate dev-server dev-web dev-vision fritzing-parts test test-go test-web test-vision build-web build
 .PHONY: dev-hosted dev-hosted-down dev-hosted-logs prod prod-down prod-logs prod-backup prod-update
 
 POSTGRES_FORMULA := postgresql@18
@@ -18,18 +18,12 @@ dev-hosted dev-hosted-down dev-hosted-logs prod prod-down prod-logs prod-backup 
 .env:
 	cp .env.example .env
 
-db-up:
-	docker compose up -d postgres
-
-db-down:
-	docker compose down
-
 # Installs and starts Postgres with Homebrew, then creates the role and database.
 # Safe to re-run: every step is skipped if it's already done.
 db-up-local:
 	@brew list $(POSTGRES_FORMULA) >/dev/null 2>&1 || brew install $(POSTGRES_FORMULA)
 	@if lsof -nP -iTCP:5432 -sTCP:LISTEN -Fc | grep '^c' | grep -qv '^cpostgres'; then \
-		echo "Port 5432 is in use by something else. If it's the Docker database, run 'make db-down' first."; \
+		echo "Port 5432 is in use by something other than Postgres. Stop it first."; \
 		exit 1; \
 	fi
 	@brew services start $(POSTGRES_FORMULA)
