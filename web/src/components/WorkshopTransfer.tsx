@@ -490,7 +490,7 @@ export function WorkshopLanding({ onOpen }: { onOpen: () => void }) {
               <div className="grid gap-x-6 gap-y-0.5 px-4 py-3 sm:grid-cols-[9rem_1fr]">
                 <dt className={factLabelClass}>What you get</dt>
                 <dd className={factClass}>
-                  A workshop stocked with the Makerlab Basic Starter Kit for Uno R3 (Set C) and two starter projects, Blink an LED
+                  A workshop stocked with an Arduino Uno Starter Kit and two starter projects, Blink an LED
                   and Pushbutton LED Control. Change anything, or clear it out and add your own parts.
                 </dd>
               </div>
