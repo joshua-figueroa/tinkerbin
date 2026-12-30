@@ -82,8 +82,8 @@ func run() error {
 	} else if err := database.Migrate(context.Background(), pool); err != nil {
 		return err
 	}
-	workspace, err := httpapi.NewWorkspace(workshop.Store{Pool: pool, Hosted: hosted, ReadOnly: cfg.ReadOnly},
-		cfg.Origin, cfg.SourceURL, cfg.Proxy, cfg.HTTPFileBytes, cfg.ScratchDirectory, cfg.ExportTimeout)
+	workspace, err := httpapi.NewWorkspaceWithFlyIngress(workshop.Store{Pool: pool, Hosted: hosted, ReadOnly: cfg.ReadOnly},
+		cfg.Origin, cfg.SourceURL, cfg.Proxy, cfg.HTTPFileBytes, cfg.ScratchDirectory, cfg.ExportTimeout, cfg.FlyIngress)
 	if err != nil {
 		return err
 	}

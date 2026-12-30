@@ -86,7 +86,12 @@ func (app *Workspace) metadata(w http.ResponseWriter, r *http.Request) {
 }
 
 func (app *Workspace) admission(w http.ResponseWriter, r *http.Request) bool {
-	if !app.limits.allow("admission-ip", app.sourceIP(r), 5, time.Hour) ||
+	source, valid := app.sourceIP(r)
+	if !valid {
+		invalidFlyClientIP(w)
+		return false
+	}
+	if !app.limits.allow("admission-ip", source, 5, time.Hour) ||
 		!app.limits.allow("admission-total", "", 50, time.Hour) {
 		rateLimited(w, 3600)
 		return false
@@ -142,7 +147,11 @@ func (app *Workspace) visit(w http.ResponseWriter, r *http.Request) {
 }
 
 func (app *Workspace) fileAllowed(r *http.Request, meta workshop.Metadata) bool {
-	return !app.Store.Hosted || app.limits.allow("file-ip", app.sourceIP(r), 24, time.Minute) &&
+	if !app.Store.Hosted {
+		return true
+	}
+	source, valid := app.sourceIP(r)
+	return valid && app.limits.allow("file-ip", source, 24, time.Minute) &&
 		(!meta.Active || app.limits.allow("file-workshop", meta.ID.String(), 6, time.Minute))
 }
 

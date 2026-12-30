@@ -34,6 +34,7 @@ type Workspace struct {
 	Origin           string
 	SourceURL        string
 	Proxy            netip.Prefix
+	FlyIngress       bool
 	FileBytes        int64
 	ScratchDirectory string
 	ExportTimeout    time.Duration
@@ -44,14 +45,21 @@ type Workspace struct {
 }
 
 func NewWorkspace(store workshop.Store, origin, source string, proxy netip.Prefix, fileBytes int64, scratch string, exportTimeout time.Duration) (*Workspace, error) {
+	return NewWorkspaceWithFlyIngress(store, origin, source, proxy, fileBytes, scratch, exportTimeout, false)
+}
+
+func NewWorkspaceWithFlyIngress(store workshop.Store, origin, source string, proxy netip.Prefix, fileBytes int64, scratch string, exportTimeout time.Duration, flyIngress bool) (*Workspace, error) {
 	confirmations, err := workshop.NewConfirmations()
 	if err != nil {
 		return nil, err
 	}
-	if store.Hosted && (origin == "" || source == "" || !proxy.IsValid()) {
-		return nil, errors.New("hosted serving requires the HTTPS origin, source URL and trusted proxy address")
+	if store.Hosted && (origin == "" || source == "" || (!proxy.IsValid() && !flyIngress)) {
+		return nil, errors.New("hosted serving requires the HTTPS origin and source URL, plus a trusted proxy or Fly ingress")
 	}
-	return &Workspace{Store: store, Origin: origin, SourceURL: source, Proxy: proxy, FileBytes: fileBytes, ScratchDirectory: scratch,
+	if flyIngress && (!store.Hosted || proxy.IsValid()) {
+		return nil, errors.New("Fly ingress requires hosted serving without a fixed trusted proxy")
+	}
+	return &Workspace{Store: store, Origin: origin, SourceURL: source, Proxy: proxy, FlyIngress: flyIngress, FileBytes: fileBytes, ScratchDirectory: scratch,
 		ExportTimeout: exportTimeout, confirmations: confirmations, exports: make(chan struct{}, 2), parses: make(chan struct{}, 2)}, nil
 }
 
@@ -110,20 +118,30 @@ func (l *limits) beginAI(id string) (func(), bool) {
 	l.running[id] = true
 	return func() { l.mu.Lock(); defer l.mu.Unlock(); delete(l.running, id) }, true
 }
-
-func (app *Workspace) sourceIP(r *http.Request) string {
+func (app *Workspace) sourceIP(r *http.Request) (string, bool) {
+	if app.FlyIngress {
+		values := r.Header.Values("Fly-Client-IP")
+		if len(values) != 1 {
+			return "", false
+		}
+		address, err := netip.ParseAddr(values[0])
+		if err != nil || address.Zone() != "" {
+			return "", false
+		}
+		return address.Unmap().String(), true
+	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	address, parseErr := netip.ParseAddr(host)
 	if err != nil || parseErr != nil {
-		return "unknown"
+		return "unknown", true
 	}
 	if app.Proxy.Contains(address.Unmap()) {
 		forwarded, err := netip.ParseAddr(r.Header.Get("X-Tinkerbin-Client-IP"))
 		if err == nil {
-			return forwarded.Unmap().String()
+			return forwarded.Unmap().String(), true
 		}
 	}
-	return address.Unmap().String()
+	return address.Unmap().String(), true
 }
 
 type scopeKey struct{}
@@ -189,7 +207,11 @@ func (app *Workspace) wrap(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		source := app.sourceIP(r)
+		source, sourceValid := app.sourceIP(r)
+		if app.FlyIngress && !sourceValid {
+			invalidFlyClientIP(w)
+			return
+		}
 		if app.Store.Hosted {
 			if !app.limits.allow("api-ip", source, 300, time.Minute) {
 				rateLimited(w, 60)
@@ -261,6 +283,10 @@ func (app *Workspace) wrap(next http.Handler) http.Handler {
 		}
 		result.send(w, meta)
 	})
+}
+
+func invalidFlyClientIP(w http.ResponseWriter) {
+	writeError(w, http.StatusBadRequest, "invalid_client_ip", "A single valid Fly client IP is required", nil)
 }
 
 func localFileOrigin(r *http.Request) bool {

@@ -14,6 +14,7 @@ import (
 
 type Config struct {
 	Mode              string
+	FlyIngress        bool
 	Origin            string
 	SourceURL         string
 	Proxy             netip.Prefix
@@ -48,6 +49,11 @@ func Load(getenv func(string) string) (Config, error) {
 		return Config{}, fmt.Errorf("DATABASE_URL is required")
 	}
 	cfg.Mode = valueOrDefault(getenv("TINKERBIN_MODE"), SelfHosted)
+	flyIngress := getenv("TINKERBIN_FLY_INGRESS")
+	if flyIngress != "" && flyIngress != "true" && flyIngress != "false" {
+		return Config{}, fmt.Errorf("TINKERBIN_FLY_INGRESS must be true or false")
+	}
+	cfg.FlyIngress = flyIngress == "true"
 	cfg.ScratchDirectory = getenv("TINKERBIN_SCRATCH_DIR")
 	cfg.ReadOnly = getenv("TINKERBIN_WORKSHOP_READ_ONLY") == "true"
 	var err error
@@ -94,6 +100,17 @@ func Load(getenv func(string) string) (Config, error) {
 		}
 	default:
 		return Config{}, fmt.Errorf("TINKERBIN_MODE must be self_hosted or hosted")
+	}
+	if cfg.FlyIngress {
+		if cfg.Mode != Hosted {
+			return Config{}, fmt.Errorf("TINKERBIN_FLY_INGRESS requires TINKERBIN_MODE=hosted")
+		}
+		if cfg.ListenAddress != "0.0.0.0:8080" {
+			return Config{}, fmt.Errorf("TINKERBIN_LISTEN_ADDR must be 0.0.0.0:8080 with Fly ingress enabled")
+		}
+		if cfg.Proxy.IsValid() {
+			return Config{}, fmt.Errorf("TINKERBIN_TRUSTED_PROXY cannot be set with Fly ingress enabled")
+		}
 	}
 	return cfg, nil
 }
