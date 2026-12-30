@@ -33,7 +33,7 @@ func (q *Queries) GetComponentDrawingSVG(ctx context.Context, componentID uuid.U
 }
 
 const listComponentDrawings = `-- name: ListComponentDrawings :many
-select component_id, title, source, width, height, pins, created_at
+select component_id, title, source, source_notes, width, height, pins, created_at
 from component_drawings
 order by component_id
 `
@@ -42,6 +42,7 @@ type ListComponentDrawingsRow struct {
 	ComponentID uuid.UUID
 	Title       string
 	Source      string
+	SourceNotes string
 	Width       float64
 	Height      float64
 	Pins        []byte
@@ -61,6 +62,7 @@ func (q *Queries) ListComponentDrawings(ctx context.Context) ([]ListComponentDra
 			&i.ComponentID,
 			&i.Title,
 			&i.Source,
+			&i.SourceNotes,
 			&i.Width,
 			&i.Height,
 			&i.Pins,
@@ -77,23 +79,25 @@ func (q *Queries) ListComponentDrawings(ctx context.Context) ([]ListComponentDra
 }
 
 const saveComponentDrawing = `-- name: SaveComponentDrawing :one
-insert into component_drawings (component_id, title, source, svg, width, height, pins)
-values ($1, $2, $3, $4, $5, $6, $7)
+insert into component_drawings (component_id, title, source, source_notes, svg, width, height, pins)
+values ($1, $2, $3, $4, $5, $6, $7, $8)
 on conflict (component_id) do update
 set title      = excluded.title,
     source     = excluded.source,
+    source_notes = excluded.source_notes,
     svg        = excluded.svg,
     width      = excluded.width,
     height     = excluded.height,
     pins       = excluded.pins,
     created_at = now()
-returning component_id, title, source, width, height, pins, created_at
+returning component_id, title, source, source_notes, width, height, pins, created_at
 `
 
 type SaveComponentDrawingParams struct {
 	ComponentID uuid.UUID
 	Title       string
 	Source      string
+	SourceNotes string
 	Svg         []byte
 	Width       float64
 	Height      float64
@@ -104,6 +108,7 @@ type SaveComponentDrawingRow struct {
 	ComponentID uuid.UUID
 	Title       string
 	Source      string
+	SourceNotes string
 	Width       float64
 	Height      float64
 	Pins        []byte
@@ -115,6 +120,7 @@ func (q *Queries) SaveComponentDrawing(ctx context.Context, arg SaveComponentDra
 		arg.ComponentID,
 		arg.Title,
 		arg.Source,
+		arg.SourceNotes,
 		arg.Svg,
 		arg.Width,
 		arg.Height,
@@ -125,6 +131,7 @@ func (q *Queries) SaveComponentDrawing(ctx context.Context, arg SaveComponentDra
 		&i.ComponentID,
 		&i.Title,
 		&i.Source,
+		&i.SourceNotes,
 		&i.Width,
 		&i.Height,
 		&i.Pins,

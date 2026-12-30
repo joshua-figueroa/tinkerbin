@@ -37,7 +37,11 @@ func (a geminiAdapter) generate(ctx context.Context, request providerRequest) (s
 	if a.models == nil {
 		return "", ErrProviderUnavailable
 	}
-	contents := []*genai.Content{genai.NewContentFromText(request.data, genai.RoleUser)}
+	userContent := genai.NewContentFromText(request.data, genai.RoleUser)
+	for _, image := range request.images {
+		userContent.Parts = append(userContent.Parts, &genai.Part{InlineData: &genai.Blob{Data: image.Data, MIMEType: image.MediaType}})
+	}
+	contents := []*genai.Content{userContent}
 	response, err := a.models.GenerateContent(ctx, a.model, contents, &genai.GenerateContentConfig{
 		SystemInstruction:     genai.NewContentFromText(request.instructions, ""),
 		MaxOutputTokens:       int32(request.outputTokens),

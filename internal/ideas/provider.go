@@ -25,10 +25,24 @@ type ProviderSource interface {
 type StructuredRequest struct {
 	Instructions     string
 	Data             string
+	Images           []ImageInput
 	SchemaName       string
 	Schema           map[string]any
 	OutputTokens     int
 	ExpectedProvider string
+	// WebResearch lets the provider search the web and read pages first. Check CanResearch.
+	WebResearch bool
+}
+
+// CanResearch reports whether a provider's adapter supports StructuredRequest.WebResearch.
+func CanResearch(provider string) bool {
+	return provider == string(settings.ProviderAnthropic)
+}
+
+// ImageInput is a short-lived image supplied to a structured generation request.
+type ImageInput struct {
+	MediaType string
+	Data      []byte
 }
 
 // StructuredGenerator lets another domain reuse the configured provider adapters.
@@ -69,16 +83,23 @@ func (generator configuredGenerator) Generate(ctx context.Context, input Structu
 	if input.ExpectedProvider != "" && string(active.Provider) != input.ExpectedProvider {
 		return "", ErrProviderChanged
 	}
+	if input.WebResearch && !CanResearch(string(active.Provider)) {
+		return "", ErrNoWebResearch
+	}
 	selected, err := newAdapter(active)
 	if err != nil {
 		return "", err
 	}
 	response, err := selected.generate(ctx, providerRequest{
 		data: input.Data, instructions: input.Instructions, schemaName: input.SchemaName,
-		schema: input.Schema, outputTokens: input.OutputTokens,
+		schema: input.Schema, outputTokens: input.OutputTokens, images: input.Images,
+		webResearch: input.WebResearch,
 	})
 	return response, err
 }
+
+// ErrNoWebResearch means the request needs web research the provider's adapter can't do.
+var ErrNoWebResearch = errors.New("configured AI provider has no web research")
 
 // ErrProviderChanged means the selected provider changed after its preflight display.
 var ErrProviderChanged = errors.New("configured AI provider changed")

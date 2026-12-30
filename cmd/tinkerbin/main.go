@@ -13,6 +13,7 @@ import (
 
 	"github.com/joshua-figueroa/tinkerbin/internal/config"
 	"github.com/joshua-figueroa/tinkerbin/internal/database"
+	"github.com/joshua-figueroa/tinkerbin/internal/drawingdraft"
 	"github.com/joshua-figueroa/tinkerbin/internal/drawings"
 	"github.com/joshua-figueroa/tinkerbin/internal/fritzing"
 	"github.com/joshua-figueroa/tinkerbin/internal/httpapi"
@@ -62,6 +63,7 @@ func run() error {
 	repository := inventory.NewPostgresRepository(pool)
 	settingsRepository := settings.NewPostgresRepository(pool)
 	drawingRepository := drawings.NewPostgresRepository(pool)
+	drawingDrafter := drawingdraft.New(ideas.NewStructuredGenerator(settingsRepository))
 	projectDrafter, err := projects.NewDrafter(ideas.NewStructuredGenerator(settingsRepository), drawingRepository)
 	if err != nil {
 		return err
@@ -78,6 +80,7 @@ func run() error {
 			Settings:      settingsRepository,
 			Drawings:      drawingRepository,
 			PartLibrary:   fritzing.NewLibrary(fritzingPartsDirectory),
+			DrawingDrafts: drawingDrafter,
 			WebUI:         web.Handler(),
 			Vision:        visionClient,
 		}),

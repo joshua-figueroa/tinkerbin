@@ -26,7 +26,7 @@ async function open() {
 
 async function importPartFile() {
   await userEvent.click(screen.getByRole('button', { name: 'Choose a drawing' }))
-  fireEvent.change(await screen.findByLabelText('Or import a .fzpz part file'), { target: { files: [partFile] } })
+  fireEvent.change(await screen.findByLabelText('Import a .fzpz file'), { target: { files: [partFile] } })
 }
 
 const create = () => userEvent.click(screen.getByRole('button', { name: 'Create component' }))

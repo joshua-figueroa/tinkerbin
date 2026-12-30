@@ -11,6 +11,7 @@ import { CategoryBand } from '@/components/CategoryBand'
 import { ComponentDetails } from '@/components/ComponentDetails'
 import { ComponentForm } from '@/components/ComponentForm'
 import { ComponentDrawingPanel } from '@/components/ComponentDrawingPanel'
+import type { DrawingDraftDetails } from '@/components/DrawingDraftForm'
 import { DeleteComponentDialog } from '@/components/DeleteComponentDialog'
 import { PageTitle } from '@/components/PageTitle'
 import { LoadingStatus } from '@/components/LoadingStatus'
@@ -39,6 +40,7 @@ export function ComponentPage({ componentId }: ComponentPageProps) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [editing, setEditing] = useState(false)
+  const [drawingDetails, setDrawingDetails] = useState<DrawingDraftDetails>()
   const editButton = useRef<HTMLButtonElement>(null)
   const wasEditing = useRef(false)
   const [deleteError, setDeleteError] = useState('')
@@ -145,7 +147,10 @@ export function ComponentPage({ componentId }: ComponentPageProps) {
               className="size-[34px]"
               aria-label="Edit details"
               title="Edit details"
-              onClick={() => setEditing(true)}
+              onClick={() => {
+                setDrawingDetails({ name: component.name, manufacturer: component.manufacturer, partNumber: component.part_number })
+                setEditing(true)
+              }}
             >
               <PencilIcon />
             </Button>
@@ -165,7 +170,7 @@ export function ComponentPage({ componentId }: ComponentPageProps) {
           <StockPanel component={component} />
         </div>
         <div className="min-w-0 md:col-start-1 md:row-span-2 md:row-start-1">
-          <ComponentDrawingPanel component={component} />
+          <ComponentDrawingPanel component={component} details={editing ? drawingDetails : undefined} />
         </div>
         <div className={cn('min-w-0 md:col-start-2 md:row-start-2', editing && 'max-md:order-first')}>
           {editing ? (
@@ -173,6 +178,7 @@ export function ComponentPage({ componentId }: ComponentPageProps) {
               initial={componentInput(component)}
               categories={categoriesQuery.data ?? []}
               onSubmit={save}
+              onInputChange={(input) => setDrawingDetails({ name: input.name, manufacturer: input.manufacturer, partNumber: input.part_number })}
               formId={editFormId}
               stockFields="hidden"
               autoFocusName

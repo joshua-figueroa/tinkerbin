@@ -4,6 +4,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Dialog } from 'radix-ui'
 import {
   componentDrawingImageUrl,
+  applyCustomDrawing,
+  applyUploadedPartFile,
   drawComponentAsFritzingPart,
   fritzingPartImageUrl,
   getFritzingPart,
@@ -11,20 +13,22 @@ import {
   listComponentDrawings,
   removeComponentDrawing,
   searchFritzingParts,
+  previewFritzingPartFile,
 } from '@/api/client'
-import type { Component, ComponentDrawing, FritzingPart, FritzingPartDrawing } from '@/api/types'
+import type { Component, ComponentDrawing, FritzingDrawingDraft, FritzingPart, FritzingPartDrawing, FritzingPartFile } from '@/api/types'
 import { dialogMotion, overlayMotion } from '@/lib/motion'
+import { DrawingDraftForm } from '@/components/DrawingDraftForm'
+import type { DrawingDraftDetails } from '@/components/DrawingDraftForm'
+import { BackButton, DrawingPicture, FilePickerButton, PinNames } from '@/components/DrawingParts'
 import { LoadingStatus } from '@/components/LoadingStatus'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
 import { errorMessage } from '@/lib/projectLabels'
 
-/** More names than this, such as a breadboard's holes, are a count rather than a list. */
-const maxListedPins = 60
-
 /** How the component looks on wiring diagrams: its drawing, or a way to find or import one. */
-export function ComponentDrawingPanel({ component }: { component: Component }) {
+export function ComponentDrawingPanel({ component, details: currentDetails }: { component: Component; details?: DrawingDraftDetails }) {
   const queryClient = useQueryClient()
   const drawingsQuery = useQuery({ queryKey: ['component-drawings'], queryFn: listComponentDrawings })
   const drawing = drawingsQuery.data?.find((candidate) => candidate.component_id === component.id)
@@ -38,12 +42,16 @@ export function ComponentDrawingPanel({ component }: { component: Component }) {
 
   return (
     <DrawingPanel
-      shown={drawing && { drawing, source: drawing.source, src: componentDrawingImageUrl(drawing) }}
+      shown={drawing && { drawing, source: drawing.source, sourceNotes: drawing.source_notes, src: componentDrawingImageUrl(drawing) }}
       ready={drawingsQuery.data !== undefined}
       searchText={component.part_number || component.name}
+      details={currentDetails ?? { name: component.name, manufacturer: component.manufacturer, partNumber: component.part_number }}
       changingLabel="Saving drawing…"
       onUse={(partId) => change(drawComponentAsFritzingPart(component.id, partId))}
-      onImport={(file) => change(importComponentDrawing(component.id, file))}
+      onImport={(file, review) => change(review
+        ? applyUploadedPartFile(component.id, file, review.notes)
+        : importComponentDrawing(component.id, file))}
+      onCreate={(candidate) => change(applyCustomDrawing(component.id, candidate.archive, candidate.source_notes))}
       onRemove={() => change(removeComponentDrawing(component.id))}
     >
       {drawingsQuery.isPending && <LoadingStatus label="Loading drawing…" className="text-[13px]" />}
@@ -60,7 +68,13 @@ export function ComponentDrawingPanel({ component }: { component: Component }) {
 export interface ShownDrawing {
   drawing: FritzingPartDrawing
   source: ComponentDrawing['source']
+  sourceNotes?: string
   src: string
+}
+
+export interface ReviewedPartFile {
+  notes: string
+  drawing: FritzingPartFile
 }
 
 interface DrawingPanelProps {
@@ -69,15 +83,17 @@ interface DrawingPanelProps {
   ready?: boolean
   /** What the part search starts with. */
   searchText: string
+  details: DrawingDraftDetails
   changingLabel: string
   onUse: (partId: string, drawing: FritzingPartDrawing) => Promise<void>
-  onImport: (file: File) => Promise<void>
+  onImport: (file: File, review?: ReviewedPartFile) => Promise<void>
+  onCreate: (candidate: FritzingDrawingDraft) => Promise<void>
   onRemove: () => Promise<void>
   children?: ReactNode
 }
 
 /** The panel itself, wherever the drawing is kept. A rejected change is shown in the panel. */
-export function DrawingPanel({ shown, ready = true, searchText, changingLabel, onUse, onImport, onRemove, children }: DrawingPanelProps) {
+export function DrawingPanel({ shown, ready = true, searchText, details, changingLabel, onUse, onImport, onCreate, onRemove, children }: DrawingPanelProps) {
   const [choosing, setChoosing] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -118,9 +134,19 @@ export function DrawingPanel({ shown, ready = true, searchText, changingLabel, o
           <>
             <PinNames pins={shown.drawing.pins} />
             <p className="text-[13px] text-muted-foreground">
-              {shown.source === 'library' ? `“${shown.drawing.title}” from Fritzing, CC BY-SA 3.0.` : `“${shown.drawing.title}”, imported from a Fritzing part file.`}{' '}
-              Check the pins against your part before you wire it.
+              {shown.source === 'library'
+                ? `“${shown.drawing.title}” from Fritzing, CC BY-SA 3.0.`
+                : shown.source === 'generated'
+                  ? `“${shown.drawing.title}”, drawn by AI.`
+                  : `“${shown.drawing.title}”, imported from a Fritzing part file.`}{' '}
+              Check the exact variant and pins against your part before you wire it.
             </p>
+            {shown.sourceNotes && (
+              <details className="text-[13px]">
+                <summary className="cursor-pointer font-semibold">Sources and notes</summary>
+                <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap rounded-md border border-border bg-muted/40 p-2.5 font-sans text-muted-foreground">{shown.sourceNotes}</pre>
+              </details>
+            )}
           </>
         )}
         {ready && !shown && (
@@ -150,9 +176,12 @@ export function DrawingPanel({ shown, ready = true, searchText, changingLabel, o
                 </div>
                 <DrawingChooser
                   searchText={searchText}
+                  details={details}
                   saving={saving}
+                  replacing={shown !== undefined}
                   onUse={(partId, partDrawing) => void change(() => onUse(partId, partDrawing))}
-                  onImport={(file) => void change(() => onImport(file))}
+                  onImport={(file, review) => void change(() => onImport(file, review))}
+                  onCreate={(candidate) => void change(() => onCreate(candidate))}
                 />
                 {progress}
               </Dialog.Content>
@@ -167,16 +196,25 @@ export function DrawingPanel({ shown, ready = true, searchText, changingLabel, o
 
 interface DrawingChooserProps {
   searchText: string
+  details: DrawingDraftDetails
   saving: boolean
+  replacing: boolean
   onUse: (partId: string, drawing: FritzingPartDrawing) => void
-  onImport: (file: File) => void
+  onImport: (file: File, review?: ReviewedPartFile) => void
+  onCreate: (candidate: FritzingDrawingDraft) => void
 }
 
-function DrawingChooser({ searchText, saving, onUse, onImport }: DrawingChooserProps) {
+function DrawingChooser({ searchText, details, saving, replacing, onUse, onImport, onCreate }: DrawingChooserProps) {
   const [text, setText] = useState(searchText)
   // Empty until the first search, which still says whether the library is there.
   const [searched, setSearched] = useState('')
   const [chosen, setChosen] = useState<FritzingPart | null>(null)
+  const [mode, setMode] = useState<'picker' | 'draft' | 'download'>('picker')
+  const [uploaded, setUploaded] = useState<{ file: File; drawing: FritzingPartFile }>()
+  const [uploadNotes, setUploadNotes] = useState('')
+  const [uploadVerified, setUploadVerified] = useState(false)
+  const [uploading, setUploading] = useState(false)
+  const [uploadError, setUploadError] = useState('')
   const searchQuery = useQuery({ queryKey: ['fritzing-parts', searched], queryFn: () => searchFritzingParts(searched) })
   const partQuery = useQuery({
     queryKey: ['fritzing-part', chosen?.id],
@@ -191,104 +229,140 @@ function DrawingChooser({ searchText, saving, onUse, onImport }: DrawingChooserP
     setSearched(text.trim())
   }
 
-  function importFile(event: ChangeEvent<HTMLInputElement>) {
+  async function importFile(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0]
     // Cleared so that choosing the same file again, once it's fixed, is still a change.
     event.currentTarget.value = ''
-    if (file) onImport(file)
+    if (!file) return
+    if (mode === 'picker') {
+      onImport(file)
+      return
+    }
+    setUploading(true)
+    setUploadError('')
+    setUploaded(undefined)
+    try {
+      const drawing = await previewFritzingPartFile(file)
+      setUploaded({ file, drawing })
+      setUploadNotes('')
+      setUploadVerified(false)
+    } catch (error) {
+      setUploadError(errorMessage(error, 'Could not read this Fritzing part file'))
+    } finally {
+      setUploading(false)
+    }
   }
 
   return (
     <div className="space-y-3">
-      {searchQuery.data?.library_ready === false ? (
-        <p className="text-[13.5px]">
-          To search Fritzing's parts, run <code className="font-mono text-[12.5px]">make fritzing-parts</code> once where Tinkerbin runs. It copies the
-          whole library there, so nothing you search for leaves your machine.
-        </p>
-      ) : (
-        <form className="flex flex-wrap items-end gap-2" role="search" onSubmit={search}>
-          <div className="flex min-w-0 flex-[1_1_14rem] flex-col gap-1.5">
-            <Label htmlFor="fritzing-search">Search Fritzing parts</Label>
-            <Input id="fritzing-search" autoFocus value={text} onChange={(event) => setText(event.currentTarget.value)} />
-          </div>
-          <Button type="submit" disabled={text.trim() === ''}>Search</Button>
-        </form>
-      )}
-      {searchQuery.isFetching && <LoadingStatus label="Searching parts…" className="text-[13px]" />}
-      {searchQuery.isError && <p className="text-[13px] text-destructive" role="alert">{errorMessage(searchQuery.error, 'Could not search the parts')}</p>}
-      {searched !== '' && searchQuery.data?.library_ready && (
-        searchQuery.data.parts.length === 0 ? (
-          <p className="text-[13.5px] text-muted-foreground">No parts match “{searched}”. Try fewer or more general words.</p>
-        ) : (
-          <ul className="max-h-64 overflow-y-auto rounded-md border border-border" aria-label="Matching parts">
-            {searchQuery.data.parts.map((part) => (
-              <li key={part.id} className="border-b border-row last:border-b-0">
-                <button
-                  type="button"
-                  className="flex w-full items-baseline justify-between gap-3 px-3 py-2 text-left text-[13.5px] outline-none hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary aria-pressed:bg-muted aria-pressed:font-semibold"
-                  aria-pressed={chosen?.id === part.id}
-                  onClick={() => setChosen(part)}
-                >
-                  <span className="min-w-0 wrap-anywhere">{part.title}</span>{' '}
-                  <span className="shrink-0 font-mono text-[12.5px] font-normal text-muted-foreground">{part.pin_count} {part.pin_count === 1 ? 'pin' : 'pins'}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )
-      )}
-      {chosen && partQuery.isPending && <LoadingStatus label="Loading part…" className="text-[13px]" />}
-      {chosen && partQuery.isError && <p className="text-[13px] text-destructive" role="alert">{errorMessage(partQuery.error, 'Could not load this part')}</p>}
-      {chosen && partQuery.data && (
-        <div className="space-y-3">
-          <div className="overflow-hidden rounded-md border border-border">
-            <DrawingPicture drawing={partQuery.data} src={fritzingPartImageUrl(chosen.id)} />
-          </div>
-          <PinNames pins={partQuery.data.pins} />
-          <Button type="button" disabled={saving} onClick={() => onUse(chosen.id, partQuery.data)}>Use this drawing</Button>
+      {/* Stays mounted during a download review, so going back still has the finished drawing. */}
+      {mode !== 'picker' && (
+        <div hidden={mode !== 'draft'}>
+          <DrawingDraftForm
+            details={details}
+            saving={saving}
+            replacing={replacing}
+            onBack={() => setMode('picker')}
+            onReviewDownload={() => {
+              setUploaded(undefined)
+              setUploadError('')
+              setMode('download')
+            }}
+            onCreate={onCreate}
+          />
         </div>
       )}
-      <label className="flex flex-wrap items-center gap-2 text-[13.5px]">
-        Or import a .fzpz part file
-        <input
-          className="max-w-full rounded-sm text-[13px] file:mr-2 file:h-7 file:cursor-pointer file:rounded-md file:border file:border-border file:bg-card file:px-2.5 file:font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-          type="file"
-          accept=".fzpz"
-          disabled={saving}
-          onChange={importFile}
-        />
-      </label>
+      {mode === 'picker' && (
+        <>
+          {searchQuery.data?.library_ready === false ? (
+            <p className="text-[13.5px]">
+              To search Fritzing's parts, run <code className="font-mono text-[12.5px]">make fritzing-parts</code> once where Tinkerbin runs. It copies the
+              whole library there, so nothing you search for leaves your machine.
+            </p>
+          ) : (
+            <form className="flex flex-wrap items-end gap-2" role="search" onSubmit={search}>
+              <div className="flex min-w-0 flex-[1_1_14rem] flex-col gap-1.5">
+                <Label htmlFor="fritzing-search">Search Fritzing parts</Label>
+                <Input id="fritzing-search" autoFocus value={text} onChange={(event) => setText(event.currentTarget.value)} />
+              </div>
+              <Button type="submit" disabled={text.trim() === ''}>Search</Button>
+            </form>
+          )}
+          {searchQuery.isFetching && <LoadingStatus label="Searching parts…" className="text-[13px]" />}
+          {searchQuery.isError && <p className="text-[13px] text-destructive" role="alert">{errorMessage(searchQuery.error, 'Could not search the parts')}</p>}
+          {searched !== '' && searchQuery.data?.library_ready && (
+            searchQuery.data.parts.length === 0 ? (
+              <p className="text-[13.5px] text-muted-foreground">No parts match “{searched}”. Try fewer or more general words.</p>
+            ) : (
+              <ul className="max-h-64 overflow-y-auto rounded-md border border-border" aria-label="Matching parts">
+                {searchQuery.data.parts.map((part) => (
+                  <li key={part.id} className="border-b border-row last:border-b-0">
+                    <button
+                      type="button"
+                      className="flex w-full items-baseline justify-between gap-3 px-3 py-2 text-left text-[13.5px] outline-none hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary aria-pressed:bg-muted aria-pressed:font-semibold"
+                      aria-pressed={chosen?.id === part.id}
+                      onClick={() => setChosen(part)}
+                    >
+                      <span className="min-w-0 wrap-anywhere">{part.title}</span>{' '}
+                      <span className="shrink-0 font-mono text-[12.5px] font-normal text-muted-foreground">{part.pin_count} {part.pin_count === 1 ? 'pin' : 'pins'}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )
+          )}
+          {chosen && partQuery.isPending && <LoadingStatus label="Loading part…" className="text-[13px]" />}
+          {chosen && partQuery.isError && <p className="text-[13px] text-destructive" role="alert">{errorMessage(partQuery.error, 'Could not load this part')}</p>}
+          {chosen && partQuery.data && (
+            <div className="space-y-3">
+              <div className="overflow-hidden rounded-md border border-border">
+                <DrawingPicture drawing={partQuery.data} src={fritzingPartImageUrl(chosen.id)} />
+              </div>
+              <PinNames pins={partQuery.data.pins} />
+              <Button type="button" disabled={saving} onClick={() => onUse(chosen.id, partQuery.data)}>Use this drawing</Button>
+            </div>
+          )}
+        </>
+      )}
+      {mode === 'download' && (
+        <>
+          <BackButton disabled={saving || uploading} onClick={() => setMode('draft')}>Back to AI drawing</BackButton>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h3 className="text-sm font-semibold">Review a downloaded part file</h3>
+            <FilePickerButton label={uploaded ? 'Choose another .fzpz file' : 'Choose a .fzpz file'} accept=".fzpz" disabled={saving || uploading} onChange={importFile} />
+          </div>
+          {uploading && <LoadingStatus label="Reading part file…" className="text-[13px]" />}
+          {uploadError && <p className="text-[13px] text-destructive" role="alert">{uploadError}</p>}
+          {uploaded && (
+            <div className="space-y-3 rounded-md border border-border p-3">
+              <h4 className="text-[13.5px] font-semibold">{uploaded.drawing.title}</h4>
+              <div className="overflow-hidden rounded-md border border-border">
+                <DrawingPicture drawing={uploaded.drawing} src={`data:image/svg+xml;base64,${uploaded.drawing.svg}`} />
+              </div>
+              <PinNames pins={uploaded.drawing.pins} />
+              <p className="text-[13px] text-muted-foreground">Check the exact variant, pin labels, source license, and attribution before using this part file.</p>
+              <div className="space-y-1.5">
+                <Label htmlFor="uploaded-drawing-sources">Source, license, and attribution notes</Label>
+                <Textarea id="uploaded-drawing-sources" maxLength={8000} rows={3} value={uploadNotes} onChange={(event) => { setUploadNotes(event.currentTarget.value); setUploadVerified(false) }} placeholder="Add the source URL, license, and required attribution." />
+              </div>
+              <label className="flex items-start gap-2 text-[13px]">
+                <input className="mt-0.5 size-4 accent-primary" type="checkbox" checked={uploadVerified} onChange={(event) => setUploadVerified(event.currentTarget.checked)} />
+                <span>I checked this exact hardware variant, pin mapping, and the source and license details above.</span>
+              </label>
+              <Button type="button" disabled={saving || !uploadVerified || uploadNotes.trim() === ''} onClick={() => onImport(uploaded.file, { notes: uploadNotes, drawing: uploaded.drawing })}>{replacing ? 'Replace drawing' : 'Use this drawing'}</Button>
+            </div>
+          )}
+        </>
+      )}
+      {mode === 'picker' && (
+        <div className="space-y-2.5 border-t border-row pt-4">
+          <p className="text-[13.5px] text-muted-foreground">Can't find the right part?</p>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <FilePickerButton label="Import a .fzpz file" accept=".fzpz" disabled={saving} onChange={importFile} />
+            <Button type="button" variant="outline" disabled={saving} onClick={() => setMode('draft')}>Draw it with AI</Button>
+          </div>
+        </div>
+      )}
     </div>
-  )
-}
-
-/** A drawing with a dot on each pin, on a sheet of paper that stays pale in the dark theme. */
-function DrawingPicture({ drawing, src }: { drawing: FritzingPartDrawing; src: string }) {
-  return (
-    <div className="drawing-paper flex justify-center bg-card p-5 [--tallest:180px] md:[--tallest:300px]">
-      <div
-        className="relative max-w-full"
-        style={{ width: `calc(var(--tallest) * ${drawing.width / drawing.height})`, aspectRatio: `${drawing.width} / ${drawing.height}` }}
-      >
-        <img className="absolute inset-0 size-full" src={src} alt={`Drawing of ${drawing.title}`} />
-        {drawing.pins.map((pin) => (
-          <span
-            key={pin.name}
-            className="absolute size-1.5 -translate-1/2 rounded-full border border-primary bg-card/70"
-            style={{ left: `${(pin.x / drawing.width) * 100}%`, top: `${(pin.y / drawing.height) * 100}%` }}
-            title={pin.name}
-          />
-        ))}
-      </div>
-    </div>
-  )
-}
-
-function PinNames({ pins }: { pins: FritzingPartDrawing['pins'] }) {
-  return (
-    <p className="text-[13px] wrap-anywhere">
-      <span className="font-semibold">{pins.length} {pins.length === 1 ? 'pin' : 'pins'}</span>
-      {pins.length <= maxListedPins && <span className="font-mono text-[12.5px]"> {pins.map((pin) => pin.name).join(', ')}</span>}
-    </p>
   )
 }

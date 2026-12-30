@@ -1,13 +1,23 @@
 package httpapi
 
 import (
+	"bytes"
+	"context"
+	"encoding/base64"
 	"errors"
+	"image"
 	"io"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
+	_ "image/jpeg"
+	_ "image/png"
+
+	"github.com/joshua-figueroa/tinkerbin/internal/drawingdraft"
 	"github.com/joshua-figueroa/tinkerbin/internal/drawings"
 	"github.com/joshua-figueroa/tinkerbin/internal/fritzing"
+	"github.com/joshua-figueroa/tinkerbin/internal/ideas"
 )
 
 // PartLibrary is Fritzing's part library on this machine.
@@ -19,6 +29,7 @@ type PartLibrary interface {
 type drawingHandlers struct {
 	repository drawings.Repository
 	library    PartLibrary
+	drafter    drawingdraft.Drafter
 }
 
 func (handlers drawingHandlers) register(mux *http.ServeMux) {
@@ -32,6 +43,162 @@ func (handlers drawingHandlers) register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/fritzing/part", handlers.libraryPart)
 	mux.HandleFunc("GET /api/fritzing/part/image", handlers.libraryImage)
 	mux.HandleFunc("POST /api/fritzing/part-file", handlers.previewUpload)
+	if handlers.drafter != nil {
+		mux.HandleFunc("GET /api/fritzing/drawing-draft-status", handlers.draftStatus)
+		mux.HandleFunc("POST /api/fritzing/drawing-drafts", handlers.draft)
+		mux.HandleFunc("POST /api/fritzing/drawing-drafts/size", handlers.resizeDraft)
+	}
+	mux.HandleFunc("POST /api/components/{id}/drawing/custom", handlers.applyCustom)
+}
+
+func (handlers drawingHandlers) draftStatus(w http.ResponseWriter, r *http.Request) {
+	status, err := handlers.drafter.Status(r.Context())
+	if err != nil {
+		writeInternalError(w, r, "check drawing draft provider", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, status)
+}
+
+type drawingDraftRequest struct {
+	Name             string `json:"name"`
+	Manufacturer     string `json:"manufacturer"`
+	PartNumber       string `json:"part_number"`
+	SourceNotes      string `json:"source_notes"`
+	ExpectedProvider string `json:"expected_provider"`
+	PhotoMediaType   string `json:"photo_media_type"`
+	PhotoBase64      string `json:"photo_base64"`
+}
+
+func (handlers drawingHandlers) draft(w http.ResponseWriter, r *http.Request) {
+	var request drawingDraftRequest
+	if err := decodeJSONWithin(w, r, &request, 6<<20); err != nil {
+		writeDecodeError(w, err)
+		return
+	}
+	photo, err := drawingReferencePhoto(request.PhotoMediaType, request.PhotoBase64)
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, "invalid_reference_photo", "Choose a JPEG or PNG reference photo up to 4 MB", nil)
+		return
+	}
+	candidate, err := handlers.drafter.Generate(r.Context(), drawingdraft.Input{
+		Name: request.Name, Manufacturer: request.Manufacturer, PartNumber: request.PartNumber,
+		SourceNotes: request.SourceNotes, ExpectedProvider: request.ExpectedProvider, Photo: photo,
+	})
+	if err != nil {
+		writeDrawingDraftError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, candidate)
+}
+
+func (handlers drawingHandlers) resizeDraft(w http.ResponseWriter, r *http.Request) {
+	var request struct {
+		Archive  []byte  `json:"archive"`
+		WidthMM  float64 `json:"width_mm"`
+		HeightMM float64 `json:"height_mm"`
+	}
+	if err := decodeJSONWithin(w, r, &request, 11<<20); err != nil {
+		writeDecodeError(w, err)
+		return
+	}
+	resized, err := drawingdraft.Resize(request.Archive, request.WidthMM, request.HeightMM)
+	if errors.Is(err, drawingdraft.ErrInvalidInput) {
+		writeError(w, http.StatusUnprocessableEntity, "invalid_drawing_size", "Enter a width and height from 2 to 500 mm", nil)
+		return
+	}
+	if err != nil {
+		writeDrawingError(w, r, "resize drawing draft", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, resized)
+}
+
+func drawingReferencePhoto(mediaType, encoded string) (ideas.ImageInput, error) {
+	if encoded == "" && mediaType == "" {
+		return ideas.ImageInput{}, nil
+	}
+	if mediaType != "image/jpeg" && mediaType != "image/png" || len(encoded) > base64.StdEncoding.EncodedLen(4<<20) {
+		return ideas.ImageInput{}, errors.New("unsupported reference photo")
+	}
+	contents, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil || len(contents) == 0 || len(contents) > 4<<20 {
+		return ideas.ImageInput{}, errors.New("invalid reference photo")
+	}
+	configuration, format, err := image.DecodeConfig(bytes.NewReader(contents))
+	if err != nil || (format == "jpeg") != (mediaType == "image/jpeg") || (format == "png") != (mediaType == "image/png") ||
+		configuration.Width < 1 || configuration.Height < 1 || int64(configuration.Width)*int64(configuration.Height) > 20_000_000 {
+		return ideas.ImageInput{}, errors.New("invalid reference photo")
+	}
+	return ideas.ImageInput{MediaType: mediaType, Data: contents}, nil
+}
+
+func writeDrawingDraftError(w http.ResponseWriter, r *http.Request, err error) {
+	switch {
+	case errors.Is(err, context.Canceled):
+		// The browser stopped waiting, so nobody is left to answer.
+	case errors.Is(err, drawingdraft.ErrInvalidInput):
+		writeError(w, http.StatusUnprocessableEntity, "invalid_drawing_draft", "Enter a name of at most 120 characters and notes of at most 4,000", nil)
+	case errors.Is(err, drawingdraft.ErrNoPins):
+		writeError(w, http.StatusUnprocessableEntity, "drawing_pins_unknown", "The AI could not find where this part connects. Name its pins or wires in the notes, or add a photo that shows them", nil)
+	case errors.Is(err, ideas.ErrRefusedResponse):
+		writeError(w, http.StatusBadGateway, "ai_refused_response", "The configured provider declined to draw this part", nil)
+	case errors.Is(err, drawingdraft.ErrUnusableDraft), errors.Is(err, ideas.ErrUnusableResponse):
+		writeError(w, http.StatusBadGateway, "drawing_draft_unusable", "The AI's drawing could not be used. Try again, or add a link or photo of the part", nil)
+	case errors.Is(err, ideas.ErrNotConfigured):
+		writeError(w, http.StatusServiceUnavailable, "ai_not_configured", "Choose an AI provider and add its key in Settings before creating a drawing", nil)
+	case errors.Is(err, ideas.ErrProviderChanged):
+		writeError(w, http.StatusConflict, "ai_provider_changed", "The selected AI provider changed. Review the disclosure and try again", nil)
+	case errors.Is(err, ideas.ErrKeyRejected):
+		writeError(w, http.StatusBadGateway, "ai_key_rejected", "The configured provider rejected its key", nil)
+	case errors.Is(err, ideas.ErrRateLimited):
+		writeError(w, http.StatusTooManyRequests, "ai_rate_limited", "The configured provider is rate limiting requests", nil)
+	case errors.Is(err, ideas.ErrTimeout), errors.Is(err, context.DeadlineExceeded):
+		writeError(w, http.StatusGatewayTimeout, "ai_timeout", "Researching and drawing this part took too long. Try again, or add a link to the exact part", nil)
+	case errors.Is(err, ideas.ErrProviderUnavailable):
+		writeError(w, http.StatusBadGateway, "ai_unavailable", "The configured AI provider is unavailable", nil)
+	default:
+		writeInternalError(w, r, "create component drawing preview", err)
+	}
+}
+
+type customDrawingRequest struct {
+	Archive     []byte `json:"archive"`
+	Source      string `json:"source"`
+	SourceNotes string `json:"source_notes"`
+}
+
+func (handlers drawingHandlers) applyCustom(w http.ResponseWriter, r *http.Request) {
+	id, ok := componentID(w, r)
+	if !ok {
+		return
+	}
+	var request customDrawingRequest
+	if err := decodeJSONWithin(w, r, &request, 11<<20); err != nil {
+		writeDecodeError(w, err)
+		return
+	}
+	if len(request.Archive) == 0 || len(request.Archive) > fritzing.MaxArchiveBytes || utf8.RuneCountInString(request.SourceNotes) > 8000 ||
+		(request.Source != string(drawings.SourceGenerated) && request.Source != string(drawings.SourceUpload)) {
+		writeError(w, http.StatusUnprocessableEntity, "invalid_part", "Provide a valid part file and source notes within the size limits", nil)
+		return
+	}
+	drawing, err := fritzing.ReadArchive(request.Archive)
+	if err != nil {
+		writeDrawingError(w, r, "read reviewed Fritzing part file", err)
+		return
+	}
+	repository, ok := handlers.repository.(drawings.NotesRepository)
+	if !ok {
+		writeInternalError(w, r, "save reviewed component drawing", errors.New("drawing repository does not support source notes"))
+		return
+	}
+	saved, err := repository.SaveWithNotes(r.Context(), id, drawings.Source(request.Source), strings.TrimSpace(request.SourceNotes), drawing)
+	if err != nil {
+		writeDrawingError(w, r, "save reviewed component drawing", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, saved)
 }
 
 func (handlers drawingHandlers) list(w http.ResponseWriter, r *http.Request) {

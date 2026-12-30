@@ -3,16 +3,19 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   createComponent,
+  applyCustomDrawing,
+  applyUploadedPartFile,
   drawComponentAsFritzingPart,
   fritzingPartImageUrl,
   importComponentDrawing,
   listCategories,
   previewFritzingPartFile,
 } from '@/api/client'
-import type { Component, ComponentDrawing, ComponentInput, FritzingPartDrawing } from '@/api/types'
+import type { Component, ComponentDrawing, ComponentInput, FritzingDrawingDraft, FritzingPartDrawing } from '@/api/types'
 import { BackToComponentsLink } from '@/components/BackToComponentsLink'
 import { DrawingPanel } from '@/components/ComponentDrawingPanel'
-import type { ShownDrawing } from '@/components/ComponentDrawingPanel'
+import type { ReviewedPartFile, ShownDrawing } from '@/components/ComponentDrawingPanel'
+import type { DrawingDraftDetails } from '@/components/DrawingDraftForm'
 import { ComponentForm } from '@/components/ComponentForm'
 import { LoadingStatus } from '@/components/LoadingStatus'
 import { PageTitle } from '@/components/PageTitle'
@@ -31,7 +34,7 @@ export function NewComponentPage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const categoriesQuery = useQuery({ queryKey: ['categories'], queryFn: listCategories })
-  const [searchText, setSearchText] = useState('')
+  const [drawingDetails, setDrawingDetails] = useState<DrawingDraftDetails>({ name: '', manufacturer: '', partNumber: '' })
   const [chosenDrawing, setChosenDrawing] = useState<ChosenDrawing>()
   const [saving, setSaving] = useState(false)
   const [createdWithoutDrawing, setCreatedWithoutDrawing] = useState<{ component: Component; reason: string }>()
@@ -45,13 +48,26 @@ export function NewComponentPage() {
     })
   }
 
-  async function importFile(file: File) {
-    const { svg, ...drawing } = await previewFritzingPartFile(file)
+  async function importFile(file: File, review?: ReviewedPartFile) {
+    const { svg, ...drawing } = review?.drawing ?? await previewFritzingPartFile(file)
     setChosenDrawing({
       drawing,
       source: 'upload',
+      sourceNotes: review?.notes,
       src: `data:image/svg+xml;base64,${svg}`,
-      saveTo: (componentId) => importComponentDrawing(componentId, file),
+      saveTo: (componentId) => review
+        ? applyUploadedPartFile(componentId, file, review.notes)
+        : importComponentDrawing(componentId, file),
+    })
+  }
+
+  async function chooseCustomDrawing(candidate: FritzingDrawingDraft) {
+    setChosenDrawing({
+      drawing: candidate,
+      source: 'generated',
+      sourceNotes: candidate.source_notes,
+      src: `data:image/svg+xml;base64,${candidate.svg}`,
+      saveTo: (componentId) => applyCustomDrawing(componentId, candidate.archive, candidate.source_notes),
     })
   }
 
@@ -112,7 +128,11 @@ export function NewComponentPage() {
           <ComponentForm
             categories={categoriesQuery.data ?? []}
             onSubmit={create}
-            onInputChange={(input) => setSearchText(input.part_number.trim() || input.name.trim())}
+            onInputChange={(input) => setDrawingDetails({
+              name: input.name,
+              manufacturer: input.manufacturer,
+              partNumber: input.part_number,
+            })}
             formId={newFormId}
             stockFields="editable"
             autoFocusName
@@ -121,10 +141,12 @@ export function NewComponentPage() {
         <div className="min-w-0 md:col-start-1 md:row-start-1">
           <DrawingPanel
             shown={chosenDrawing}
-            searchText={searchText}
+            searchText={drawingDetails.partNumber.trim() || drawingDetails.name.trim()}
+            details={drawingDetails}
             changingLabel="Reading part file…"
             onUse={chooseLibraryPart}
             onImport={importFile}
+            onCreate={chooseCustomDrawing}
             onRemove={async () => setChosenDrawing(undefined)}
           />
         </div>

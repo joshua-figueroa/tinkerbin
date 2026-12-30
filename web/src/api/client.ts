@@ -13,6 +13,9 @@ import type {
   FritzingPartDrawing,
   FritzingPartFile,
   FritzingPartSearch,
+  FritzingDrawingDraft,
+  FritzingDrawingDraftInput,
+  DrawingDraftStatus,
   IdeaHistoryPage,
   IdeasInput,
   IdeasResult,
@@ -25,6 +28,7 @@ import type {
   ProjectSummary,
   Settings,
   ShortPart,
+  SizedDrawing,
 } from './types'
 
 interface ErrorBody {
@@ -151,6 +155,46 @@ export function previewFritzingPartFile(file: Blob): Promise<FritzingPartFile> {
     headers: { 'Content-Type': 'application/zip' },
     body: file,
   })
+}
+
+export function getDrawingDraftStatus(): Promise<DrawingDraftStatus> {
+  return request<DrawingDraftStatus>('/api/fritzing/drawing-draft-status')
+}
+
+export function createDrawingDraft(input: FritzingDrawingDraftInput, signal: AbortSignal): Promise<FritzingDrawingDraft> {
+  return request<FritzingDrawingDraft>('/api/fritzing/drawing-drafts', {
+    method: 'POST',
+    body: JSON.stringify(input),
+    signal,
+  })
+}
+
+export function resizeDrawingDraft(archive: string, widthMm: number, heightMm: number): Promise<SizedDrawing> {
+  return request<SizedDrawing>('/api/fritzing/drawing-drafts/size', {
+    method: 'POST',
+    body: JSON.stringify({ archive, width_mm: widthMm, height_mm: heightMm }),
+  })
+}
+
+export function applyCustomDrawing(componentId: string, archive: string, sourceNotes: string): Promise<ComponentDrawing> {
+  return applyReviewedDrawing(componentId, 'generated', archive, sourceNotes)
+}
+
+function applyReviewedDrawing(componentId: string, source: 'upload' | 'generated', archive: string, sourceNotes: string): Promise<ComponentDrawing> {
+  return request<ComponentDrawing>(`/api/components/${encodeURIComponent(componentId)}/drawing/custom`, {
+    method: 'POST',
+    body: JSON.stringify({ archive, source, source_notes: sourceNotes }),
+  })
+}
+
+export async function applyUploadedPartFile(componentId: string, file: Blob, sourceNotes: string): Promise<ComponentDrawing> {
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  let binary = ''
+  const chunkSize = 0x8000
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize))
+  }
+  return applyReviewedDrawing(componentId, 'upload', btoa(binary), sourceNotes)
 }
 
 export function drawComponentAsFritzingPart(componentId: string, partId: string): Promise<ComponentDrawing> {

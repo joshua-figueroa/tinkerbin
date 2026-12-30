@@ -2,6 +2,7 @@ package ideas
 
 import (
 	"context"
+	"encoding/base64"
 	"net/http"
 	"strings"
 
@@ -29,10 +30,26 @@ func newOpenAI(key, model, baseURL string, httpClient *http.Client) adapter {
 
 func (a openAIAdapter) generate(ctx context.Context, request providerRequest) (string, error) {
 	var httpResponse *http.Response
+	input := responses.ResponseNewParamsInputUnion{OfString: openai.String(request.data)}
+	if len(request.images) > 0 {
+		content := responses.ResponseInputMessageContentListParam{
+			responses.ResponseInputContentParamOfInputText(request.data),
+		}
+		for _, image := range request.images {
+			imageParam := &responses.ResponseInputImageParam{
+				Detail:   responses.ResponseInputImageDetailHigh,
+				ImageURL: openai.String("data:" + image.MediaType + ";base64," + base64.StdEncoding.EncodeToString(image.Data)),
+			}
+			content = append(content, responses.ResponseInputContentUnionParam{OfInputImage: imageParam})
+		}
+		input = responses.ResponseNewParamsInputUnion{OfInputItemList: []responses.ResponseInputItemUnionParam{
+			responses.ResponseInputItemParamOfInputMessage(content, "user"),
+		}}
+	}
 	response, err := a.responses.New(ctx, responses.ResponseNewParams{
 		Model:           a.model,
 		Instructions:    openai.String(request.instructions),
-		Input:           responses.ResponseNewParamsInputUnion{OfString: openai.String(request.data)},
+		Input:           input,
 		MaxOutputTokens: openai.Int(int64(request.outputTokens)),
 		Store:           openai.Bool(false),
 		Text: responses.ResponseTextConfigParam{

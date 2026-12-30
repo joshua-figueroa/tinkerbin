@@ -14,8 +14,9 @@ import (
 type Source string
 
 const (
-	SourceLibrary Source = "library"
-	SourceUpload  Source = "upload"
+	SourceLibrary   Source = "library"
+	SourceUpload    Source = "upload"
+	SourceGenerated Source = "generated"
 )
 
 // Drawing is a component's drawing without its picture, which is fetched on its own.
@@ -23,6 +24,7 @@ type Drawing struct {
 	ComponentID uuid.UUID      `json:"component_id"`
 	Title       string         `json:"title"`
 	Source      Source         `json:"source"`
+	SourceNotes string         `json:"source_notes,omitempty"`
 	Width       float64        `json:"width"`
 	Height      float64        `json:"height"`
 	Pins        []fritzing.Pin `json:"pins"`
@@ -41,4 +43,9 @@ type Repository interface {
 	SVG(ctx context.Context, componentID uuid.UUID) ([]byte, error)
 	// Delete removes a component's drawing. Removing one that isn't there is not an error.
 	Delete(ctx context.Context, componentID uuid.UUID) error
+}
+
+// NotesRepository stores the evidence supplied with a generated drawing.
+type NotesRepository interface {
+	SaveWithNotes(ctx context.Context, componentID uuid.UUID, source Source, sourceNotes string, drawing fritzing.Drawing) (Drawing, error)
 }

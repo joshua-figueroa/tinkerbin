@@ -40,6 +40,7 @@ type ComponentDrawing struct {
 	Height      float64
 	Pins        []byte
 	CreatedAt   pgtype.Timestamptz
+	SourceNotes string
 }
 
 type ComponentMerge struct {

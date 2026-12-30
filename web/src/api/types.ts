@@ -96,6 +96,12 @@ export type IdeasStatus =
   | { available: false; missing_setting: 'api_key'; provider: AIProvider }
   | { available: true; provider: AIProvider; has_stock: boolean }
 
+export type DrawingDraftStatus =
+  | { available: false; missing_setting: 'provider' }
+  | { available: false; missing_setting: 'api_key'; provider: AIProvider }
+  /** Without `web_research` the provider can only use what the user supplies. */
+  | { available: true; provider: AIProvider; web_research: boolean }
+
 export interface IdeasInput {
   mood?: string
   max_extra_parts: 0 | 1 | 2
@@ -229,7 +235,8 @@ export interface DrawingPin {
 export interface ComponentDrawing {
   component_id: string
   title: string
-  source: 'library' | 'upload'
+  source: 'library' | 'upload' | 'generated'
+  source_notes?: string
   width: number
   height: number
   pins: DrawingPin[]
@@ -252,6 +259,37 @@ export type FritzingPartDrawing = Pick<ComponentDrawing, 'title' | 'width' | 'he
 
 /** `svg` is the picture, base64-encoded. */
 export type FritzingPartFile = FritzingPartDrawing & { svg: string }
+
+export interface FritzingDrawingDraftInput {
+  name: string
+  manufacturer: string
+  part_number: string
+  source_notes: string
+  expected_provider: AIProvider
+  photo_media_type: string
+  photo_base64: string
+}
+
+export interface WebSource {
+  title: string
+  url: string
+}
+
+export interface SizedDrawing extends FritzingPartFile {
+  width_mm: number
+  height_mm: number
+  /** The whole .fzpz file, base64-encoded. */
+  archive: string
+}
+
+export interface FritzingDrawingDraft extends SizedDrawing {
+  size_confirmed: boolean
+  unconfirmed: string[]
+  sources: WebSource[]
+  /** A part someone has already published for this hardware. */
+  existing_part?: WebSource
+  source_notes: string
+}
 
 export type NewProjectPartInput =
   | { component_id: string; quantity: number }

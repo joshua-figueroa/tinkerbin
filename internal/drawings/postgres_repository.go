@@ -41,13 +41,17 @@ func (repository *PostgresRepository) List(ctx context.Context) ([]Drawing, erro
 }
 
 func (repository *PostgresRepository) Save(ctx context.Context, componentID uuid.UUID, source Source, drawing fritzing.Drawing) (Drawing, error) {
+	return repository.SaveWithNotes(ctx, componentID, source, "", drawing)
+}
+
+func (repository *PostgresRepository) SaveWithNotes(ctx context.Context, componentID uuid.UUID, source Source, sourceNotes string, drawing fritzing.Drawing) (Drawing, error) {
 	pins, err := json.Marshal(drawing.Pins)
 	if err != nil {
 		return Drawing{}, fmt.Errorf("encode drawing pins: %w", err)
 	}
 	row, err := repository.queries.SaveComponentDrawing(ctx, sqlcgen.SaveComponentDrawingParams{
 		ComponentID: componentID, Title: drawing.Title, Source: string(source), Svg: drawing.SVG,
-		Width: drawing.Width, Height: drawing.Height, Pins: pins,
+		Width: drawing.Width, Height: drawing.Height, Pins: pins, SourceNotes: sourceNotes,
 	})
 	var databaseError *pgconn.PgError
 	if errors.As(err, &databaseError) && databaseError.Code == foreignKeyViolation {
@@ -95,7 +99,7 @@ func (repository *PostgresRepository) PinNames(ctx context.Context) (map[uuid.UU
 func drawingFromRow(row sqlcgen.ListComponentDrawingsRow) (Drawing, error) {
 	drawing := Drawing{
 		ComponentID: row.ComponentID, Title: row.Title, Source: Source(row.Source),
-		Width: row.Width, Height: row.Height, CreatedAt: row.CreatedAt.Time,
+		SourceNotes: row.SourceNotes, Width: row.Width, Height: row.Height, CreatedAt: row.CreatedAt.Time,
 	}
 	if err := json.Unmarshal(row.Pins, &drawing.Pins); err != nil {
 		return Drawing{}, fmt.Errorf("decode drawing pins: %w", err)

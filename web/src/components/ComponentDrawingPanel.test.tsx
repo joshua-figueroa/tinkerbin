@@ -53,7 +53,7 @@ test('without the library it says how to get it, and a part file can still be im
   expect(await screen.findByText('make fritzing-parts')).toBeInTheDocument()
   expect(screen.queryByRole('search')).not.toBeInTheDocument()
 
-  const input = screen.getByLabelText('Or import a .fzpz part file')
+  const input = screen.getByLabelText('Import a .fzpz file')
   const file = new File(['zip'], 'cam.fzpz')
   api.on('POST', drawingUrl, apiError(422, 'invalid_part', "This part can't be used: it has no breadboard drawing"))
   fireEvent.change(input, { target: { files: [file] } })

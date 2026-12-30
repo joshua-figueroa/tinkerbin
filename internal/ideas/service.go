@@ -92,6 +92,8 @@ type providerRequest struct {
 	schemaName   string
 	schema       map[string]any
 	outputTokens int
+	images       []ImageInput
+	webResearch  bool
 }
 type adapter interface {
 	generate(context.Context, providerRequest) (string, error)
