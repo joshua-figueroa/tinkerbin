@@ -79,3 +79,29 @@ test('a drawing can be changed or removed', async () => {
   expect(await screen.findByText(/No drawing yet/)).toBeInTheDocument()
   await waitFor(() => expect(api.calls('DELETE', drawingUrl)).toHaveLength(1))
 })
+
+test('an AI result survives closing the dialog, until it is used', async () => {
+  const api = open()
+  api.on('GET', '/api/fritzing/drawing-draft-status', json({ available: true, provider: 'anthropic', web_research: true }))
+  const { title, width, height, pins } = makeDrawing()
+  api.on('POST', '/api/fritzing/drawing-drafts', json({
+    kind: 'drawn', title, width, height, pins, width_mm: 45, height_mm: 20, size_confirmed: true,
+    svg: 'PHN2Zy8+', archive: 'emlw', unconfirmed: [], sources: [], source_notes: '',
+  }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Choose a drawing' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Find or draw with AI' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Find or draw' }))
+  expect(await screen.findByText('Check the drawing')).toBeInTheDocument()
+
+  await userEvent.click(screen.getByRole('button', { name: 'Close' }))
+  await waitFor(() => expect(screen.queryByText('Check the drawing')).not.toBeInTheDocument())
+  await userEvent.click(screen.getByRole('button', { name: 'Choose a drawing' }))
+  expect(await screen.findByText('Check the drawing')).toBeInTheDocument()
+  expect(api.calls('POST', '/api/fritzing/drawing-drafts')).toHaveLength(1)
+
+  api.on('POST', `${drawingUrl}/custom`, json(makeDrawing({ source: 'generated' })))
+  api.on('GET', '/api/component-drawings', json({ drawings: [makeDrawing({ source: 'generated' })] }))
+  await userEvent.click(screen.getByRole('button', { name: 'Use this drawing' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Change drawing' }))
+  expect(await screen.findByRole('textbox', { name: 'Search Fritzing parts' })).toBeInTheDocument()
+})

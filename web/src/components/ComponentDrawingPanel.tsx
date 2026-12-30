@@ -16,6 +16,7 @@ import {
   previewFritzingPartFile,
 } from '@/api/client'
 import type { Component, ComponentDrawing, FritzingDrawingDraft, FritzingPart, FritzingPartDrawing, FritzingPartFile } from '@/api/types'
+import { hasLastDrawingDraft } from '@/lib/lastDrawingDraft'
 import { dialogMotion, overlayMotion } from '@/lib/motion'
 import { DrawingDraftForm } from '@/components/DrawingDraftForm'
 import type { DrawingDraftDetails } from '@/components/DrawingDraftForm'
@@ -214,7 +215,9 @@ function DrawingChooser({ searchText, details, saving, replacing, onUse, onImpor
   // Empty until the first search, which still says whether the library is there.
   const [searched, setSearched] = useState('')
   const [chosen, setChosen] = useState<FritzingPart | null>(null)
-  const [mode, setMode] = useState<'picker' | 'draft' | 'download'>('picker')
+  const queryClient = useQueryClient()
+  // Reopens on a result that was left behind when the dialog closed.
+  const [mode, setMode] = useState<'picker' | 'draft' | 'download'>(() => hasLastDrawingDraft(queryClient, details.name) ? 'draft' : 'picker')
   const [uploaded, setUploaded] = useState<{ file: File; drawing: FritzingPartFile }>()
   const [uploadNotes, setUploadNotes] = useState('')
   const [uploadVerified, setUploadVerified] = useState(false)

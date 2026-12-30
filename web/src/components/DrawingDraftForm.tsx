@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ChangeEvent, FormEvent } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { createDrawingDraft, getDrawingDraftStatus, resizeDrawingDraft } from '@/api/client'
 import type { FritzingDrawingDraft } from '@/api/types'
 import { BackButton, DrawingPicture, FilePickerButton, PinNames } from '@/components/DrawingParts'
@@ -9,6 +9,8 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { lastDrawingDraftFor, lastDrawingDraftKey } from '@/lib/lastDrawingDraft'
+import type { LastDrawingDraft } from '@/lib/lastDrawingDraft'
 import { appear } from '@/lib/motion'
 import { errorMessage } from '@/lib/projectLabels'
 
@@ -35,15 +37,34 @@ interface DrawingDraftFormProps {
 /** Has the AI find a published part or draw one, then shows the result to check before it is used. */
 export function DrawingDraftForm({ details, saving, replacing, onBack, onReviewDownload, onCreate, onUsePublished }: DrawingDraftFormProps) {
   const statusQuery = useQuery({ queryKey: ['drawing-draft-status'], queryFn: getDrawingDraftStatus })
-  const [name, setName] = useState(details.name)
-  const [notes, setNotes] = useState('')
+  const queryClient = useQueryClient()
+  // Read once: what the component is called may change while the dialog is open.
+  const [forName] = useState(details.name)
+  const [last] = useState(() => lastDrawingDraftFor(queryClient, forName))
+  const [name, setName] = useState(last?.name ?? details.name)
+  const [notes, setNotes] = useState(last?.notes ?? '')
   const [photo, setPhoto] = useState<File>()
-  const [published, setPublished] = useState<FritzingDrawingDraft>()
-  const [draft, setDraft] = useState<FritzingDrawingDraft>()
+  const [published, setPublished] = useState(last?.published)
+  const [draft, setDraft] = useState(last?.draft)
   const [drawing, setDrawing] = useState<'find' | 'draw'>()
   const [error, setError] = useState('')
   const running = useRef<AbortController>(null)
   const status = statusQuery.data
+
+  useEffect(() => {
+    if (published || draft) {
+      // Nothing watches this entry, and the default would drop it after five minutes.
+      queryClient.setQueryDefaults(lastDrawingDraftKey, { gcTime: Infinity })
+      queryClient.setQueryData<LastDrawingDraft>(lastDrawingDraftKey, { forName, name, notes, published, draft })
+    } else if (lastDrawingDraftFor(queryClient, forName)) {
+      queryClient.removeQueries({ queryKey: lastDrawingDraftKey })
+    }
+  }, [queryClient, forName, name, notes, published, draft])
+
+  // A result that has been used is not offered again.
+  function forget() {
+    queryClient.removeQueries({ queryKey: lastDrawingDraftKey })
+  }
 
   // Closing the dialog stops the request, which would otherwise go on costing money.
   useEffect(() => () => running.current?.abort(), [])
@@ -109,7 +130,10 @@ export function DrawingDraftForm({ details, saving, replacing, onBack, onReviewD
         backLabel={published ? 'Back to the Fritzing part' : 'Back to details'}
         onBack={() => setDraft(undefined)}
         onReviewDownload={onReviewDownload}
-        onUse={() => onCreate(draft)}
+        onUse={() => {
+          forget()
+          onCreate(draft)
+        }}
       />
     )
   }
@@ -126,7 +150,10 @@ export function DrawingDraftForm({ details, saving, replacing, onBack, onReviewD
           setPublished(undefined)
         }}
         onDraw={() => void draw(true)}
-        onUse={() => onUsePublished(published)}
+        onUse={() => {
+          forget()
+          onUsePublished(published)
+        }}
       />
     )
   }
