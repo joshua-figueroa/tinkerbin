@@ -1,0 +1,35 @@
+app = "tinkerbin"
+primary_region = "sin"
+
+[build]
+  dockerfile = "Dockerfile"
+  # Fly has no host folder to mount, so the image carries Fritzing's part library.
+  build-target = "with-fritzing-parts"
+
+[env]
+  TINKERBIN_MODE = "hosted"
+  TINKERBIN_FLY_INGRESS = "true"
+  TINKERBIN_LISTEN_ADDR = "0.0.0.0:8080"
+  TINKERBIN_HOSTED_ORIGIN = "https://tinkerbin.fly.dev"
+  TINKERBIN_SOURCE_URL = "https://github.com/joshua-figueroa/tinkerbin/tree/main"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "off"
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/api/health"
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "15s"
+
+[[vm]]
+  cpu_kind = "shared"
+  cpus = 1
+  memory = "512mb"
+
+# Use `fly deploy --ha=false` on the first deploy to request a single machine.
+# Deployment needs Fly proxy support and the required Neon role permissions first.
+# Set DATABASE_URL as a Fly secret after those prerequisites are complete.
