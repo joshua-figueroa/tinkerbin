@@ -19,6 +19,7 @@ const (
 const maxAPIKeyLength = 500
 
 var modelPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$`)
+var hostedModelPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)
 
 // supportedProviders is in the order the settings page lists them.
 var supportedProviders = []struct {
@@ -137,4 +138,25 @@ func defaultModel(provider Provider) string {
 // The key is sent as an HTTP header, which only holds printable ASCII safely.
 func isPrintableWithoutSpaces(value string) bool {
 	return !strings.ContainsFunc(value, func(character rune) bool { return character <= ' ' || character > '~' })
+}
+
+// ActiveForRequest resolves a temporary credential without consulting stored settings.
+func (input AIInput) ActiveForRequest() (ActiveProvider, error) {
+	if err := input.Validate(); err != nil {
+		return ActiveProvider{}, err
+	}
+	if input.Provider == "" || input.APIKey == "" {
+		return ActiveProvider{}, nil
+	}
+	model := input.Model
+	if input.Provider == ProviderGemini {
+		model = strings.TrimPrefix(model, "models/")
+	}
+	if input.Model != "" && !hostedModelPattern.MatchString(model) {
+		return ActiveProvider{}, &ValidationError{Fields: map[string]string{"model": "is not a supported hosted model ID"}}
+	}
+	if model == "" {
+		model = defaultModel(input.Provider)
+	}
+	return ActiveProvider{Provider: input.Provider, APIKey: input.APIKey, Model: model}, nil
 }

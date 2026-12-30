@@ -342,6 +342,6 @@ func writeInternalError(w http.ResponseWriter, r *http.Request, operation string
 	if errors.Is(err, context.Canceled) {
 		return
 	}
-	slog.ErrorContext(r.Context(), operation, "error", err)
+	slog.ErrorContext(r.Context(), operation, "error", requestLogError(r.Context(), err))
 	writeError(w, http.StatusInternalServerError, "internal", "An unexpected error occurred", nil)
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/joshua-figueroa/tinkerbin/internal/database"
 	"github.com/joshua-figueroa/tinkerbin/internal/database/sqlcgen"
 	"github.com/joshua-figueroa/tinkerbin/internal/inventory"
 )
@@ -18,12 +19,12 @@ import (
 const uniqueViolation = "23505"
 
 type PostgresRepository struct {
-	pool    *pgxpool.Pool
+	pool    database.Beginner
 	queries *sqlcgen.Queries
 }
 
 func NewPostgresRepository(pool *pgxpool.Pool) *PostgresRepository {
-	return &PostgresRepository{pool: pool, queries: sqlcgen.New(pool)}
+	return &PostgresRepository{pool: database.ScopedPool{Pool: pool}, queries: sqlcgen.New(database.ScopedPool{Pool: pool})}
 }
 
 func (repository *PostgresRepository) List(ctx context.Context) ([]Summary, error) {

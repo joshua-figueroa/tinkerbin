@@ -138,7 +138,11 @@ func (s suggester) Generate(ctx context.Context, input Input) (Result, error) {
 		return Result{}, err
 	}
 
-	providerCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	timeout := 30 * time.Second
+	if HostedRequest(ctx) {
+		timeout = 45 * time.Second
+	}
+	providerCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	response, err := s.adapter.generate(providerCtx, providerRequest{
 		data: string(data), instructions: instructions, schemaName: "project_ideas",

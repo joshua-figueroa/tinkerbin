@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"runtime/debug"
@@ -19,7 +20,9 @@ const statusClientClosedRequest = 499
 // logRequests logs one line per request and gives the request an ID that every line logged with
 // its context carries. The browser gets the same ID in X-Request-ID. Query strings are left out
 // because they hold what the user searched for.
-func logRequests(next http.Handler) http.Handler {
+func logRequests(next http.Handler) http.Handler { return logRequestsMode(next, false) }
+
+func logRequestsMode(next http.Handler, hosted bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		requestID := rand.Text()
@@ -30,12 +33,20 @@ func logRequests(next http.Handler) http.Handler {
 		defer func() {
 			recovered := recover()
 			if recovered != nil && recovered != http.ErrAbortHandler {
-				slog.ErrorContext(ctx, "request panicked", "panic", recovered, "stack", string(debug.Stack()))
+				if hosted {
+					slog.ErrorContext(ctx, "hosted request panicked")
+				} else {
+					slog.ErrorContext(ctx, "request panicked", "panic", recovered, "stack", string(debug.Stack()))
+				}
 			}
 			status := recorder.finalStatus(ctx, recovered != nil)
+			path := r.URL.Path
+			if hosted {
+				path = r.Pattern
+			}
 			slog.Log(ctx, requestLogLevel(r.URL.Path, status), "request completed",
 				"method", r.Method,
-				"path", r.URL.Path,
+				"path", path,
 				"status", status,
 				"bytes", recorder.bytesWritten,
 				"duration_ms", time.Since(start).Milliseconds(),
@@ -97,4 +108,11 @@ func (recorder *responseRecorder) finalStatus(ctx context.Context, panicked bool
 	default:
 		return http.StatusOK
 	}
+}
+
+func requestLogError(ctx context.Context, err error) any {
+	if hosted, _ := ctx.Value(hostedRequestKey{}).(bool); hosted {
+		return fmt.Sprintf("%T", err)
+	}
+	return err
 }

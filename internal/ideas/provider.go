@@ -86,7 +86,7 @@ func (generator configuredGenerator) Generate(ctx context.Context, input Structu
 	if input.WebResearch && !CanResearch(string(active.Provider)) {
 		return "", ErrNoWebResearch
 	}
-	selected, err := newAdapter(active)
+	selected, err := newAdapterFor(ctx, active)
 	if err != nil {
 		return "", err
 	}
@@ -141,7 +141,7 @@ func (c configuredSuggester) current(ctx context.Context) (ProjectSuggester, err
 	if active.APIKey == "" {
 		return unavailable{status: Status{Provider: string(active.Provider), MissingSetting: MissingAPIKey}}, nil
 	}
-	selected, err := newAdapter(active)
+	selected, err := newAdapterFor(ctx, active)
 	if err != nil {
 		return nil, err
 	}
@@ -149,21 +149,29 @@ func (c configuredSuggester) current(ctx context.Context) (ProjectSuggester, err
 }
 
 func newAdapter(active settings.ActiveProvider) (adapter, error) {
-	selected, err := newProviderAdapter(active)
+	return newAdapterFor(context.Background(), active)
+}
+
+func newAdapterFor(ctx context.Context, active settings.ActiveProvider) (adapter, error) {
+	selected, err := newProviderAdapterFor(ctx, active)
 	if err != nil {
 		return nil, err
 	}
-	return loggedAdapter{provider: string(active.Provider), model: active.Model, next: selected}, nil
+	model := active.Model
+	if HostedRequest(ctx) {
+		model = ""
+	}
+	return loggedAdapter{provider: string(active.Provider), model: model, next: selected}, nil
 }
 
-func newProviderAdapter(active settings.ActiveProvider) (adapter, error) {
+func newProviderAdapterFor(ctx context.Context, active settings.ActiveProvider) (adapter, error) {
 	switch active.Provider {
 	case settings.ProviderAnthropic:
-		return newClaude(active.APIKey, active.Model, "https://api.anthropic.com", providerHTTPClient()), nil
+		return newClaude(active.APIKey, active.Model, "https://api.anthropic.com", providerClientFor(ctx, "api.anthropic.com")), nil
 	case settings.ProviderOpenAI:
-		return newOpenAI(active.APIKey, active.Model, "https://api.openai.com/v1/", providerHTTPClient()), nil
+		return newOpenAI(active.APIKey, active.Model, "https://api.openai.com/v1/", providerClientFor(ctx, "api.openai.com")), nil
 	case settings.ProviderGemini:
-		return newGemini(active.APIKey, active.Model, "https://generativelanguage.googleapis.com/", providerHTTPClient())
+		return newGemini(active.APIKey, active.Model, "https://generativelanguage.googleapis.com/", providerClientFor(ctx, "generativelanguage.googleapis.com"))
 	default:
 		return nil, settings.ErrUnknownProvider
 	}

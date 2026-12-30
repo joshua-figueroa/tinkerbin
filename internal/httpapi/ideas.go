@@ -12,11 +12,13 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/joshua-figueroa/tinkerbin/internal/ideas"
+	"github.com/joshua-figueroa/tinkerbin/internal/workshop"
 )
 
 type ideaHandlers struct {
 	suggester ideas.ProjectSuggester
 	history   ideas.HistoryRepository
+	stock     ideas.StockReader
 }
 
 func (h ideaHandlers) register(mux *http.ServeMux) {
@@ -43,7 +45,7 @@ func deleteIdea(history ideas.IdeaDeleter) http.HandlerFunc {
 			return
 		}
 		if err := history.DeleteIdea(r.Context(), generationID, ideaID); err != nil {
-			slog.ErrorContext(r.Context(), "idea deletion failed", "error", err)
+			slog.ErrorContext(r.Context(), "idea deletion failed", "error", requestLogError(r.Context(), err))
 			writeError(w, http.StatusInternalServerError, "idea_delete_failed", "Could not delete idea. Try again.", nil)
 			return
 		}
@@ -78,6 +80,14 @@ func (h ideaHandlers) listHistory(w http.ResponseWriter, r *http.Request) {
 func (h ideaHandlers) status(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	status, err := h.suggester.Status(r.Context())
+	if _, hosted := r.Context().Value(hostedRequestKey{}).(bool); hosted && h.stock != nil {
+		stocked, stockErr := h.stock.HasIdeasStock(r.Context())
+		if stockErr != nil {
+			writeIdeasError(w, r, stockErr)
+			return
+		}
+		status.HasStock = &stocked
+	}
 	if err != nil {
 		writeIdeasError(w, r, err)
 		return
@@ -114,8 +124,12 @@ func (h ideaHandlers) generate(w http.ResponseWriter, r *http.Request) {
 		// Finish storing validated ideas even if the client disconnects.
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
 		defer cancel()
-		if err := h.history.SaveGeneration(ctx, result); err != nil {
-			slog.ErrorContext(ctx, "idea history save failed", "error", err)
+		if err := scopedOperation(ctx, true, func(ctx context.Context) error { return h.history.SaveGeneration(ctx, result) }); err != nil {
+			if errors.Is(err, workshop.ErrChanged) || errors.Is(err, workshop.ErrQuota) || errors.Is(err, workshop.ErrTooLarge) || errors.Is(err, workshop.ErrReadOnly) {
+				writeWorkshopError(w, r, err)
+				return
+			}
+			slog.ErrorContext(ctx, "idea history save failed", "error", requestLogError(r.Context(), err))
 			writeError(w, http.StatusInternalServerError, "idea_history_save_failed", "Could not save generated ideas. Try again.", nil)
 			return
 		}
@@ -143,18 +157,22 @@ var ideaErrors = []struct {
 }
 
 func writeIdeasError(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, workshop.ErrChanged) {
+		writeWorkshopError(w, r, err)
+		return
+	}
 	if errors.Is(err, context.Canceled) {
 		return
 	}
 	for _, failure := range ideaErrors {
 		if errors.Is(err, failure.err) {
 			if failure.status >= http.StatusInternalServerError {
-				slog.WarnContext(r.Context(), "ideas request failed", "code", failure.code, "error", err)
+				slog.WarnContext(r.Context(), "ideas request failed", "code", failure.code, "error", requestLogError(r.Context(), err))
 			}
 			writeError(w, failure.status, failure.code, failure.message, nil)
 			return
 		}
 	}
-	slog.ErrorContext(r.Context(), "ideas request failed", "error", err)
+	slog.ErrorContext(r.Context(), "ideas request failed", "error", requestLogError(r.Context(), err))
 	writeError(w, http.StatusInternalServerError, "internal", "Ideas could not be loaded. Try again", nil)
 }

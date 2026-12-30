@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/joshua-figueroa/tinkerbin/internal/config"
 	"github.com/joshua-figueroa/tinkerbin/internal/database"
 	"github.com/joshua-figueroa/tinkerbin/internal/drawingdraft"
@@ -24,6 +25,7 @@ import (
 	"github.com/joshua-figueroa/tinkerbin/internal/projects"
 	"github.com/joshua-figueroa/tinkerbin/internal/settings"
 	"github.com/joshua-figueroa/tinkerbin/internal/vision"
+	"github.com/joshua-figueroa/tinkerbin/internal/workshop"
 	"github.com/joshua-figueroa/tinkerbin/web"
 )
 
@@ -45,15 +47,44 @@ func run() error {
 		return err
 	}
 	slog.SetDefault(logging.New(os.Stdout, cfg.LogFormat, cfg.LogLevel))
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "workshop":
+			return runWorkshopCommand(cfg, os.Args[2:])
+		case "hosted":
+			return runHostedCommand(cfg, os.Args[2:])
+		default:
+			return errors.New("unknown tinkerbin command")
+		}
+	}
 	slog.Info("server starting", "address", cfg.ListenAddress, "log_level", cfg.LogLevel, "vision_address", cfg.VisionAddress)
 	startupContext, cancelStartup := context.WithTimeout(context.Background(), 10*time.Second)
-	pool, err := database.Open(startupContext, cfg.DatabaseURL)
+	open := database.Open
+	hosted := cfg.Mode == config.Hosted
+	if hosted {
+		open = func(ctx context.Context, url string) (*pgxpool.Pool, error) {
+			return database.OpenHosted(ctx, url, "serve")
+		}
+	}
+	pool, err := open(startupContext, cfg.DatabaseURL)
 	cancelStartup()
 	if err != nil {
 		return err
 	}
 	defer pool.Close()
-	if err := database.Migrate(context.Background(), pool); err != nil {
+	if hosted {
+		check, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		err := database.VerifyHosted(check, pool, false)
+		cancel()
+		if err != nil {
+			return err
+		}
+	} else if err := database.Migrate(context.Background(), pool); err != nil {
+		return err
+	}
+	workspace, err := httpapi.NewWorkspace(workshop.Store{Pool: pool, Hosted: hosted, ReadOnly: cfg.ReadOnly},
+		cfg.Origin, cfg.SourceURL, cfg.Proxy, cfg.HTTPFileBytes, cfg.ScratchDirectory, cfg.ExportTimeout)
+	if err != nil {
 		return err
 	}
 	visionClient := vision.NewUnavailableClient()
@@ -62,10 +93,18 @@ func run() error {
 	}
 
 	repository := inventory.NewPostgresRepository(pool)
-	settingsRepository := settings.NewPostgresRepository(pool)
+	var settingsRepository settings.Repository
+	var provider ideas.ProviderSource
+	var drawingDrafter drawingdraft.Drafter
+	if hosted {
+		provider = ideas.HostedProviderSource{}
+	} else {
+		persisted := settings.NewPostgresRepository(pool)
+		settingsRepository, provider = persisted, persisted
+		drawingDrafter = drawingdraft.New(ideas.NewStructuredGenerator(provider), partdownload.New())
+	}
 	drawingRepository := drawings.NewPostgresRepository(pool)
-	drawingDrafter := drawingdraft.New(ideas.NewStructuredGenerator(settingsRepository), partdownload.New())
-	projectDrafter, err := projects.NewDrafter(ideas.NewStructuredGenerator(settingsRepository), drawingRepository)
+	projectDrafter, err := projects.NewDrafter(ideas.NewStructuredGenerator(provider), drawingRepository)
 	if err != nil {
 		return err
 	}
@@ -73,8 +112,9 @@ func run() error {
 		Addr: cfg.ListenAddress,
 		Handler: httpapi.NewRouter(httpapi.Dependencies{
 			Database:      pool,
+			Workshop:      workspace,
 			Inventory:     repository,
-			Ideas:         ideas.New(settingsRepository, repository),
+			Ideas:         ideas.New(provider, httpapi.ScopedStock{StockReader: repository}),
 			IdeasHistory:  ideas.NewPostgresRepository(pool),
 			Projects:      projects.NewPostgresRepository(pool),
 			ProjectDrafts: projectDrafter,
@@ -86,6 +126,9 @@ func run() error {
 			Vision:        visionClient,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       2 * time.Minute,
+		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    16 << 10,
 		ErrorLog:          slog.NewLogLogger(slog.Default().Handler(), slog.LevelError),
 	}
 	shutdownContext, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

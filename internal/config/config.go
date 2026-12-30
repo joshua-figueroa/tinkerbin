@@ -3,16 +3,32 @@ package config
 import (
 	"fmt"
 	"log/slog"
+	"net/netip"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
 
 	"github.com/joshua-figueroa/tinkerbin/internal/logging"
 )
 
 type Config struct {
-	ListenAddress string
-	DatabaseURL   string
-	VisionAddress string
-	LogFormat     logging.Format
-	LogLevel      slog.Level
+	Mode              string
+	Origin            string
+	SourceURL         string
+	Proxy             netip.Prefix
+	HTTPFileBytes     int64
+	ExportTimeout     time.Duration
+	LocalFileBytes    int64
+	LocalScratchBytes int64
+	LocalTimeout      time.Duration
+	ScratchDirectory  string
+	ReadOnly          bool
+	ListenAddress     string
+	DatabaseURL       string
+	VisionAddress     string
+	LogFormat         logging.Format
+	LogLevel          slog.Level
 }
 
 func Load(getenv func(string) string) (Config, error) {
@@ -31,6 +47,54 @@ func Load(getenv func(string) string) (Config, error) {
 	if cfg.DatabaseURL == "" {
 		return Config{}, fmt.Errorf("DATABASE_URL is required")
 	}
+	cfg.Mode = valueOrDefault(getenv("TINKERBIN_MODE"), SelfHosted)
+	cfg.ScratchDirectory = getenv("TINKERBIN_SCRATCH_DIR")
+	cfg.ReadOnly = getenv("TINKERBIN_WORKSHOP_READ_ONLY") == "true"
+	var err error
+	if cfg.HTTPFileBytes, err = positiveInt(getenv, "TINKERBIN_HTTP_FILE_BYTES", 256<<20, 1<<30); err != nil {
+		return Config{}, err
+	}
+	if cfg.LocalFileBytes, err = positiveInt(getenv, "TINKERBIN_LOCAL_FILE_BYTES", 8<<30, 1<<40); err != nil {
+		return Config{}, err
+	}
+	if cfg.LocalScratchBytes, err = positiveInt(getenv, "TINKERBIN_LOCAL_SCRATCH_BYTES", 24<<30, 1<<40); err != nil {
+		return Config{}, err
+	}
+	if cfg.LocalTimeout, err = duration(getenv, "TINKERBIN_LOCAL_TIMEOUT", 2*time.Hour); err != nil {
+		return Config{}, err
+	}
+	if cfg.ExportTimeout, err = duration(getenv, "TINKERBIN_EXPORT_TIMEOUT", 60*time.Second); err != nil {
+		return Config{}, err
+	}
+	switch cfg.Mode {
+	case SelfHosted:
+	case Hosted:
+		cfg.HTTPFileBytes = 16 << 20
+		cfg.ExportTimeout = 60 * time.Second
+		cfg.VisionAddress = ""
+		cfg.Origin = getenv("TINKERBIN_HOSTED_ORIGIN")
+		cfg.SourceURL = getenv("TINKERBIN_SOURCE_URL")
+		if cfg.Origin != "" {
+			origin, err := url.Parse(cfg.Origin)
+			if err != nil || origin.Scheme != "https" || origin.Hostname() == "" || origin.User != nil || origin.String() != "https://"+origin.Host {
+				return Config{}, fmt.Errorf("TINKERBIN_HOSTED_ORIGIN must be a canonical HTTPS origin")
+			}
+		}
+		if cfg.SourceURL != "" {
+			source, err := url.Parse(cfg.SourceURL)
+			if err != nil || source.Scheme != "https" || source.Hostname() == "" || source.User != nil {
+				return Config{}, fmt.Errorf("TINKERBIN_SOURCE_URL must be an HTTPS URL")
+			}
+		}
+		if proxy := getenv("TINKERBIN_TRUSTED_PROXY"); proxy != "" {
+			cfg.Proxy, err = netip.ParsePrefix(proxy)
+			if err != nil || cfg.Proxy.Bits() != cfg.Proxy.Addr().BitLen() {
+				return Config{}, fmt.Errorf("TINKERBIN_TRUSTED_PROXY must identify one proxy address")
+			}
+		}
+	default:
+		return Config{}, fmt.Errorf("TINKERBIN_MODE must be self_hosted or hosted")
+	}
 	return cfg, nil
 }
 
@@ -39,4 +103,31 @@ func valueOrDefault(value, fallback string) string {
 		return fallback
 	}
 	return value
+}
+
+const (
+	SelfHosted = "self_hosted"
+	Hosted     = "hosted"
+)
+
+func positiveInt(getenv func(string) string, name string, fallback, ceiling int64) (int64, error) {
+	if getenv(name) == "" {
+		return fallback, nil
+	}
+	value, err := strconv.ParseInt(getenv(name), 10, 64)
+	if err != nil || value < 1 || value > ceiling {
+		return 0, fmt.Errorf("%s must be a positive byte limit at most %d", name, ceiling)
+	}
+	return value, nil
+}
+
+func duration(getenv func(string) string, name string, fallback time.Duration) (time.Duration, error) {
+	if strings.TrimSpace(getenv(name)) == "" {
+		return fallback, nil
+	}
+	value, err := time.ParseDuration(getenv(name))
+	if err != nil || value < time.Second || value > 24*time.Hour {
+		return 0, fmt.Errorf("%s must be between one second and 24 hours", name)
+	}
+	return value, nil
 }

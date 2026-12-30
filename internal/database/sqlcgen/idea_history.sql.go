@@ -47,7 +47,7 @@ func (q *Queries) InsertIdeaGeneration(ctx context.Context, arg InsertIdeaGenera
 }
 
 const listIdeaGenerations = `-- name: ListIdeaGenerations :many
-SELECT id, created_at, ideas, inventory_limited FROM idea_generations
+SELECT id, created_at, ideas, inventory_limited, workshop_id FROM idea_generations
 WHERE ideas <> '[]'::jsonb
 ORDER BY created_at DESC, id DESC
 LIMIT 21
@@ -67,6 +67,7 @@ func (q *Queries) ListIdeaGenerations(ctx context.Context) ([]IdeaGeneration, er
 			&i.CreatedAt,
 			&i.Ideas,
 			&i.InventoryLimited,
+			&i.WorkshopID,
 		); err != nil {
 			return nil, err
 		}
@@ -79,7 +80,7 @@ func (q *Queries) ListIdeaGenerations(ctx context.Context) ([]IdeaGeneration, er
 }
 
 const listOlderIdeaGenerations = `-- name: ListOlderIdeaGenerations :many
-SELECT g.id, g.created_at, g.ideas, g.inventory_limited FROM idea_generations g
+SELECT g.id, g.created_at, g.ideas, g.inventory_limited, g.workshop_id FROM idea_generations g
 WHERE g.ideas <> '[]'::jsonb AND (g.created_at, g.id) < (
     SELECT anchor.created_at, anchor.id FROM idea_generations anchor WHERE anchor.id = $1
 )
@@ -101,6 +102,7 @@ func (q *Queries) ListOlderIdeaGenerations(ctx context.Context, id uuid.UUID) ([
 			&i.CreatedAt,
 			&i.Ideas,
 			&i.InventoryLimited,
+			&i.WorkshopID,
 		); err != nil {
 			return nil, err
 		}

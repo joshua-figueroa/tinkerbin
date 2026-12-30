@@ -88,7 +88,7 @@ func (q *Queries) CountComponentsByCategory(ctx context.Context, arg CountCompon
 const createComponent = `-- name: CreateComponent :one
 insert into components (name, category, manufacturer, part_number, specs, notes)
 values ($1, $2, $3, $4, $5, $6)
-returning id, name, category, manufacturer, part_number, quantity, specs, notes, created_at, updated_at
+returning id, name, category, manufacturer, part_number, quantity, specs, notes, created_at, updated_at, workshop_id
 `
 
 type CreateComponentParams struct {
@@ -121,6 +121,7 @@ func (q *Queries) CreateComponent(ctx context.Context, arg CreateComponentParams
 		&i.Notes,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.WorkshopID,
 	)
 	return i, err
 }
@@ -151,7 +152,7 @@ func (q *Queries) DetachComponentFromProjects(ctx context.Context, componentID u
 }
 
 const getComponent = `-- name: GetComponent :one
-select id, name, category, manufacturer, part_number, quantity, specs, notes, created_at, updated_at from components where id = $1
+select id, name, category, manufacturer, part_number, quantity, specs, notes, created_at, updated_at, workshop_id from components where id = $1
 `
 
 func (q *Queries) GetComponent(ctx context.Context, id uuid.UUID) (Component, error) {
@@ -168,6 +169,7 @@ func (q *Queries) GetComponent(ctx context.Context, id uuid.UUID) (Component, er
 		&i.Notes,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.WorkshopID,
 	)
 	return i, err
 }
@@ -184,7 +186,7 @@ func (q *Queries) GetComponentIDByName(ctx context.Context, name string) (uuid.U
 }
 
 const listComponents = `-- name: ListComponents :many
-select id, name, category, manufacturer, part_number, quantity, specs, notes, created_at, updated_at from components
+select id, name, category, manufacturer, part_number, quantity, specs, notes, created_at, updated_at, workshop_id from components
 where ($1::text = ''
        or name ilike $2::text escape '\'
        or part_number ilike $2::text escape '\'
@@ -231,6 +233,7 @@ func (q *Queries) ListComponents(ctx context.Context, arg ListComponentsParams) 
 			&i.Notes,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.WorkshopID,
 		); err != nil {
 			return nil, err
 		}
@@ -243,7 +246,7 @@ func (q *Queries) ListComponents(ctx context.Context, arg ListComponentsParams) 
 }
 
 const listStockForComponents = `-- name: ListStockForComponents :many
-select id, component_id, location, quantity, created_at from component_stock
+select id, component_id, location, quantity, created_at, workshop_id from component_stock
 where component_id = any($1::uuid[])
 order by component_id, quantity desc, location
 `
@@ -264,6 +267,7 @@ func (q *Queries) ListStockForComponents(ctx context.Context, componentIds []uui
 			&i.Location,
 			&i.Quantity,
 			&i.CreatedAt,
+			&i.WorkshopID,
 		); err != nil {
 			return nil, err
 		}
@@ -350,7 +354,7 @@ set name = $1,
     notes = $6,
     updated_at = now()
 where id = $7
-returning id, name, category, manufacturer, part_number, quantity, specs, notes, created_at, updated_at
+returning id, name, category, manufacturer, part_number, quantity, specs, notes, created_at, updated_at, workshop_id
 `
 
 type UpdateComponentParams struct {
@@ -387,6 +391,7 @@ func (q *Queries) UpdateComponent(ctx context.Context, arg UpdateComponentParams
 		&i.Notes,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.WorkshopID,
 	)
 	return i, err
 }

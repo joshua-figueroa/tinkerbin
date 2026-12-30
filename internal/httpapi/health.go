@@ -20,7 +20,7 @@ func healthHandler(database databasePinger) http.HandlerFunc {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
 		if err := database.Ping(ctx); err != nil {
-			slog.WarnContext(r.Context(), "database unreachable", "error", err)
+			slog.WarnContext(r.Context(), "database unreachable", "error", requestLogError(r.Context(), err))
 			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "degraded", "database": "unreachable"})
 			return
 		}

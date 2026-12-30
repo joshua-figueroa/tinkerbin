@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/joshua-figueroa/tinkerbin/internal/database"
 	"github.com/joshua-figueroa/tinkerbin/internal/database/sqlcgen"
 	"github.com/joshua-figueroa/tinkerbin/internal/fritzing"
 )
@@ -21,7 +22,7 @@ type PostgresRepository struct {
 }
 
 func NewPostgresRepository(pool *pgxpool.Pool) *PostgresRepository {
-	return &PostgresRepository{queries: sqlcgen.New(pool)}
+	return &PostgresRepository{queries: sqlcgen.New(database.ScopedPool{Pool: pool})}
 }
 
 func (repository *PostgresRepository) List(ctx context.Context) ([]Drawing, error) {
@@ -54,7 +55,7 @@ func (repository *PostgresRepository) SaveWithNotes(ctx context.Context, compone
 		Width: drawing.Width, Height: drawing.Height, Pins: pins, SourceNotes: sourceNotes,
 	})
 	var databaseError *pgconn.PgError
-	if errors.As(err, &databaseError) && databaseError.Code == foreignKeyViolation {
+	if errors.Is(err, pgx.ErrNoRows) || errors.As(err, &databaseError) && databaseError.Code == foreignKeyViolation {
 		return Drawing{}, ErrComponentNotFound
 	}
 	if err != nil {

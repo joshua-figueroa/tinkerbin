@@ -1,6 +1,7 @@
 -- name: SaveComponentDrawing :one
 insert into component_drawings (component_id, title, source, source_notes, svg, width, height, pins)
-values (@component_id, @title, @source, @source_notes, @svg, @width, @height, @pins)
+select id, @title, @source, @source_notes, @svg, @width, @height, @pins
+from components where id = @component_id
 on conflict (component_id) do update
 set title      = excluded.title,
     source     = excluded.source,

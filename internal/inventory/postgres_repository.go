@@ -12,16 +12,17 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/joshua-figueroa/tinkerbin/internal/database"
 	"github.com/joshua-figueroa/tinkerbin/internal/database/sqlcgen"
 )
 
 type PostgresRepository struct {
-	pool    *pgxpool.Pool
+	pool    database.Beginner
 	queries *sqlcgen.Queries
 }
 
 func NewPostgresRepository(pool *pgxpool.Pool) *PostgresRepository {
-	return &PostgresRepository{pool: pool, queries: sqlcgen.New(pool)}
+	return &PostgresRepository{pool: database.ScopedPool{Pool: pool}, queries: sqlcgen.New(database.ScopedPool{Pool: pool})}
 }
 
 func (repository *PostgresRepository) List(ctx context.Context, filter ListFilter) ([]Component, error) {
@@ -148,22 +149,25 @@ func (repository *PostgresRepository) Update(ctx context.Context, id uuid.UUID, 
 	if err != nil {
 		return Component{}, fmt.Errorf("encode component specs: %w", err)
 	}
-	_, err = repository.queries.UpdateComponent(ctx, sqlcgen.UpdateComponentParams{
-		Name:         input.Name,
-		Category:     string(input.Category),
-		Manufacturer: input.Manufacturer,
-		PartNumber:   input.PartNumber,
-		Specs:        specs,
-		Notes:        input.Notes,
-		ID:           id,
+	var updated Component
+	err = repository.inTransaction(ctx, func(queries *sqlcgen.Queries) error {
+		_, err := queries.UpdateComponent(ctx, sqlcgen.UpdateComponentParams{
+			Name: input.Name, Category: string(input.Category), Manufacturer: input.Manufacturer,
+			PartNumber: input.PartNumber, Specs: specs, Notes: input.Notes, ID: id,
+		})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("update component: %w", err)
+		}
+		updated, err = loadComponent(ctx, queries, id)
+		return err
 	})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return Component{}, ErrNotFound
-	}
 	if err != nil {
-		return Component{}, repository.nameTakenOr(ctx, input.Name, fmt.Errorf("update component: %w", err))
+		return Component{}, repository.nameTakenOr(ctx, input.Name, err)
 	}
-	return loadComponent(ctx, repository.queries, id)
+	return updated, nil
 }
 
 func (repository *PostgresRepository) nameTakenOr(ctx context.Context, name string, err error) error {

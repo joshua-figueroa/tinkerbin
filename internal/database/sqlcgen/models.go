@@ -29,6 +29,7 @@ type Component struct {
 	Notes        string
 	CreatedAt    pgtype.Timestamptz
 	UpdatedAt    pgtype.Timestamptz
+	WorkshopID   uuid.UUID
 }
 
 type ComponentDrawing struct {
@@ -41,6 +42,7 @@ type ComponentDrawing struct {
 	Pins        []byte
 	CreatedAt   pgtype.Timestamptz
 	SourceNotes string
+	WorkshopID  uuid.UUID
 }
 
 type ComponentMerge struct {
@@ -54,6 +56,7 @@ type ComponentStock struct {
 	Location    string
 	Quantity    int32
 	CreatedAt   pgtype.Timestamptz
+	WorkshopID  uuid.UUID
 }
 
 type IdeaGeneration struct {
@@ -61,6 +64,7 @@ type IdeaGeneration struct {
 	CreatedAt        pgtype.Timestamptz
 	Ideas            []byte
 	InventoryLimited bool
+	WorkshopID       uuid.UUID
 }
 
 type Project struct {
@@ -76,14 +80,16 @@ type Project struct {
 	Diagram           []byte
 	WiringFromAiDraft bool
 	CodeFromAiDraft   bool
+	WorkshopID        uuid.UUID
 }
 
 type ProjectFile struct {
-	ID        uuid.UUID
-	ProjectID uuid.UUID
-	Path      string
-	Content   string
-	IsMain    bool
+	ID         uuid.UUID
+	ProjectID  uuid.UUID
+	Path       string
+	Content    string
+	IsMain     bool
+	WorkshopID uuid.UUID
 }
 
 type ProjectPart struct {
@@ -94,6 +100,7 @@ type ProjectPart struct {
 	QuantityNeeded int32
 	QuantityTaken  int32
 	CreatedAt      pgtype.Timestamptz
+	WorkshopID     uuid.UUID
 }
 
 type ProjectPartMerge struct {
@@ -106,4 +113,45 @@ type ProjectPartSource struct {
 	ProjectPartID uuid.UUID
 	Location      string
 	Quantity      int32
+	WorkshopID    uuid.UUID
+}
+
+type Workshop struct {
+	ID                 uuid.UUID
+	Kind               string
+	StartedWithSamples bool
+	ExpiresAt          pgtype.Timestamptz
+	Revision           int64
+	Generation         int64
+	EncodedBytes       int64
+}
+
+type WorkshopContentUsage struct {
+	WorkshopID   uuid.UUID
+	Collection   string
+	EntityID     uuid.UUID
+	EncodedBytes int64
+	PartCount    int32
+}
+
+type WorkshopDirtyRoot struct {
+	WorkshopID uuid.UUID
+	Collection string
+	EntityID   uuid.UUID
+}
+
+type WorkshopImportNonce struct {
+	Nonce     uuid.UUID
+	ExpiresAt pgtype.Timestamptz
+}
+
+type WorkshopInstallation struct {
+	Singleton   bool
+	Mode        string
+	PermanentID pgtype.UUID
+}
+
+type WorkshopSession struct {
+	Digest     []byte
+	WorkshopID uuid.UUID
 }

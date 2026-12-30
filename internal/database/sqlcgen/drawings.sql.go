@@ -80,7 +80,8 @@ func (q *Queries) ListComponentDrawings(ctx context.Context) ([]ListComponentDra
 
 const saveComponentDrawing = `-- name: SaveComponentDrawing :one
 insert into component_drawings (component_id, title, source, source_notes, svg, width, height, pins)
-values ($1, $2, $3, $4, $5, $6, $7, $8)
+select id, $1, $2, $3, $4, $5, $6, $7
+from components where id = $8
 on conflict (component_id) do update
 set title      = excluded.title,
     source     = excluded.source,
@@ -94,7 +95,6 @@ returning component_id, title, source, source_notes, width, height, pins, create
 `
 
 type SaveComponentDrawingParams struct {
-	ComponentID uuid.UUID
 	Title       string
 	Source      string
 	SourceNotes string
@@ -102,6 +102,7 @@ type SaveComponentDrawingParams struct {
 	Width       float64
 	Height      float64
 	Pins        []byte
+	ComponentID uuid.UUID
 }
 
 type SaveComponentDrawingRow struct {
@@ -117,7 +118,6 @@ type SaveComponentDrawingRow struct {
 
 func (q *Queries) SaveComponentDrawing(ctx context.Context, arg SaveComponentDrawingParams) (SaveComponentDrawingRow, error) {
 	row := q.db.QueryRow(ctx, saveComponentDrawing,
-		arg.ComponentID,
 		arg.Title,
 		arg.Source,
 		arg.SourceNotes,
@@ -125,6 +125,7 @@ func (q *Queries) SaveComponentDrawing(ctx context.Context, arg SaveComponentDra
 		arg.Width,
 		arg.Height,
 		arg.Pins,
+		arg.ComponentID,
 	)
 	var i SaveComponentDrawingRow
 	err := row.Scan(

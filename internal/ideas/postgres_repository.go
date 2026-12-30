@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/joshua-figueroa/tinkerbin/internal/database"
 	"github.com/joshua-figueroa/tinkerbin/internal/database/sqlcgen"
 )
 
@@ -16,7 +17,7 @@ type PostgresRepository struct {
 }
 
 func NewPostgresRepository(pool *pgxpool.Pool) *PostgresRepository {
-	return &PostgresRepository{queries: sqlcgen.New(pool)}
+	return &PostgresRepository{queries: sqlcgen.New(database.ScopedPool{Pool: pool})}
 }
 
 func (r *PostgresRepository) SaveGeneration(ctx context.Context, result Result) error {

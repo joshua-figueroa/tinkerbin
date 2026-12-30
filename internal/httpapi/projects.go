@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/joshua-figueroa/tinkerbin/internal/ideas"
 	"github.com/joshua-figueroa/tinkerbin/internal/projects"
+	"github.com/joshua-figueroa/tinkerbin/internal/workshop"
 )
 
 type projectHandlers struct {
@@ -62,12 +63,35 @@ func (handlers projectHandlers) generateDraft(w http.ResponseWriter, r *http.Req
 	if !ok {
 		return
 	}
-	project, err := handlers.repository.Get(r.Context(), id)
-	if err != nil {
-		handlers.writeProject(w, r, "get project for draft", project, err)
+	var project projects.Project
+	var prepareErr error
+	var generate func(context.Context) (projects.AIDraft, error)
+	loadErr := scopedOperation(r.Context(), false, func(ctx context.Context) error {
+		var err error
+		project, err = handlers.repository.Get(ctx, id)
+		if err != nil {
+			return err
+		}
+		if preparer, ok := handlers.drafter.(projects.DraftPreparer); ok {
+			generate, prepareErr = preparer.Prepare(ctx, project)
+		} else {
+			generate = func(ctx context.Context) (projects.AIDraft, error) { return handlers.drafter.Generate(ctx, project) }
+		}
+		return nil
+	})
+	if errors.Is(loadErr, workshop.ErrChanged) {
+		writeWorkshopError(w, r, loadErr)
 		return
 	}
-	draft, err := handlers.drafter.Generate(r.Context(), project)
+	if loadErr != nil {
+		handlers.writeProject(w, r, "get project for draft", project, loadErr)
+		return
+	}
+	var draft projects.AIDraft
+	err := prepareErr
+	if err == nil {
+		draft, err = generate(r.Context())
+	}
 	if err != nil {
 		switch {
 		case errors.Is(err, context.Canceled):
@@ -93,7 +117,7 @@ func (handlers projectHandlers) generateDraft(w http.ResponseWriter, r *http.Req
 		case errors.Is(err, ideas.ErrProviderUnavailable):
 			writeError(w, http.StatusBadGateway, "ai_unavailable", "The configured provider is unavailable", nil)
 		default:
-			slog.ErrorContext(r.Context(), "project draft request failed", "error", err)
+			slog.ErrorContext(r.Context(), "project draft request failed", "error", requestLogError(r.Context(), err))
 			writeError(w, http.StatusInternalServerError, "internal_error", "Could not draft wiring and code. Try again", nil)
 		}
 		return
@@ -279,6 +303,13 @@ func (handlers projectHandlers) saveDiagram(w http.ResponseWriter, r *http.Reque
 	var input projects.DiagramInput
 	if !decodeProjectBody(w, r, &input) || !validVersion(w, input.Version) {
 		return
+	}
+	hosted, _ := r.Context().Value(hostedRequestKey{}).(bool)
+	if hosted && input.Diagram != nil && len(projects.ValidateDiagram([]byte(*input.Diagram))) == 0 {
+		if err := workshop.ValidatePortableDiagram([]byte(*input.Diagram)); err != nil {
+			writeError(w, 422, "invalid_diagram", "Check the diagram for duplicate fields and invalid component references", nil)
+			return
+		}
 	}
 	project, err := handlers.repository.SaveDiagram(r.Context(), id, input)
 	handlers.writeProject(w, r, "save project diagram", project, err)

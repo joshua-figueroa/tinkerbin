@@ -52,7 +52,7 @@ func (q *Queries) CountProjectParts(ctx context.Context, projectID uuid.UUID) (i
 const createProject = `-- name: CreateProject :one
 insert into projects (title, description, difficulty)
 values ($1, $2, $3)
-returning id, title, description, difficulty, status, notes, version, created_at, updated_at, diagram, wiring_from_ai_draft, code_from_ai_draft
+returning id, title, description, difficulty, status, notes, version, created_at, updated_at, diagram, wiring_from_ai_draft, code_from_ai_draft, workshop_id
 `
 
 type CreateProjectParams struct {
@@ -77,6 +77,7 @@ func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (P
 		&i.Diagram,
 		&i.WiringFromAiDraft,
 		&i.CodeFromAiDraft,
+		&i.WorkshopID,
 	)
 	return i, err
 }
@@ -140,7 +141,7 @@ func (q *Queries) DeleteProjectPartSources(ctx context.Context, projectPartID uu
 }
 
 const getProject = `-- name: GetProject :one
-select id, title, description, difficulty, status, notes, version, created_at, updated_at, diagram, wiring_from_ai_draft, code_from_ai_draft from projects where id = $1
+select id, title, description, difficulty, status, notes, version, created_at, updated_at, diagram, wiring_from_ai_draft, code_from_ai_draft, workshop_id from projects where id = $1
 `
 
 func (q *Queries) GetProject(ctx context.Context, id uuid.UUID) (Project, error) {
@@ -159,6 +160,7 @@ func (q *Queries) GetProject(ctx context.Context, id uuid.UUID) (Project, error)
 		&i.Diagram,
 		&i.WiringFromAiDraft,
 		&i.CodeFromAiDraft,
+		&i.WorkshopID,
 	)
 	return i, err
 }
@@ -231,7 +233,7 @@ func (q *Queries) ListProjectFiles(ctx context.Context, projectID uuid.UUID) ([]
 }
 
 const listProjectPartSources = `-- name: ListProjectPartSources :many
-select project_part_sources.project_part_id, project_part_sources.location, project_part_sources.quantity
+select project_part_sources.project_part_id, project_part_sources.location, project_part_sources.quantity, project_part_sources.workshop_id
 from project_part_sources
 join project_parts on project_parts.id = project_part_sources.project_part_id
 where project_parts.project_id = $1
@@ -247,7 +249,12 @@ func (q *Queries) ListProjectPartSources(ctx context.Context, projectID uuid.UUI
 	var items []ProjectPartSource
 	for rows.Next() {
 		var i ProjectPartSource
-		if err := rows.Scan(&i.ProjectPartID, &i.Location, &i.Quantity); err != nil {
+		if err := rows.Scan(
+			&i.ProjectPartID,
+			&i.Location,
+			&i.Quantity,
+			&i.WorkshopID,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -395,7 +402,7 @@ func (q *Queries) ListProjectsUsingComponent(ctx context.Context, componentID pg
 }
 
 const lockProject = `-- name: LockProject :one
-select id, title, description, difficulty, status, notes, version, created_at, updated_at, diagram, wiring_from_ai_draft, code_from_ai_draft from projects where id = $1 for update
+select id, title, description, difficulty, status, notes, version, created_at, updated_at, diagram, wiring_from_ai_draft, code_from_ai_draft, workshop_id from projects where id = $1 for update
 `
 
 func (q *Queries) LockProject(ctx context.Context, id uuid.UUID) (Project, error) {
@@ -414,12 +421,13 @@ func (q *Queries) LockProject(ctx context.Context, id uuid.UUID) (Project, error
 		&i.Diagram,
 		&i.WiringFromAiDraft,
 		&i.CodeFromAiDraft,
+		&i.WorkshopID,
 	)
 	return i, err
 }
 
 const lockProjectPart = `-- name: LockProjectPart :one
-select id, project_id, component_id, name, quantity_needed, quantity_taken, created_at from project_parts where id = $1 and project_id = $2 for update
+select id, project_id, component_id, name, quantity_needed, quantity_taken, created_at, workshop_id from project_parts where id = $1 and project_id = $2 for update
 `
 
 type LockProjectPartParams struct {
@@ -438,6 +446,7 @@ func (q *Queries) LockProjectPart(ctx context.Context, arg LockProjectPartParams
 		&i.QuantityNeeded,
 		&i.QuantityTaken,
 		&i.CreatedAt,
+		&i.WorkshopID,
 	)
 	return i, err
 }

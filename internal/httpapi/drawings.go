@@ -18,6 +18,7 @@ import (
 	"github.com/joshua-figueroa/tinkerbin/internal/drawings"
 	"github.com/joshua-figueroa/tinkerbin/internal/fritzing"
 	"github.com/joshua-figueroa/tinkerbin/internal/ideas"
+	"github.com/joshua-figueroa/tinkerbin/internal/workshop"
 )
 
 // PartLibrary is Fritzing's part library on this machine.
@@ -195,7 +196,9 @@ func (handlers drawingHandlers) applyCustom(w http.ResponseWriter, r *http.Reque
 		writeInternalError(w, r, "save reviewed component drawing", errors.New("drawing repository does not support source notes"))
 		return
 	}
-	saved, err := repository.SaveWithNotes(r.Context(), id, drawings.Source(request.Source), strings.TrimSpace(request.SourceNotes), drawing)
+	saved, err := saveScopedDrawing(r, drawing, func(ctx context.Context) (drawings.Drawing, error) {
+		return repository.SaveWithNotes(ctx, id, drawings.Source(request.Source), strings.TrimSpace(request.SourceNotes), drawing)
+	})
 	if err != nil {
 		writeDrawingError(w, r, "save reviewed component drawing", err)
 		return
@@ -251,6 +254,10 @@ func (handlers drawingHandlers) libraryImage(w http.ResponseWriter, r *http.Requ
 		writeDrawingError(w, r, "read Fritzing part", err)
 		return
 	}
+	if err := validatePassiveDrawing(r, drawing); err != nil {
+		writeDrawingError(w, r, "validate library drawing", err)
+		return
+	}
 	writeSVG(w, drawing.SVG)
 }
 
@@ -271,7 +278,9 @@ func (handlers drawingHandlers) useLibraryPart(w http.ResponseWriter, r *http.Re
 		writeDrawingError(w, r, "read Fritzing part", err)
 		return
 	}
-	saved, err := handlers.repository.Save(r.Context(), id, drawings.SourceLibrary, drawing)
+	saved, err := saveScopedDrawing(r, drawing, func(ctx context.Context) (drawings.Drawing, error) {
+		return handlers.repository.Save(ctx, id, drawings.SourceLibrary, drawing)
+	})
 	if err != nil {
 		writeDrawingError(w, r, "save component drawing", err)
 		return
@@ -289,7 +298,9 @@ func (handlers drawingHandlers) upload(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	saved, err := handlers.repository.Save(r.Context(), id, drawings.SourceUpload, drawing)
+	saved, err := saveScopedDrawing(r, drawing, func(ctx context.Context) (drawings.Drawing, error) {
+		return handlers.repository.Save(ctx, id, drawings.SourceUpload, drawing)
+	})
 	if err != nil {
 		writeDrawingError(w, r, "save component drawing", err)
 		return
@@ -335,6 +346,10 @@ func readUploadedPart(w http.ResponseWriter, r *http.Request) (fritzing.Drawing,
 		writeDrawingError(w, r, "read Fritzing part file", err)
 		return fritzing.Drawing{}, false
 	}
+	if err := validatePassiveDrawing(r, drawing); err != nil {
+		writeDrawingError(w, r, "validate uploaded drawing", err)
+		return fritzing.Drawing{}, false
+	}
 	return drawing, true
 }
 
@@ -375,6 +390,10 @@ func writeSVG(w http.ResponseWriter, svg []byte) {
 }
 
 func writeDrawingError(w http.ResponseWriter, r *http.Request, operation string, err error) {
+	if errors.Is(err, workshop.ErrChanged) || errors.Is(err, workshop.ErrQuota) || errors.Is(err, workshop.ErrTooLarge) || errors.Is(err, workshop.ErrReadOnly) {
+		writeWorkshopError(w, r, err)
+		return
+	}
 	switch {
 	case errors.Is(err, fritzing.ErrInvalidPart):
 		reason := strings.TrimPrefix(err.Error(), fritzing.ErrInvalidPart.Error()+": ")
@@ -388,4 +407,26 @@ func writeDrawingError(w http.ResponseWriter, r *http.Request, operation string,
 	default:
 		writeInternalError(w, r, operation, err)
 	}
+}
+
+func validatePassiveDrawing(r *http.Request, drawing fritzing.Drawing) error {
+	passive, _ := r.Context().Value(passiveDrawingKey{}).(bool)
+	if passive {
+		return fritzing.ValidatePassiveSVG(drawing.SVG)
+	}
+	return nil
+}
+
+func saveScopedDrawing(r *http.Request, drawing fritzing.Drawing,
+	save func(context.Context) (drawings.Drawing, error)) (drawings.Drawing, error) {
+	if err := validatePassiveDrawing(r, drawing); err != nil {
+		return drawings.Drawing{}, err
+	}
+	var saved drawings.Drawing
+	err := scopedOperation(r.Context(), true, func(ctx context.Context) error {
+		var err error
+		saved, err = save(ctx)
+		return err
+	})
+	return saved, err
 }

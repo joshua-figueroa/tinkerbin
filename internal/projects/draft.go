@@ -39,6 +39,11 @@ type Drafter interface {
 	Generate(context.Context, Project) (AIDraft, error)
 }
 
+// DraftPreparer captures the project and pin data before a provider call.
+type DraftPreparer interface {
+	Prepare(context.Context, Project) (func(context.Context) (AIDraft, error), error)
+}
+
 type DraftPreview struct {
 	Available      bool               `json:"available"`
 	Provider       string             `json:"provider,omitempty"`
@@ -147,22 +152,40 @@ func (service drafter) preview(ctx context.Context, project Project, componentPi
 }
 
 func (service drafter) Generate(ctx context.Context, project Project) (AIDraft, error) {
-	componentPins, err := service.pinSource.PinNames(ctx)
-	if err != nil {
-		return AIDraft{}, fmt.Errorf("get component pins for drafting: %w", err)
-	}
-	preview, err := service.preview(ctx, project, componentPins)
+	generate, err := service.Prepare(ctx, project)
 	if err != nil {
 		return AIDraft{}, err
 	}
-	if !preview.Available {
-		return AIDraft{}, ErrDraftNotConfigured
+	return generate(ctx)
+}
+
+func (service drafter) Prepare(ctx context.Context, project Project) (func(context.Context) (AIDraft, error), error) {
+	componentPins, err := service.pinSource.PinNames(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("get component pins for drafting: %w", err)
 	}
+	preview, err := service.preview(ctx, project, componentPins)
+	if err != nil {
+		return nil, err
+	}
+	if !preview.Available {
+		return nil, ErrDraftNotConfigured
+	}
+	return func(ctx context.Context) (AIDraft, error) {
+		return service.generatePrepared(ctx, project, componentPins, preview)
+	}, nil
+}
+
+func (service drafter) generatePrepared(ctx context.Context, project Project, componentPins map[uuid.UUID][]string, preview DraftPreview) (AIDraft, error) {
 	data, err := json.Marshal(preview.Project)
 	if err != nil {
 		return AIDraft{}, fmt.Errorf("encode project draft input: %w", err)
 	}
-	providerContext, cancel := context.WithTimeout(ctx, 120*time.Second)
+	timeout := 120 * time.Second
+	if ideas.HostedRequest(ctx) {
+		timeout = 45 * time.Second
+	}
+	providerContext, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	request := ideas.StructuredRequest{
 		Instructions: service.instructions, Data: string(data), SchemaName: "project_wiring_and_code",
@@ -182,7 +205,7 @@ func (service drafter) Generate(ctx context.Context, project Project) (AIDraft, 
 		}
 		// readDraft returns only fixed diagnostic text, never content from the provider.
 		slog.WarnContext(ctx, "project draft rejected", "attempt", attempt, "reason", err.Error())
-		if attempt == 2 || providerContext.Err() != nil {
+		if attempt == 2 || ideas.HostedRequest(ctx) || providerContext.Err() != nil {
 			return AIDraft{}, err
 		}
 		request.Instructions += "\nGenerate a fresh, complete draft from the original project data. Correct this issue: " + err.Error() + "."
