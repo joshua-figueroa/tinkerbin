@@ -73,6 +73,15 @@ test('shows the saved details on the same page', async () => {
   expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled()
 })
 
+// A browser submits the form if the clicked button has become the submit button by the end of the click. jsdom doesn't.
+test('does not turn the edit button into the save button', async () => {
+  await renderPage()
+  const editButton = screen.getByRole('button', { name: 'Edit details' })
+  await userEvent.click(editButton)
+
+  expect(screen.getByRole('button', { name: 'Save changes' })).not.toBe(editButton)
+})
+
 test('forgets unsaved details on cancel', async () => {
   await renderEditPage()
   expect(screen.getByRole('textbox', { name: 'Name' })).toHaveFocus()

@@ -126,15 +126,16 @@ export function ComponentPage({ componentId }: ComponentPageProps) {
           <PageTitle className={editing ? 'truncate' : undefined}>{component.name}</PageTitle>
           {!editing && <ComponentSummary component={component} />}
         </div>
+        {/* Without the keys React reuses the edit button as the submit button, and the click that opens the form also submits it. */}
         {editing ? (
-          <div className="flex flex-wrap gap-2 max-sm:[&>button]:px-2.5">
+          <div key="editing" className="flex flex-wrap gap-2 max-sm:[&>button]:px-2.5">
             <Button type="button" variant="outline" disabled={saving} onClick={() => setEditing(false)}>Cancel</Button>
             <Button type="submit" form={editFormId} disabled={saving}>
               {saving ? <LoadingStatus label="Saving…" size="inline" instead="Save changes" /> : 'Save changes'}
             </Button>
           </div>
         ) : (
-          <div className="flex flex-wrap gap-2">
+          <div key="reading" className="flex flex-wrap gap-2">
             <DeleteComponentDialog componentName={component.name} deleting={deleting} projects={projectsQuery.data ?? []} onConfirm={() => void remove()} />
             <Button
               ref={editButton}
