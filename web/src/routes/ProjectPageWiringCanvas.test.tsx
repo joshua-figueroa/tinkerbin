@@ -172,6 +172,7 @@ test('a part added below what is showing is brought into view', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Add part' }))
   await userEvent.click(screen.getByRole('combobox', { name: 'Part' }))
   await userEvent.click((await screen.findAllByRole('option'))[0])
+  await userEvent.type(screen.getByRole('textbox', { name: 'Pins' }), 'VCC, GND')
   await userEvent.click(screen.getByRole('button', { name: 'Add to diagram' }))
   await waitFor(() => expect(savedParts()).toHaveLength(3))
   const { id } = savedParts()[2]

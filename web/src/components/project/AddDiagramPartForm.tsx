@@ -10,12 +10,10 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { errorMessage } from '@/lib/projectLabels'
-import { attributesFor, breadboards, guessDrawing, labelledBox, partDrawings } from '@/lib/wokwi/catalogue'
+import { breadboards } from '@/lib/wokwi/catalogue'
 import { componentAttribute, countPartsByComponent, pinNamesAttribute, splitPinNames } from '@/lib/wokwi/diagram'
 import type { Diagram } from '@/lib/wokwi/diagram'
 import { slugFrom } from '@/lib/wokwi/edit'
-
-const ownDrawing = 'own-drawing'
 
 export interface ChosenPart {
   type: string
@@ -38,7 +36,6 @@ interface AddDiagramPartFormProps {
 interface PartOption {
   key: string
   name: string
-  partNumber: string
   /** Null for a part to buy and for a plain breadboard. */
   componentId: string | null
   source:
@@ -48,14 +45,14 @@ interface PartOption {
 }
 
 /**
- * Chooses a part for the diagram and how it is drawn. A component that is not in the project yet
- * joins its parts list as well, so the diagram never uses something the list doesn't have.
+ * Chooses a part for the diagram. It is drawn with its component's own drawing, or as a box with
+ * the pins the user names: guessing a drawing from the name could show the wrong part. A component
+ * that is not in the project yet joins its parts list as well, so the diagram never uses something
+ * the list doesn't have.
  */
 export function AddDiagramPartForm({ project, diagram, drawings, disabled, write, onAdd, onCancel }: AddDiagramPartFormProps) {
   const componentsQuery = useQuery({ queryKey: ['components', '', undefined], queryFn: () => listComponents() })
   const [chosenKey, setChosenKey] = useState('')
-  // Empty until the user overrules the suggestion.
-  const [chosenDrawing, setChosenDrawing] = useState('')
   const [pinText, setPinText] = useState('')
   const [needsOneMore, setNeedsOneMore] = useState(false)
   const [error, setError] = useState('')
@@ -66,31 +63,26 @@ export function AddDiagramPartForm({ project, diagram, drawings, disabled, write
   const projectOptions = project.parts.map<PartOption>((part) => ({
     key: `project:${part.id}`,
     name: part.name,
-    partNumber: components.find((component) => component.id === part.component_id)?.part_number ?? '',
     componentId: part.component_id,
     source: { kind: 'project', partId: part.id, quantityNeeded: part.quantity_needed, onDiagram: onDiagram.get(part.component_id ?? '') ?? 0 },
   }))
   const inventoryOptions = components.filter((component) => !listedComponentIds.has(component.id)).map<PartOption>((component) => ({
     key: `inventory:${component.id}`,
     name: component.name,
-    partNumber: component.part_number,
     componentId: component.id,
     source: { kind: 'inventory', quantity: component.quantity },
   }))
-  const breadboardOptions = breadboards.map<PartOption>(({ type, label }) => ({ key: type, name: label, partNumber: '', componentId: null, source: { kind: 'breadboard', type } }))
+  const breadboardOptions = breadboards.map<PartOption>(({ type, label }) => ({ key: type, name: label, componentId: null, source: { kind: 'breadboard', type } }))
   const chosen = [...projectOptions, ...inventoryOptions, ...breadboardOptions].find((option) => option.key === chosenKey)
 
   const isBreadboard = chosen?.source.kind === 'breadboard'
-  const suggestedDrawing = chosen ? guessDrawing(chosen.name, chosen.partNumber) : labelledBox
-  const componentDrawing = drawings.get(chosen?.componentId ?? '')
-  const drawing = chosenDrawing || (componentDrawing ? ownDrawing : suggestedDrawing)
-  const needsPins = chosen !== undefined && (isBreadboard || drawing === labelledBox)
+  const hasOwnDrawing = drawings.has(chosen?.componentId ?? '')
+  const needsPins = chosen !== undefined && (isBreadboard || !hasOwnDrawing)
   const pinNames = splitPinNames(pinText)
   const ready = chosen !== undefined && (!needsPins || pinNames.length > 0)
 
   function choose(key: string) {
     setChosenKey(key)
-    setChosenDrawing('')
     setPinText('')
     setNeedsOneMore(false)
     setError('')
@@ -117,12 +109,9 @@ export function AddDiagramPartForm({ project, diagram, drawings, disabled, write
       setError(errorMessage(writeError, 'Unable to change the parts list'))
       return
     }
-    // What the part falls back to if the component's own drawing is removed later.
-    const drawnAs = drawing === ownDrawing ? suggestedDrawing : drawing
-    const attrs = needsPins ? { [pinNamesAttribute]: pinNames.join(',') } : attributesFor(drawnAs, `${chosen.name} ${chosen.partNumber}`)
-    // A matched part shows its component's drawing, so choosing another one here means no match.
-    if (chosen.componentId !== null && (drawing === ownDrawing || !componentDrawing)) attrs[componentAttribute] = chosen.componentId
-    const type = chosen.source.kind === 'breadboard' ? chosen.source.type : drawnAs === labelledBox ? slugFrom(chosen.name) : drawnAs
+    const attrs: Record<string, string> = needsPins ? { [pinNamesAttribute]: pinNames.join(',') } : {}
+    if (chosen.componentId !== null) attrs[componentAttribute] = chosen.componentId
+    const type = chosen.source.kind === 'breadboard' ? chosen.source.type : slugFrom(chosen.name)
     onAdd({ type, attrs })
   }
 
@@ -140,19 +129,6 @@ export function AddDiagramPartForm({ project, diagram, drawings, disabled, write
             </SelectContent>
           </Select>
         </div>
-        {chosen && !isBreadboard && (
-          <div className="flex min-w-0 flex-[1_1_14rem] flex-col gap-1.5">
-            <Label htmlFor="diagram-part-drawing">Drawn as</Label>
-            <Select value={drawing} onValueChange={setChosenDrawing}>
-              <SelectTrigger className="w-full" id="diagram-part-drawing"><SelectValue /></SelectTrigger>
-              <SelectContent position="popper" align="start">
-                {componentDrawing && <SelectItem value={ownDrawing}>Its own drawing</SelectItem>}
-                <SelectItem value={labelledBox}>Labelled box (you name the pins)</SelectItem>
-                {partDrawings.map(({ type, label }) => <SelectItem key={type} value={type}>{label}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          </div>
-        )}
       </div>
       {componentsQuery.isPending && <LoadingStatus label="Loading inventory…" className="text-[13px]" />}
       {componentsQuery.isError && <p className="text-[13px] text-destructive">Could not load your inventory.</p>}

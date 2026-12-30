@@ -129,13 +129,16 @@ test('Escape gives up on a wire', async () => {
   expect(diagram().connections).toHaveLength(1)
 })
 
-test('a part from the project is drawn from its part number, and the parts list stays as it is', async () => {
+test('a part from the project with no drawing becomes a box with the pins you name, and the parts list stays as it is', async () => {
   const api = await openEditor()
   await choosePart(/Ultrasonic distance sensor/)
-  expect(screen.getByRole('combobox', { name: 'Drawn as' })).toHaveTextContent('HC-SR04 ultrasonic sensor')
+  // Its name fits a drawing in the library, but a guess could show the wrong part.
+  expect(screen.queryByRole('combobox', { name: 'Drawn as' })).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Add to diagram' })).toBeDisabled()
+  await userEvent.type(screen.getByRole('textbox', { name: 'Pins' }), 'VCC, TRIG, ECHO, GND')
   await userEvent.click(screen.getByRole('button', { name: 'Add to diagram' }))
-  expect(diagram().parts[2]).toMatchObject({ id: 'hc-sr041', type: 'wokwi-hc-sr04' })
-  expect(await screen.findByRole('button', { name: 'Pin hc-sr041:TRIG' })).toBeInTheDocument()
+  expect(diagram().parts[2]).toMatchObject({ id: 'ultrasonic-distance-sensor1', type: 'ultrasonic-distance-sensor', attrs: { pinNames: 'VCC,TRIG,ECHO,GND', component: makeComponent().id } })
+  expect(await screen.findByRole('button', { name: 'Pin ultrasonic-distance-sensor1:TRIG' })).toBeInTheDocument()
   expect(api.allCalls().filter((call) => call.method !== 'GET')).toEqual([])
 })
 
@@ -143,7 +146,6 @@ test('an inventory part with no drawing asks for its pins and joins the parts li
   const api = await openEditor()
   await drag('led1', { x: 40, y: 0 })
   await choosePart(/Soil moisture sensor/)
-  expect(screen.getByRole('combobox', { name: 'Drawn as' })).toHaveTextContent('Labelled box')
   expect(screen.getByRole('button', { name: 'Add to diagram' })).toBeDisabled()
   await userEvent.type(screen.getByRole('textbox', { name: 'Pins' }), 'VCC, GND, AOUT')
 
@@ -189,6 +191,7 @@ test('an extra one of a listed part raises the quantity needed', async () => {
   await userEvent.click(screen.getByRole('checkbox', { name: /raise the parts list from 2 to 3/ }))
   const partUrl = `${projectUrl}/parts/${project.parts[0].id}`
   api.on('PUT', partUrl, json({ ...project, version: 4 }))
+  await userEvent.type(screen.getByRole('textbox', { name: 'Pins' }), 'VCC, GND')
   await userEvent.click(screen.getByRole('button', { name: 'Add to diagram' }))
   await waitFor(() => expect(diagram().parts).toHaveLength(3))
   expect(api.calls('PUT', partUrl)[0].body).toMatchObject({ quantity: 3, version: 3 })
@@ -266,22 +269,13 @@ test('a box is not offered a component that is not on the parts list', async () 
   expect(screen.queryByRole('combobox', { name: 'Component for soil' })).not.toBeInTheDocument()
 })
 
-test('a part whose component has a drawing is added with it, unless another drawing is chosen', async () => {
+test('a part whose component has a drawing is added with it, without asking for pins', async () => {
   await openEditor(undefined, undefined, [makeDrawing()])
   await choosePart(/Ultrasonic distance sensor/)
-  expect(screen.getByRole('combobox', { name: 'Drawn as' })).toHaveTextContent('Its own drawing')
+  expect(screen.queryByRole('textbox', { name: 'Pins' })).not.toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Add to diagram' }))
-  expect(diagram().parts[2]).toMatchObject({ type: 'wokwi-hc-sr04', attrs: { component: makeComponent().id } })
+  expect(diagram().parts[2].attrs).toEqual({ component: makeComponent().id })
   expect(document.querySelector('[data-component-drawing]')).not.toBeNull()
-  // The Wokwi drawing has a TRIG pin. This one doesn't.
-  expect(screen.queryByRole('button', { name: /Pin hc-sr041:TRIG/ })).not.toBeInTheDocument()
-
-  await choosePart(/Ultrasonic distance sensor/)
-  await userEvent.click(screen.getByRole('combobox', { name: 'Drawn as' }))
-  await userEvent.click(screen.getByRole('option', { name: 'HC-SR04 ultrasonic sensor' }))
-  await userEvent.click(screen.getByRole('button', { name: 'Add to diagram' }))
-  expect(diagram().parts[3].attrs).toEqual({})
-  expect(await screen.findByRole('button', { name: 'Pin hc-sr042:TRIG' })).toBeInTheDocument()
 })
 
 test('a drafted part whose component has no drawing links to where one is chosen', async () => {
