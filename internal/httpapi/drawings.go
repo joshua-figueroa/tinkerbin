@@ -68,6 +68,7 @@ type drawingDraftRequest struct {
 	ExpectedProvider string `json:"expected_provider"`
 	PhotoMediaType   string `json:"photo_media_type"`
 	PhotoBase64      string `json:"photo_base64"`
+	IgnoreExisting   bool   `json:"ignore_existing"`
 }
 
 func (handlers drawingHandlers) draft(w http.ResponseWriter, r *http.Request) {
@@ -84,6 +85,7 @@ func (handlers drawingHandlers) draft(w http.ResponseWriter, r *http.Request) {
 	candidate, err := handlers.drafter.Generate(r.Context(), drawingdraft.Input{
 		Name: request.Name, Manufacturer: request.Manufacturer, PartNumber: request.PartNumber,
 		SourceNotes: request.SourceNotes, ExpectedProvider: request.ExpectedProvider, Photo: photo,
+		IgnoreExisting: request.IgnoreExisting,
 	})
 	if err != nil {
 		writeDrawingDraftError(w, r, err)

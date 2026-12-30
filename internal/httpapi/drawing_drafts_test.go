@@ -24,14 +24,14 @@ func (f draftGeneratorFixture) Generate(context.Context, ideas.StructuredRequest
 	return f.response, f.err
 }
 
-const draftResponse = `{"width_mm":90,"height_mm":80,"size_confirmed":false,"artwork":"<rect width=\"780\" height=\"800\"/>","pins":[{"name":"+","x":900,"y":100}],"unconfirmed":["Size"],"sources":[{"title":"Listing","url":"https://example.com"}],"existing_part":{"title":"","url":""}}`
+const draftResponse = `{"width_mm":90,"height_mm":80,"size_confirmed":false,"artwork":"<rect width=\"780\" height=\"800\"/>","pins":[{"name":"+","x":900,"y":100}],"unconfirmed":["Size"],"sources":[{"title":"Listing","url":"https://example.com"}],"existing_part":{"title":"","url":"","file_url":""}}`
 
 func requestDraft(generator draftGeneratorFixture, method, path, body string) *httptest.ResponseRecorder {
 	request := httptest.NewRequest(method, path, strings.NewReader(body))
 	request.Header.Set("Content-Type", "application/json")
 	response := httptest.NewRecorder()
 	NewRouter(Dependencies{
-		Drawings: &drawingsFixture{}, PartLibrary: libraryFixture{}, DrawingDrafts: drawingdraft.New(generator),
+		Drawings: &drawingsFixture{}, PartLibrary: libraryFixture{}, DrawingDrafts: drawingdraft.New(generator, nil),
 	}).ServeHTTP(response, request)
 	return response
 }

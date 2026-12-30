@@ -29,16 +29,18 @@ interface DrawingDraftFormProps {
   onBack: () => void
   onReviewDownload: () => void
   onCreate: (candidate: FritzingDrawingDraft) => void
+  onUsePublished: (part: FritzingDrawingDraft) => void
 }
 
-/** Has the AI research a part and draw it, then shows the result to check before it is used. */
-export function DrawingDraftForm({ details, saving, replacing, onBack, onReviewDownload, onCreate }: DrawingDraftFormProps) {
+/** Has the AI find a published part or draw one, then shows the result to check before it is used. */
+export function DrawingDraftForm({ details, saving, replacing, onBack, onReviewDownload, onCreate, onUsePublished }: DrawingDraftFormProps) {
   const statusQuery = useQuery({ queryKey: ['drawing-draft-status'], queryFn: getDrawingDraftStatus })
   const [name, setName] = useState(details.name)
   const [notes, setNotes] = useState('')
   const [photo, setPhoto] = useState<File>()
+  const [published, setPublished] = useState<FritzingDrawingDraft>()
   const [draft, setDraft] = useState<FritzingDrawingDraft>()
-  const [drawing, setDrawing] = useState(false)
+  const [drawing, setDrawing] = useState<'find' | 'draw'>()
   const [error, setError] = useState('')
   const running = useRef<AbortController>(null)
   const status = statusQuery.data
@@ -46,12 +48,11 @@ export function DrawingDraftForm({ details, saving, replacing, onBack, onReviewD
   // Closing the dialog stops the request, which would otherwise go on costing money.
   useEffect(() => () => running.current?.abort(), [])
 
-  async function draw(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
+  async function draw(ignoreExisting: boolean) {
     if (!status?.available || drawing) return
     const controller = new AbortController()
     running.current = controller
-    setDrawing(true)
+    setDrawing(ignoreExisting || !status.web_research ? 'draw' : 'find')
     setError('')
     try {
       const candidate = await createDrawingDraft({
@@ -62,14 +63,17 @@ export function DrawingDraftForm({ details, saving, replacing, onBack, onReviewD
         expected_provider: status.provider,
         photo_media_type: photo?.type ?? '',
         photo_base64: photo ? await encodeFile(photo) : '',
+        ignore_existing: ignoreExisting,
       }, controller.signal)
-      if (!controller.signal.aborted) setDraft(candidate)
+      if (controller.signal.aborted) return
+      if (candidate.kind === 'published') setPublished(candidate)
+      else setDraft(candidate)
     } catch (drawError) {
       if (controller.signal.aborted) return
       setError(errorMessage(drawError, 'Could not draw this part'))
       void statusQuery.refetch()
     } finally {
-      if (running.current === controller) setDrawing(false)
+      if (running.current === controller) setDrawing(undefined)
     }
   }
 
@@ -85,6 +89,16 @@ export function DrawingDraftForm({ details, saving, replacing, onBack, onReviewD
     setPhoto(file)
   }
 
+  if (drawing) {
+    return (
+      <div className={`flex flex-col items-center gap-4 py-10 text-center ${appear}`}>
+        <LoadingStatus size="hero" label={drawing === 'find' ? 'Looking for the part…' : 'Drawing the part…'} />
+        <p className="max-w-80 text-[13px] text-muted-foreground">This can take a few minutes. Keep this window open.</p>
+        <Button type="button" variant="outline" onClick={() => running.current?.abort()}>Stop</Button>
+      </div>
+    )
+  }
+
   if (draft) {
     return (
       <DraftReview
@@ -92,6 +106,7 @@ export function DrawingDraftForm({ details, saving, replacing, onBack, onReviewD
         saving={saving}
         replacing={replacing}
         onChange={setDraft}
+        backLabel={published ? 'Back to the Fritzing part' : 'Back to details'}
         onBack={() => setDraft(undefined)}
         onReviewDownload={onReviewDownload}
         onUse={() => onCreate(draft)}
@@ -99,13 +114,20 @@ export function DrawingDraftForm({ details, saving, replacing, onBack, onReviewD
     )
   }
 
-  if (drawing) {
+  if (published) {
     return (
-      <div className={`flex flex-col items-center gap-4 py-10 text-center ${appear}`}>
-        <LoadingStatus size="hero" label={status?.available && status.web_research ? 'Researching and drawing the part…' : 'Drawing the part…'} />
-        <p className="max-w-80 text-[13px] text-muted-foreground">This can take a few minutes. Keep this window open.</p>
-        <Button type="button" variant="outline" onClick={() => running.current?.abort()}>Stop</Button>
-      </div>
+      <PublishedPart
+        part={published}
+        saving={saving}
+        replacing={replacing}
+        error={error}
+        onBack={() => {
+          setError('')
+          setPublished(undefined)
+        }}
+        onDraw={() => void draw(true)}
+        onUse={() => onUsePublished(published)}
+      />
     )
   }
 
@@ -114,9 +136,12 @@ export function DrawingDraftForm({ details, saving, replacing, onBack, onReviewD
   return (
     <div className="space-y-4">
       <BackButton disabled={saving} onClick={onBack}>Back to part search</BackButton>
-      <form className="space-y-4" aria-labelledby="draw-with-ai" onSubmit={draw}>
+      <form className="space-y-4" aria-labelledby="draw-with-ai" onSubmit={(event) => {
+        event.preventDefault()
+        void draw(false)
+      }}>
         <div className="space-y-1.5">
-          <h3 id="draw-with-ai" className="text-sm font-semibold">Draw it with AI</h3>
+          <h3 id="draw-with-ai" className="text-sm font-semibold">Find or draw with AI</h3>
           {status?.available && !status.web_research && (
             <p className="text-[13px] text-muted-foreground">
               Tinkerbin can't search the web through {providerNames[status.provider]}, so add the pins and size to the notes, or a clear photo.
@@ -152,13 +177,60 @@ export function DrawingDraftForm({ details, saving, replacing, onBack, onReviewD
         {status?.available && (
           <p className="text-[13px] text-muted-foreground">
             {status.web_research
-              ? `${providerNames[status.provider]} gets these details, looks the part up online and draws it for you to check. This uses more API credit than a project idea.`
+              ? `${providerNames[status.provider]} gets these details and looks online for a Fritzing part, which Tinkerbin downloads for you to check. If there is none, it draws one. This uses more API credit than a project idea.`
               : `${providerNames[status.provider]} gets these details and draws the part for you to check.`}
           </p>
         )}
         {error && <p className="text-[13px] text-destructive" role="alert">{error}</p>}
-        <Button type="submit" disabled={saving || !status?.available || name.trim() === ''}>{canResearch ? 'Research and draw' : 'Draw'}</Button>
+        <Button type="submit" disabled={saving || !status?.available || name.trim() === ''}>{canResearch ? 'Find or draw' : 'Draw'}</Button>
       </form>
+    </div>
+  )
+}
+
+interface PublishedPartProps {
+  part: FritzingDrawingDraft
+  saving: boolean
+  replacing: boolean
+  error: string
+  onBack: () => void
+  onDraw: () => void
+  onUse: () => void
+}
+
+function PublishedPart({ part, saving, replacing, error, onBack, onDraw, onUse }: PublishedPartProps) {
+  return (
+    <div className="space-y-4">
+      <BackButton disabled={saving} onClick={onBack}>Back to details</BackButton>
+      <div className="space-y-1.5">
+        <h3 className="text-sm font-semibold">Found a Fritzing part</h3>
+        {part.existing_part && (
+          <p className="text-[13px]">
+            From <a className={`${linkClass} wrap-anywhere`} href={part.existing_part.url} target="_blank" rel="noreferrer">{part.existing_part.title}</a>
+          </p>
+        )}
+      </div>
+      <div className="overflow-hidden rounded-md border border-border">
+        <DrawingPicture drawing={part} src={`data:image/svg+xml;base64,${part.svg}`} />
+      </div>
+      <PinNames pins={part.pins} />
+      <Findings findings={part.unconfirmed} />
+      <p className="text-[13px] text-muted-foreground">Compare the picture and pins with your part before you use it.</p>
+      {error && <p className="text-[13px] text-destructive" role="alert">{error}</p>}
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" disabled={saving} onClick={onUse}>{replacing ? 'Replace with this part' : 'Use this part'}</Button>
+        <Button type="button" variant="outline" disabled={saving} onClick={onDraw}>Draw it with AI instead</Button>
+      </div>
+    </div>
+  )
+}
+
+function Findings({ findings }: { findings: string[] }) {
+  if (findings.length === 0) return null
+  return (
+    <div className="space-y-1.5 text-[13px]">
+      <h4 className="font-semibold">Check these on your part</h4>
+      <ul className="list-disc space-y-1 pl-5">{findings.map((finding) => <li key={finding} className="wrap-anywhere">{finding}</li>)}</ul>
     </div>
   )
 }
@@ -167,23 +239,24 @@ interface DraftReviewProps {
   draft: FritzingDrawingDraft
   saving: boolean
   replacing: boolean
+  backLabel: string
   onChange: (draft: FritzingDrawingDraft) => void
   onBack: () => void
   onReviewDownload: () => void
   onUse: () => void
 }
 
-function DraftReview({ draft, saving, replacing, onChange, onBack, onReviewDownload, onUse }: DraftReviewProps) {
+function DraftReview({ draft, saving, replacing, backLabel, onChange, onBack, onReviewDownload, onUse }: DraftReviewProps) {
   return (
     <div className="space-y-4">
-      <BackButton disabled={saving} onClick={onBack}>Back to details</BackButton>
+      <BackButton disabled={saving} onClick={onBack}>{backLabel}</BackButton>
       <h3 className="text-sm font-semibold">Check the drawing</h3>
       {draft.existing_part && (
         <div className="space-y-2 rounded-md border border-border p-3 text-[13px]">
           <p>
-            <span className="font-semibold">A Fritzing part may already exist:</span>{' '}
+            <span className="font-semibold">Tinkerbin couldn't download the Fritzing part it found:</span>{' '}
             <a className={`${linkClass} wrap-anywhere`} href={draft.existing_part.url} target="_blank" rel="noreferrer">{draft.existing_part.title}</a>.
-            Download it there if you would rather use it.
+            You can download it there yourself.
           </p>
           <Button type="button" size="sm" variant="outline" disabled={saving} onClick={onReviewDownload}>Review a downloaded .fzpz</Button>
         </div>
@@ -193,12 +266,7 @@ function DraftReview({ draft, saving, replacing, onChange, onBack, onReviewDownl
       </div>
       <PinNames pins={draft.pins} />
       <DraftSize key={`${draft.width_mm}x${draft.height_mm}`} draft={draft} disabled={saving} onChange={onChange} />
-      {draft.unconfirmed.length > 0 && (
-        <div className="space-y-1.5 text-[13px]">
-          <h4 className="font-semibold">Check these on your part</h4>
-          <ul className="list-disc space-y-1 pl-5">{draft.unconfirmed.map((finding) => <li key={finding} className="wrap-anywhere">{finding}</li>)}</ul>
-        </div>
-      )}
+      <Findings findings={draft.unconfirmed} />
       {draft.sources.length > 0 && (
         <div className="space-y-1.5 text-[13px]">
           <h4 className="font-semibold">Sources</h4>

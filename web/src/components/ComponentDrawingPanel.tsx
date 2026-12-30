@@ -194,6 +194,11 @@ export function DrawingPanel({ shown, ready = true, searchText, details, changin
   )
 }
 
+function partFile(part: FritzingDrawingDraft): File {
+  const bytes = Uint8Array.from(atob(part.archive), (character) => character.charCodeAt(0))
+  return new File([bytes], 'part.fzpz')
+}
+
 interface DrawingChooserProps {
   searchText: string
   details: DrawingDraftDetails
@@ -269,6 +274,7 @@ function DrawingChooser({ searchText, details, saving, replacing, onUse, onImpor
               setMode('download')
             }}
             onCreate={onCreate}
+            onUsePublished={(part) => onImport(partFile(part), { notes: part.source_notes, drawing: part })}
           />
         </div>
       )}
@@ -359,7 +365,7 @@ function DrawingChooser({ searchText, details, saving, replacing, onUse, onImpor
           <p className="text-[13.5px] text-muted-foreground">Can't find the right part?</p>
           <div className="grid gap-2 sm:grid-cols-2">
             <FilePickerButton label="Import a .fzpz file" accept=".fzpz" disabled={saving} onChange={importFile} />
-            <Button type="button" variant="outline" disabled={saving} onClick={() => setMode('draft')}>Draw it with AI</Button>
+            <Button type="button" variant="outline" disabled={saving} onClick={() => setMode('draft')}>Find or draw with AI</Button>
           </div>
         </div>
       )}

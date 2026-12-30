@@ -8,13 +8,17 @@ import (
 	"testing"
 
 	"github.com/joshua-figueroa/tinkerbin/internal/ideas"
+	"github.com/joshua-figueroa/tinkerbin/internal/partdownload"
 )
 
 type generatorFixture struct {
 	provider string
 	response string
+	// drawn answers every request after the first, when set.
+	drawn    string
 	err      error
 	request  ideas.StructuredRequest
+	requests int
 }
 
 func (f *generatorFixture) Status(context.Context) (ideas.Status, error) {
@@ -22,6 +26,10 @@ func (f *generatorFixture) Status(context.Context) (ideas.Status, error) {
 }
 func (f *generatorFixture) Generate(_ context.Context, request ideas.StructuredRequest) (string, error) {
 	f.request = request
+	f.requests++
+	if f.requests > 1 && f.drawn != "" {
+		return f.drawn, f.err
+	}
 	return f.response, f.err
 }
 
@@ -42,7 +50,7 @@ func holder(change func(*draftOutput)) string {
 
 func TestGenerate(t *testing.T) {
 	generator := &generatorFixture{provider: "anthropic", response: holder(nil)}
-	candidate, err := New(generator).Generate(t.Context(), Input{Name: " 18650 Battery Holder (4 slot) ", SourceNotes: "https://example.com/holder", ExpectedProvider: "anthropic"})
+	candidate, err := New(generator, nil).Generate(t.Context(), Input{Name: " 18650 Battery Holder (4 slot) ", SourceNotes: "https://example.com/holder", ExpectedProvider: "anthropic"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +86,7 @@ func TestGenerate(t *testing.T) {
 
 func TestGenerate_OtherProvidersWorkFromTheNotesAlone(t *testing.T) {
 	generator := &generatorFixture{provider: "openai", response: holder(nil)}
-	if _, err := New(generator).Generate(t.Context(), Input{Name: "Holder", ExpectedProvider: "openai"}); err != nil {
+	if _, err := New(generator, nil).Generate(t.Context(), Input{Name: "Holder", ExpectedProvider: "openai"}); err != nil {
 		t.Fatal(err)
 	}
 	if generator.request.WebResearch || !strings.Contains(generator.request.Instructions, "cannot look anything up") {
@@ -105,7 +113,7 @@ func TestGenerate_Failures(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := New(&generatorFixture{provider: "anthropic", response: tc.response, err: tc.err}).Generate(t.Context(), tc.input)
+			_, err := New(&generatorFixture{provider: "anthropic", response: tc.response, err: tc.err}, nil).Generate(t.Context(), tc.input)
 			if !errors.Is(err, tc.want) {
 				t.Errorf("got %v, want %v", err, tc.want)
 			}
@@ -139,4 +147,67 @@ func TestCleanArtwork(t *testing.T) {
 			t.Errorf("%.30s: %v", broken, err)
 		}
 	}
+}
+
+type downloaderFixture struct {
+	contents []byte
+	err      error
+	asked    []string
+}
+
+func (f *downloaderFixture) Download(_ context.Context, pageURL, fileURL, partName string) (partdownload.File, error) {
+	f.asked = append(f.asked, pageURL, fileURL, partName)
+	return partdownload.File{URL: fileURL, Contents: f.contents}, f.err
+}
+
+func TestGenerate_PublishedPart(t *testing.T) {
+	const page, link = "https://forum.example.com/t/1", "https://example.com/touch.fzpz"
+	found := holder(func(o *draftOutput) {
+		*o = draftOutput{ExistingPart: ExistingPart{"Touch sensor part", page, link}}
+	})
+	drawn, err := New(&generatorFixture{provider: "anthropic", response: holder(nil)}, nil).Generate(t.Context(), Input{Name: "Published", ExpectedProvider: "anthropic"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := Input{Name: "Touch sensor", ExpectedProvider: "anthropic"}
+
+	t.Run("is downloaded and offered without drawing", func(t *testing.T) {
+		generator, downloader := &generatorFixture{provider: "anthropic", response: found}, &downloaderFixture{contents: drawn.Archive}
+		candidate, err := New(generator, downloader).Generate(t.Context(), input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if candidate.Kind != KindPublished || candidate.Title != "Published" || candidate.ExistingPart.URL != page || generator.requests != 1 {
+			t.Errorf("%d requests, candidate: %+v", generator.requests, candidate)
+		}
+		if downloader.asked[0] != page || downloader.asked[1] != link || !strings.Contains(candidate.SourceNotes, page) || !strings.Contains(candidate.SourceNotes, link) {
+			t.Errorf("asked %q, notes %q", downloader.asked, candidate.SourceNotes)
+		}
+	})
+	t.Run("is linked beside a drawing when it cannot be downloaded", func(t *testing.T) {
+		generator := &generatorFixture{provider: "anthropic", response: found, drawn: holder(nil)}
+		candidate, err := New(generator, &downloaderFixture{err: partdownload.ErrNotFound}).Generate(t.Context(), input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if candidate.Kind != KindDrawn || candidate.ExistingPart == nil || candidate.ExistingPart.URL != page || generator.requests != 2 {
+			t.Errorf("%d requests, candidate: %+v", generator.requests, candidate)
+		}
+	})
+	t.Run("cannot stand in for a drawing the user asked for", func(t *testing.T) {
+		ignoring := input
+		ignoring.IgnoreExisting = true
+		if _, err := New(&generatorFixture{provider: "anthropic", response: found}, &downloaderFixture{}).Generate(t.Context(), ignoring); !errors.Is(err, ErrNoPins) {
+			t.Errorf("got %v", err)
+		}
+	})
+	t.Run("is not looked for when the user wants a drawing", func(t *testing.T) {
+		generator, downloader := &generatorFixture{provider: "anthropic", response: holder(nil)}, &downloaderFixture{}
+		ignoring := input
+		ignoring.IgnoreExisting = true
+		candidate, err := New(generator, downloader).Generate(t.Context(), ignoring)
+		if err != nil || candidate.Kind != KindDrawn || len(downloader.asked) != 0 || !strings.Contains(generator.request.Instructions, "draw it yourself even if") {
+			t.Errorf("candidate %+v, asked %q, %v", candidate, downloader.asked, err)
+		}
+	})
 }

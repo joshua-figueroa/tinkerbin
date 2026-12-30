@@ -268,6 +268,8 @@ export interface FritzingDrawingDraftInput {
   expected_provider: AIProvider
   photo_media_type: string
   photo_base64: string
+  /** Draws the part even if someone has published one. */
+  ignore_existing: boolean
 }
 
 export interface WebSource {
@@ -283,10 +285,12 @@ export interface SizedDrawing extends FritzingPartFile {
 }
 
 export interface FritzingDrawingDraft extends SizedDrawing {
+  /** `published` is a part someone else made, downloaded from `existing_part`. */
+  kind: 'published' | 'drawn'
   size_confirmed: boolean
   unconfirmed: string[]
   sources: WebSource[]
-  /** A part someone has already published for this hardware. */
+  /** Where a published part came from or, for a drawing, one that could not be downloaded. */
   existing_part?: WebSource
   source_notes: string
 }

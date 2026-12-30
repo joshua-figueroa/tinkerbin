@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/url"
 	"strings"
 	"time"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/joshua-figueroa/tinkerbin/internal/fritzing"
 	"github.com/joshua-figueroa/tinkerbin/internal/ideas"
+	"github.com/joshua-figueroa/tinkerbin/internal/partdownload"
 )
 
 const (
@@ -52,6 +54,11 @@ type Status struct {
 	WebResearch bool `json:"web_research"`
 }
 
+// Downloader fetches a published part file from the web.
+type Downloader interface {
+	Download(ctx context.Context, pageURL, fileURL, partName string) (partdownload.File, error)
+}
+
 type Input struct {
 	Name             string
 	Manufacturer     string
@@ -59,6 +66,8 @@ type Input struct {
 	SourceNotes      string
 	ExpectedProvider string
 	Photo            ideas.ImageInput
+	// IgnoreExisting has the AI draw the part even if someone has published one.
+	IgnoreExisting bool
 }
 
 // Drawing is a proposed part. SVG and Archive are base64 in the JSON.
@@ -73,14 +82,23 @@ type Drawing struct {
 	Archive  []byte         `json:"archive"`
 }
 
+// The values of Candidate.Kind.
+const (
+	KindPublished = "published"
+	KindDrawn     = "drawn"
+)
+
 type Candidate struct {
+	// Kind says whether this is a part someone published or the AI's own drawing.
+	Kind string `json:"kind"`
 	Drawing
 	// SizeConfirmed is false when the size is the AI's estimate.
 	SizeConfirmed bool `json:"size_confirmed"`
 	// Unconfirmed lists what the user should check against the real part.
 	Unconfirmed []string `json:"unconfirmed"`
 	Sources     []Source `json:"sources"`
-	// ExistingPart is a Fritzing part someone has already published for this hardware, if found.
+	// ExistingPart is where a published part came from or, for the AI's own drawing, a published
+	// part that could not be downloaded.
 	ExistingPart *Source `json:"existing_part,omitempty"`
 	SourceNotes  string  `json:"source_notes"`
 }
@@ -90,9 +108,21 @@ type Source struct {
 	URL   string `json:"url"`
 }
 
-type drafter struct{ generator Generator }
+// ExistingPart is what the AI says about a published part.
+type ExistingPart struct {
+	Title   string `json:"title"`
+	URL     string `json:"url"`
+	FileURL string `json:"file_url"`
+}
 
-func New(generator Generator) Drafter { return drafter{generator: generator} }
+type drafter struct {
+	generator  Generator
+	downloader Downloader
+}
+
+func New(generator Generator, downloader Downloader) Drafter {
+	return drafter{generator: generator, downloader: downloader}
+}
 
 func (service drafter) Status(ctx context.Context) (Status, error) {
 	status, err := service.generator.Status(ctx)
@@ -132,10 +162,7 @@ func (service drafter) Generate(ctx context.Context, input Input) (Candidate, er
 		images = []ideas.ImageInput{input.Photo}
 	}
 
-	providerContext, cancel := context.WithTimeout(ctx, draftTimeout)
-	defer cancel()
-	response, err := service.generator.Generate(providerContext, ideas.StructuredRequest{
-		Instructions:     instructions(status.WebResearch),
+	request := ideas.StructuredRequest{
 		Data:             string(data),
 		Images:           images,
 		SchemaName:       "component_breadboard_drawing",
@@ -143,15 +170,71 @@ func (service drafter) Generate(ctx context.Context, input Input) (Candidate, er
 		OutputTokens:     draftOutputTokens,
 		ExpectedProvider: status.Provider,
 		WebResearch:      status.WebResearch,
-	})
+	}
+	var published ExistingPart
+	if status.WebResearch && !input.IgnoreExisting {
+		output, err := service.ask(ctx, request, findOrDraw)
+		if err != nil {
+			return Candidate{}, err
+		}
+		published = cleanExisting(output.ExistingPart)
+		if published.URL == "" {
+			return buildCandidate(input, output, published)
+		}
+		candidate, err := service.downloadExisting(ctx, input, output, published)
+		if err == nil {
+			return candidate, nil
+		}
+		if ctx.Err() != nil {
+			return Candidate{}, ctx.Err()
+		}
+		slog.WarnContext(ctx, "published Fritzing part could not be used, drawing it instead", "error", err)
+	}
+	way := researchAndDraw
+	if !status.WebResearch {
+		way = drawOffline
+	}
+	output, err := service.ask(ctx, request, way)
 	if err != nil {
 		return Candidate{}, err
 	}
-	output, err := readOutput(response)
+	return buildCandidate(input, output, published)
+}
+
+func (service drafter) ask(ctx context.Context, request ideas.StructuredRequest, way approach) (draftOutput, error) {
+	ctx, cancel := context.WithTimeout(ctx, draftTimeout)
+	defer cancel()
+	request.Instructions = instructions(way)
+	response, err := service.generator.Generate(ctx, request)
+	if err != nil {
+		return draftOutput{}, err
+	}
+	return readOutput(response, way == findOrDraw)
+}
+
+func (service drafter) downloadExisting(ctx context.Context, input Input, output draftOutput, published ExistingPart) (Candidate, error) {
+	file, err := service.downloader.Download(ctx, published.URL, published.FileURL, strings.Join([]string{input.Manufacturer, input.Name, input.PartNumber}, " "))
 	if err != nil {
 		return Candidate{}, err
 	}
-	return buildCandidate(input, output)
+	drawing, err := readProposal(file.Contents)
+	if err != nil {
+		return Candidate{}, err
+	}
+	if drawing.Title == "" {
+		drawing.Title = input.Name
+	}
+	candidate := Candidate{
+		Kind: KindPublished, Drawing: drawing, SizeConfirmed: true,
+		Unconfirmed: cleanFindings(output.Unconfirmed), Sources: []Source{},
+		ExistingPart: &Source{Title: published.Title, URL: published.URL},
+	}
+	origin := "Fritzing part from " + published.Title + ": " + published.URL
+	if file.URL != published.URL {
+		origin += "\nFile: " + file.URL
+	}
+	candidate.SourceNotes = storedNotes(strings.TrimSpace(input.SourceNotes+"\n\n"+origin), candidate)
+	return candidate, nil
 }
 
 func normalize(input Input) Input {
@@ -176,14 +259,14 @@ func (input Input) validate() error {
 }
 
 type draftOutput struct {
-	WidthMM       float64    `json:"width_mm"`
-	HeightMM      float64    `json:"height_mm"`
-	SizeConfirmed bool       `json:"size_confirmed"`
-	Artwork       string     `json:"artwork"`
-	Pins          []draftPin `json:"pins"`
-	Unconfirmed   []string   `json:"unconfirmed"`
-	Sources       []Source   `json:"sources"`
-	ExistingPart  Source     `json:"existing_part"`
+	WidthMM       float64      `json:"width_mm"`
+	HeightMM      float64      `json:"height_mm"`
+	SizeConfirmed bool         `json:"size_confirmed"`
+	Artwork       string       `json:"artwork"`
+	Pins          []draftPin   `json:"pins"`
+	Unconfirmed   []string     `json:"unconfirmed"`
+	Sources       []Source     `json:"sources"`
+	ExistingPart  ExistingPart `json:"existing_part"`
 }
 
 type draftPin struct {
@@ -192,12 +275,16 @@ type draftPin struct {
 	Y    float64 `json:"y"`
 }
 
-func readOutput(response string) (draftOutput, error) {
+func readOutput(response string, mayBePublished bool) (draftOutput, error) {
 	var output *draftOutput
 	decoder := json.NewDecoder(strings.NewReader(response))
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(&output) != nil || output == nil || decoder.Decode(&struct{}{}) != io.EOF {
 		return draftOutput{}, ErrUnusableDraft
+	}
+	if mayBePublished && cleanExisting(output.ExistingPart).URL != "" {
+		// Nothing is drawn when a published part was found.
+		return *output, nil
 	}
 	if len(output.Pins) == 0 {
 		return draftOutput{}, ErrNoPins
@@ -218,7 +305,7 @@ func validSide(millimetres float64) bool {
 	return millimetres >= minSideMM && millimetres <= maxSideMM
 }
 
-func buildCandidate(input Input, output draftOutput) (Candidate, error) {
+func buildCandidate(input Input, output draftOutput, unavailable ExistingPart) (Candidate, error) {
 	artwork, err := cleanArtwork(output.Artwork)
 	if err != nil {
 		return Candidate{}, err
@@ -232,11 +319,11 @@ func buildCandidate(input Input, output draftOutput) (Candidate, error) {
 		return Candidate{}, fmt.Errorf("%w: %v", ErrUnusableDraft, err)
 	}
 	candidate := Candidate{
-		Drawing: drawing, SizeConfirmed: output.SizeConfirmed,
+		Kind: KindDrawn, Drawing: drawing, SizeConfirmed: output.SizeConfirmed,
 		Unconfirmed: cleanFindings(output.Unconfirmed), Sources: cleanSources(output.Sources),
 	}
-	if existing := cleanSources([]Source{output.ExistingPart}); len(existing) == 1 {
-		candidate.ExistingPart = &existing[0]
+	if unavailable.URL != "" {
+		candidate.ExistingPart = &Source{Title: unavailable.Title, URL: unavailable.URL}
 	}
 	candidate.SourceNotes = storedNotes(input.SourceNotes, candidate)
 	return candidate, nil
@@ -281,6 +368,22 @@ func cleanSources(sources []Source) []Source {
 			title = link.Host
 		}
 		cleaned = append(cleaned, Source{Title: title, URL: link.String()})
+	}
+	return cleaned
+}
+
+func cleanExisting(part ExistingPart) ExistingPart {
+	page := cleanSources([]Source{{Title: part.Title, URL: part.URL}})
+	file := cleanSources([]Source{{URL: part.FileURL}})
+	if len(page) == 0 {
+		page = cleanSources([]Source{{Title: part.Title, URL: part.FileURL}})
+	}
+	if len(page) == 0 {
+		return ExistingPart{}
+	}
+	cleaned := ExistingPart{Title: page[0].Title, URL: page[0].URL}
+	if len(file) == 1 {
+		cleaned.FileURL = file[0].URL
 	}
 	return cleaned
 }

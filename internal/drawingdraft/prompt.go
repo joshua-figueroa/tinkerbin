@@ -2,13 +2,23 @@ package drawingdraft
 
 import "fmt"
 
-const researchInstructions = `Research the part first with web search and web fetch.
-1. Open any link in the notes. If a page will not load, search for the same product elsewhere.
-2. Look for a Fritzing part (.fzpz or .fzp) already published for this exact hardware: the Fritzing forum, GitHub, and the manufacturer. If you find one, put its page in existing_part. A part for a similar but different variant does not count.
-3. Find the pinout or wires and the physical size from a datasheet, the manufacturer, or a product listing. Watch for listings that give the packaging's size instead of the part's.
-Stop once you know enough to draw it. A simple, common part needs little research.`
+const findInstructions = `First look for a Fritzing part (.fzpz) already published for this hardware, with web search and web fetch. Open any link in the notes, then check the Fritzing forum, GitHub and the manufacturer.
+If one matches, use it and draw nothing:
+- Put its page in existing_part url, and the direct address of the .fzpz file in file_url if you saw it. Never make up an address; leave file_url empty instead.
+- Set width_mm and height_mm to 0 and leave artwork, pins and sources empty. Put any doubt about the match in unconfirmed.
+- It matches when it is for the same product, or for the same generic module with the same pins. One for a different variant, pin count or pin order does not match.
+Only when nothing matches, leave the existing_part fields empty and draw the part yourself, as follows.
 
-const offlineInstructions = `You cannot look anything up. Use the notes, the photo, and what you know about this kind of part. Leave sources empty and both existing_part fields empty.`
+` + factInstructions
+
+const drawOnlyInstructions = `Research the part with web search and web fetch, and draw it yourself even if a Fritzing part for it exists. Leave the existing_part fields empty. Open any link in the notes.
+
+` + factInstructions
+
+const factInstructions = `Find the pinout or wires and the physical size from a datasheet, the manufacturer, or a product listing. If a page will not load, search for the same product elsewhere. Watch for listings that give the packaging's size instead of the part's.
+Stop once you know enough. A simple, common part needs little research.`
+
+const offlineInstructions = `You cannot look anything up. Use the notes, the photo, and what you know about this kind of part. Leave sources and the existing_part fields empty.`
 
 const drawingInstructions = `You draw electronic components as they look from above on a wiring diagram, for someone who will wire the real part from your drawing.
 
@@ -36,11 +46,19 @@ Findings:
 - sources: only the pages you actually used, each with its title and URL.
 - existing_part: empty strings when there is none.`
 
-func instructions(webResearch bool) string {
-	if webResearch {
-		return fmt.Sprintf(drawingInstructions, researchInstructions)
-	}
-	return fmt.Sprintf(drawingInstructions, offlineInstructions)
+type approach int
+
+const (
+	// findOrDraw prefers a published part and draws only when there is none.
+	findOrDraw approach = iota
+	researchAndDraw
+	drawOffline
+)
+
+func instructions(way approach) string {
+	return fmt.Sprintf(drawingInstructions, map[approach]string{
+		findOrDraw: findInstructions, researchAndDraw: drawOnlyInstructions, drawOffline: offlineInstructions,
+	}[way])
 }
 
 func responseSchema() map[string]any {
@@ -59,6 +77,6 @@ func responseSchema() map[string]any {
 		"pins":           list(object(map[string]any{"name": text, "x": number, "y": number}, "name", "x", "y")),
 		"unconfirmed":    list(text),
 		"sources":        list(source),
-		"existing_part":  source,
+		"existing_part":  object(map[string]any{"title": text, "url": text, "file_url": text}, "title", "url", "file_url"),
 	}, "width_mm", "height_mm", "size_confirmed", "artwork", "pins", "unconfirmed", "sources", "existing_part")
 }

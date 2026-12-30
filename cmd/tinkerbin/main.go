@@ -20,6 +20,7 @@ import (
 	"github.com/joshua-figueroa/tinkerbin/internal/ideas"
 	"github.com/joshua-figueroa/tinkerbin/internal/inventory"
 	"github.com/joshua-figueroa/tinkerbin/internal/logging"
+	"github.com/joshua-figueroa/tinkerbin/internal/partdownload"
 	"github.com/joshua-figueroa/tinkerbin/internal/projects"
 	"github.com/joshua-figueroa/tinkerbin/internal/settings"
 	"github.com/joshua-figueroa/tinkerbin/internal/vision"
@@ -63,7 +64,7 @@ func run() error {
 	repository := inventory.NewPostgresRepository(pool)
 	settingsRepository := settings.NewPostgresRepository(pool)
 	drawingRepository := drawings.NewPostgresRepository(pool)
-	drawingDrafter := drawingdraft.New(ideas.NewStructuredGenerator(settingsRepository))
+	drawingDrafter := drawingdraft.New(ideas.NewStructuredGenerator(settingsRepository), partdownload.New())
 	projectDrafter, err := projects.NewDrafter(ideas.NewStructuredGenerator(settingsRepository), drawingRepository)
 	if err != nil {
 		return err
