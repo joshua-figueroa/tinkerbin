@@ -31,7 +31,7 @@ export function AIProviderForm({ settings }: { settings: AISettings }) {
   const defaultModel = selected?.default_model ?? ''
   const enteredModel = model.trim() || defaultModel
   const hasUnsavedChanges = provider !== settings.provider || apiKey.trim() !== '' || enteredModel !== modelInUse(settings, provider)
-  useUnsavedChangesWarning(hasUnsavedChanges)
+  const { leaveDialog } = useUnsavedChangesWarning(hasUnsavedChanges)
 
   function storeSettings(saved: Settings) {
     queryClient.setQueryData(['settings'], saved)
@@ -76,6 +76,7 @@ export function AIProviderForm({ settings }: { settings: AISettings }) {
 
   return (
     <form className="space-y-3.5" onSubmit={submit}>
+      {leaveDialog}
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="ai-provider">Provider</Label>
         <Select value={provider || off} onValueChange={changeProvider} disabled={busy}>

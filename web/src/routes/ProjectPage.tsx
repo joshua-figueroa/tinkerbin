@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Dialog } from 'radix-ui'
 import { ApiError, deleteProject, generateProjectDraft, getProject, getProjectDraftPreview, isProjectChanged, saveProjectCode, saveProjectDiagram, updateProject } from '@/api/client'
 import type { AIDraft, Project, ProjectDetailsInput, ProjectStatus } from '@/api/types'
+import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { PageTitle } from '@/components/PageTitle'
 import { LoadingStatus } from '@/components/LoadingStatus'
 import { ProjectCodePanel } from '@/components/project/ProjectCodePanel'
@@ -24,6 +25,8 @@ import { sameFolder, type CodeFolder } from '@/lib/codeFiles'
 import { difficultyLabels, errorMessage } from '@/lib/projectLabels'
 import { defaultProjectTab, isProjectTab } from '@/lib/projectTabs'
 import type { ProjectTab } from '@/lib/projectTabs'
+
+type DraftPart = 'wiring' | 'code' | 'both'
 
 interface ProjectPageProps {
   projectId: string
@@ -110,6 +113,7 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
   const [aiDraft, setAIDraft] = useState<AIDraft | null>(null)
   const [drafting, setDrafting] = useState(false)
   const [applyingDraft, setApplyingDraft] = useState(false)
+  const [draftPartToConfirm, setDraftPartToConfirm] = useState<{ part: DraftPart; replaces: string } | null>(null)
   const [draftError, setDraftError] = useState<unknown>(null)
   const [draftSaveNotice, setDraftSaveNotice] = useState('')
   const draftPreviewQuery = useQuery({
@@ -132,7 +136,7 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
   const savedDiagram = project.diagram ?? ''
   const diagramChanged = diagramDraft !== null && diagramDraft !== savedDiagram
   const codeChanged = codeDraft !== null && !sameFolder(codeDraft, savedCode)
-  const allowLeaving = useUnsavedChangesWarning(notesChanged || diagramChanged || codeChanged)
+  const { allowLeaving, leaveDialog } = useUnsavedChangesWarning(notesChanged || diagramChanged || codeChanged)
   const holdsParts = project.parts.some((part) => part.quantity_taken > 0)
 
   // The version that unsaved text is based on. The project itself can be refreshed in the
@@ -268,13 +272,22 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
     }
   }
 
-  async function useDraft(part: 'wiring' | 'code' | 'both') {
+  /** Asks first when using the draft would replace wiring or code that is already there. */
+  function requestUseDraft(part: DraftPart) {
+    if (!aiDraft || draftStale || applyingDraft || writing.current) return
+    const replacesWiring = part !== 'code' && (diagramChanged || savedDiagram !== '')
+    const replacesCode = part !== 'wiring' && (codeChanged || project.files.length > 0)
+    if (replacesWiring || replacesCode) {
+      setDraftPartToConfirm({ part, replaces: replacesWiring && replacesCode ? 'wiring and code' : replacesWiring ? 'wiring' : 'code' })
+      return
+    }
+    void applyDraft(part)
+  }
+
+  async function applyDraft(part: DraftPart) {
     if (!aiDraft || draftStale || applyingDraft || writing.current) return
     const useWiring = part === 'wiring' || part === 'both'
     const useCode = part === 'code' || part === 'both'
-    const replacesWiring = useWiring && (diagramChanged || savedDiagram !== '')
-    const replacesCode = useCode && (codeChanged || project.files.length > 0)
-    if ((replacesWiring || replacesCode) && !window.confirm('Replace the current wiring or code with this AI-generated draft?')) return
     setDraftError(null)
     setApplyingDraft(true)
     let version = aiDraft.version
@@ -411,13 +424,27 @@ function ProjectWorkspace({ project, onReload }: ProjectWorkspaceProps) {
               drawings={drawings}
               onRetryPreview={() => { setDraftError(null); void draftPreviewQuery.refetch() }}
               onDraft={() => void requestDraft()}
-              onUse={useDraft}
+              onUse={requestUseDraft}
               onDiscard={() => { setAIDraft(null); setDraftError(null) }}
             />
           </Dialog.Root>
           <DeleteProjectDialog projectTitle={project.title} holdsParts={holdsParts} deleting={deleting} onConfirm={(returnParts) => void remove(returnParts)} />
         </div>
       </div>
+      {leaveDialog}
+      <ConfirmDialog
+        open={draftPartToConfirm !== null}
+        title={`Replace the current ${draftPartToConfirm?.replaces ?? 'wiring and code'}?`}
+        description="The AI-generated draft is saved in its place. You can't undo this."
+        confirmLabel="Replace with the draft"
+        cancelLabel="Keep what is there"
+        onCancel={() => setDraftPartToConfirm(null)}
+        onConfirm={() => {
+          const confirmed = draftPartToConfirm
+          setDraftPartToConfirm(null)
+          if (confirmed) void applyDraft(confirmed.part)
+        }}
+      />
       {headerError && <p className="mt-3 text-[13px] text-destructive" role="alert">{headerError}</p>}
       {!draftOpen && draftSaveNotice && <p className="mt-3 text-[13px] text-destructive" role="alert">{draftSaveNotice}</p>}
 

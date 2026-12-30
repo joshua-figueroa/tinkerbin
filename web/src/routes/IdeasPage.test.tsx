@@ -67,7 +67,7 @@ describe('Project ideas', () => {
     requests.mockRejectedValueOnce(new Error('synthetic internal detail')).mockResolvedValueOnce(json(ready))
     renderWithProviders(<IdeasPage />)
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not check Ideas status')
-    fireEvent.click(screen.getByRole('button', { name: 'Retry status' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     expect(await screen.findByRole('button', { name: 'Generate ideas' })).toBeEnabled()
     expect(await screen.findByText(idea.title)).toBeInTheDocument()
     expect(submissions()).toHaveLength(0)
@@ -79,7 +79,7 @@ describe('Project ideas', () => {
     let resolveResponse: (response: Response) => void = () => undefined
     requests.mockImplementationOnce(() => new Promise((resolve) => { resolveResponse = resolve }))
     const button = await screen.findByRole('button', { name: 'Generate ideas' })
-    expect(screen.getByText('Anthropic Claude').closest('p')).toHaveTextContent(/part numbers/)
+    expect(screen.getByText('Anthropic Claude').closest('p')).toHaveTextContent(/part number/)
     expect(submissions()).toHaveLength(0)
     fireEvent.change(screen.getByLabelText('Mood (optional)'), { target: { value: '  garden  ' } })
     fireEvent.click(screen.getByRole('radio', { name: 'Allow up to 2 extra parts' }))
@@ -90,7 +90,7 @@ describe('Project ideas', () => {
     await waitFor(() => expect(submissions()).toHaveLength(1))
     expect(submissions()[0]?.[1]?.body).toBe(JSON.stringify({ mood: 'garden', max_extra_parts: 2 }))
     expect(await screen.findByRole('status')).toHaveTextContent('Generating ideas')
-    expect(screen.getByRole('button', { name: 'Generating ideas' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Generate ideas' })).toBeDisabled()
     const generated = {
       ...batch, inventory_limited: true,
       ideas: [{ ...idea, owned_parts: [{ ...idea.owned_parts[0], quantity: 1 }], purchases: [{ name: 'LED', quantity: 2 }] }],
@@ -151,7 +151,7 @@ describe('Project ideas', () => {
         ? json({ generations: [older] })
         : json({ generations: generated ? [latest, batch] : [batch], next_cursor: 'batch' }))
     visit()
-    fireEvent.click(await screen.findByRole('button', { name: 'Retry history' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Older' }))
     expect(await screen.findByText('Old idea')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Newer' }))
@@ -172,19 +172,23 @@ describe('Project ideas', () => {
   it('confirms deletion, allows retry and removes only the selected idea', async () => {
     const sibling = { ...idea, id: 'timer', title: 'Timer' }
     historyRead.mockResolvedValueOnce(json({ generations: [{ ...batch, ideas: [idea, sibling] }] }))
-    vi.stubGlobal('confirm', vi.fn().mockReturnValueOnce(false).mockReturnValue(true))
     visit()
     fireEvent.click(await screen.findByRole('button', { name: idea.title }))
     const remove = await screen.findByRole('button', { name: 'Delete idea' })
-    fireEvent.click(remove)
-    expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining(idea.title))
+    async function answer(button: string) {
+      fireEvent.click(remove)
+      const question = await screen.findByRole('alertdialog', { name: `Delete ${idea.title}?` })
+      fireEvent.click(within(question).getByRole('button', { name: button }))
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    }
+    await answer('Keep idea')
     expect(requests.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false)
     requests.mockRejectedValueOnce(new Error('offline'))
-    fireEvent.click(remove)
+    await answer('Delete idea')
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not delete idea')
     historyRead.mockResolvedValueOnce(json({ generations: [{ ...batch, ideas: [sibling] }] }))
     requests.mockResolvedValueOnce(new Response(null, { status: 204 }))
-    fireEvent.click(remove)
+    await answer('Delete idea')
     await waitFor(() => expect(screen.queryByText(idea.title)).not.toBeInTheDocument())
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.getByText('Timer')).toBeInTheDocument()

@@ -1,3 +1,4 @@
+import { PencilIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { cn } from 'cn'
 import { useNavigate } from '@tanstack/react-router'
@@ -94,11 +95,20 @@ export function ComponentPage({ componentId }: ComponentPageProps) {
   }
 
   if (componentQuery.isPending) return <LoadingStatus label="Loading component…" className="mt-6" />
-  if (componentQuery.error instanceof ApiError && componentQuery.error.status === 404) {
-    return <p className="mt-6">Component not found</p>
+  if (!componentQuery.data) {
+    const notFound = !componentQuery.error || (componentQuery.error instanceof ApiError && componentQuery.error.status === 404)
+    return (
+      <section>
+        <BackToComponentsLink />
+        {notFound ? <p className="mt-3">Component not found</p> : (
+          <div className="mt-3 rounded-md border border-border bg-card p-4">
+            <p role="alert">{componentQuery.error?.message}</p>
+            <Button variant="outline" className="mt-3" onClick={() => void componentQuery.refetch()}>Try again</Button>
+          </div>
+        )}
+      </section>
+    )
   }
-  if (componentQuery.error) return <p className="mt-6 text-destructive" role="alert">{componentQuery.error.message}</p>
-  if (!componentQuery.data) return <p className="mt-6">Component not found</p>
 
   const component = componentQuery.data
 
@@ -118,21 +128,33 @@ export function ComponentPage({ componentId }: ComponentPageProps) {
         </div>
         {editing ? (
           <div className="flex flex-wrap gap-2 max-sm:[&>button]:px-2.5">
-            <DeleteComponentDialog componentName={component.name} deleting={deleting} projects={projectsQuery.data ?? []} onConfirm={() => void remove()} />
-            <Button type="button" variant="outline" disabled={saving} onClick={() => { setDeleteError(''); setEditing(false) }}>Cancel</Button>
+            <Button type="button" variant="outline" disabled={saving} onClick={() => setEditing(false)}>Cancel</Button>
             <Button type="submit" form={editFormId} disabled={saving}>
               {saving ? <LoadingStatus label="Saving…" size="inline" instead="Save changes" /> : 'Save changes'}
             </Button>
           </div>
         ) : (
-          <Button ref={editButton} type="button" variant="outline" onClick={() => setEditing(true)}>Edit details</Button>
+          <div className="flex flex-wrap gap-2">
+            <DeleteComponentDialog componentName={component.name} deleting={deleting} projects={projectsQuery.data ?? []} onConfirm={() => void remove()} />
+            <Button
+              ref={editButton}
+              type="button"
+              variant="outline"
+              size="icon-lg"
+              className="size-[34px]"
+              aria-label="Edit details"
+              title="Edit details"
+              onClick={() => setEditing(true)}
+            >
+              <PencilIcon />
+            </Button>
+          </div>
         )}
       </header>
+      {deleteError && <p className="mb-3 text-[13px] text-destructive" role="alert">{deleteError}</p>}
       {editing && (
         <>
-          {deleteError && <p className="mb-3 text-[13px] text-destructive" role="alert">{deleteError}</p>}
           {categoriesQuery.isPending && <LoadingStatus label="Loading component categories…" className="mb-3 text-[13px]" />}
-          {projectsQuery.isPending && <LoadingStatus label="Checking project use…" className="mb-3 text-[13px]" />}
           {categoriesQuery.error && <p className="mb-3 text-destructive" role="alert">{categoriesQuery.error.message}</p>}
         </>
       )}

@@ -203,23 +203,28 @@ test('sets another main file from the row menu', async () => {
   expect(screen.getByRole('tab', { name: /^Code.*unsaved changes/ })).toBeInTheDocument()
 })
 
+async function answerDelete(question: string, button: string) {
+  const dialog = await screen.findByRole('alertdialog', { name: question })
+  await userEvent.click(within(dialog).getByRole('button', { name: button }))
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+}
+
 test('asks before deleting, names how much goes with a folder, and closes its tabs', async () => {
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
   await openCode(blink)
   await userEvent.click(row('motor.h'))
   await chooseFromMenu('src', 'Delete')
-  expect(confirm).toHaveBeenLastCalledWith('Delete src and its 2 files?')
+  await answerDelete('Delete src and its 2 files?', 'Keep it')
   expect(rowNames()).toContain('motor.h')
 
-  confirm.mockReturnValue(true)
   await userEvent.click(row(/^src/))
   await userEvent.keyboard('{Delete}')
+  await answerDelete('Delete src and its 2 files?', 'Delete')
   expect(rowNames()).toEqual(['blink.ino, main file', 'config.h'])
   expect(openFileTabs()).toEqual(['blink.ino'])
 
   await userEvent.click(row(/^blink\.ino/))
   await userEvent.keyboard('{Delete}')
-  expect(confirm).toHaveBeenLastCalledWith('Delete blink.ino?')
+  await answerDelete('Delete blink.ino?', 'Delete')
   expect(rowNames()).toEqual(['config.h, main file'])
 })
 
@@ -339,13 +344,12 @@ test('says the code was AI-generated while that is so', async () => {
 })
 
 test('deletes with Cmd+Backspace, which is the Delete key on a Mac keyboard', async () => {
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
   await openCode(blink)
   row('config.h').focus()
   await userEvent.keyboard('{Backspace}')
-  expect(confirm).not.toHaveBeenCalled()
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
   await userEvent.keyboard('{Meta>}{Backspace}{/Meta}')
-  expect(confirm).toHaveBeenCalledWith('Delete config.h?')
+  await answerDelete('Delete config.h?', 'Delete')
   expect(rowNames()).not.toContain('config.h')
 })
 

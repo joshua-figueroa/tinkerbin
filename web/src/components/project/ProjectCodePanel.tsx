@@ -1,5 +1,6 @@
 import { lazy, Suspense, useState } from 'react'
 import { ApiError } from '@/api/client'
+import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { LoadingStatus } from '@/components/LoadingStatus'
 import { AiDraftNote } from '@/components/project/AiDraftNote'
 import { CodeEditorTabs } from '@/components/project/CodeEditorTabs'
@@ -61,6 +62,7 @@ export function ProjectCodePanel({ folder, savedFolder, openPaths, activePath, h
   const [problems, setProblems] = useState<string[]>([])
   const [copyMessage, setCopyMessage] = useState('')
   const [justSaved, setJustSaved] = useState(false)
+  const [pathToDelete, setPathToDelete] = useState<string | null>(null)
 
   // Tabs outlive their files when a draft is discarded or a newer version loads, so they are checked here.
   const filePaths = new Set(folder.files.map((file) => file.path))
@@ -115,10 +117,9 @@ export function ProjectCodePanel({ folder, savedFolder, openPaths, activePath, h
     return null
   }
 
-  function remove(path: string) {
+  function deleteQuestion(path: string): string {
     const fileCount = folder.files.filter((file) => file.path.startsWith(`${path}/`)).length
-    const question = fileCount === 0 ? `Delete ${path}?` : `Delete ${path} and its ${fileCount} ${fileCount === 1 ? 'file' : 'files'}?`
-    if (window.confirm(question)) changeFolder(deletePath(folder, path))
+    return fileCount === 0 ? `Delete ${path}?` : `Delete ${path} and its ${fileCount} ${fileCount === 1 ? 'file' : 'files'}?`
   }
 
   async function save() {
@@ -161,7 +162,7 @@ export function ProjectCodePanel({ folder, savedFolder, openPaths, activePath, h
           onAddFile={addFileAt}
           onAddFolder={(path) => apply(addFolder(folder, path))}
           onMove={move}
-          onDelete={remove}
+          onDelete={setPathToDelete}
           onSetMain={(path) => { apply(setMainFile(folder, path)) }}
         />
         <div className="flex min-w-0 flex-col">
@@ -204,6 +205,19 @@ export function ProjectCodePanel({ folder, savedFolder, openPaths, activePath, h
           Download folder
         </Button>
       </div>
+      <ConfirmDialog
+        open={pathToDelete !== null}
+        title={pathToDelete === null ? '' : deleteQuestion(pathToDelete)}
+        description="It is gone from the project once you save the code. Until then, Discard changes brings it back."
+        confirmLabel="Delete"
+        cancelLabel="Keep it"
+        destructive
+        onCancel={() => setPathToDelete(null)}
+        onConfirm={() => {
+          if (pathToDelete !== null) changeFolder(deletePath(folder, pathToDelete))
+          setPathToDelete(null)
+        }}
+      />
       <p className="text-[13px] text-muted-foreground" role="status">
         {copyMessage || (hasUnsavedChanges ? 'Unsaved changes' : justSaved ? 'Code saved' : '')}
       </p>

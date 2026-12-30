@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 import { createAppRouter } from '@/router'
@@ -57,17 +57,21 @@ test('keeps the chosen tab in the address, without adding a step to the history'
 })
 
 test('switches tabs without asking about unsaved changes, and still asks when leaving', async () => {
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
   const router = await openProject(`${projectPath}?tab=notes`)
 
   await userEvent.type(screen.getByRole('textbox'), 'Check the motor driver')
   await userEvent.click(tab(/^Code/))
   await waitFor(() => expect(tab(/^Code/)).toHaveAttribute('aria-selected', 'true'))
-  expect(confirm).not.toHaveBeenCalled()
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
 
   await userEvent.click(screen.getByRole('link', { name: 'Projects' }))
-  await waitFor(() => expect(confirm).toHaveBeenCalledOnce())
+  const question = await screen.findByRole('alertdialog', { name: 'Leave without saving?' })
+  await userEvent.click(within(question).getByRole('button', { name: 'Stay here' }))
   expect(router.state.location.pathname).toBe(projectPath)
+
+  await userEvent.click(screen.getByRole('link', { name: 'Projects' }))
+  await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Leave without saving' }))
+  await waitFor(() => expect(router.state.location.pathname).toBe('/projects'))
 })
 
 test('labels each tab with what it holds, counting unsaved edits', async () => {

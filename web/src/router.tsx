@@ -1,11 +1,10 @@
-import { createRootRoute, createRoute, createRouter, Link, Outlet, redirect, useNavigate, useRouterState } from '@tanstack/react-router'
+import { createRootRoute, createRoute, createRouter, Link, Outlet, redirect, useNavigate } from '@tanstack/react-router'
 import type { RouterHistory, SearchSchemaInput } from '@tanstack/react-router'
 import { useCallback, useEffect } from 'react'
-import tinkerbinLogo from './assets/tinkerbin-logo.png'
 import { isCategory } from './api/types'
 import type { Category } from './api/types'
 import { ThemeSwitcher } from './components/ThemeSwitcher'
-import { Button } from './components/ui/button'
+import { TinkerbinLogo } from './components/TinkerbinLogo'
 import { rememberComponentListSearch } from './lib/componentListReturn'
 import { defaultProjectTab, isProjectTab } from './lib/projectTabs'
 import type { ProjectTab } from './lib/projectTabs'
@@ -17,35 +16,51 @@ import { ProjectPage } from './routes/ProjectPage'
 import { ProjectsPage } from './routes/ProjectsPage'
 import { SettingsPage } from './routes/SettingsPage'
 
-const navClass = 'rounded-sm px-2.5 py-2 text-sm font-medium outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring aria-[current=page]:bg-muted aria-[current=page]:font-semibold'
+const navItems = [
+  { to: '/components', label: 'Components' },
+  { to: '/ideas', label: 'Ideas' },
+  { to: '/projects', label: 'Projects' },
+  { to: '/settings', label: 'Settings' },
+] as const
+
+const navClass = [
+  'group relative flex h-11 items-center px-3 text-sm font-medium text-muted-foreground outline-none sm:h-14',
+  'hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
+  'aria-[current=page]:font-semibold aria-[current=page]:text-foreground',
+  // The band that marks an open drawer on a project, laid along the header's bottom edge.
+  'after:absolute after:inset-x-3 after:bottom-0 after:h-[3px] after:rounded-t-[2px] after:bg-primary',
+  'after:scale-x-0 after:transition-transform after:duration-200 after:ease-out aria-[current=page]:after:scale-x-100',
+].join(' ')
 
 function RootLayout() {
-  const isInventory = useRouterState({ select: ({ location }) => location.pathname.startsWith('/components') })
   return (
     <div className="min-h-screen bg-background text-foreground">
-      <div className="mx-auto max-w-6xl px-4 pt-4 pb-20">
-        <header className="grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-2 border-b border-border pb-3.5 sm:grid-cols-[auto_1fr_auto]">
+      <header className="border-b border-border bg-card">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 px-4">
           <Link
-            className="col-start-1 row-start-1 w-fit rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:ring-[3px] focus-visible:ring-primary/20"
+            className="flex h-12 items-center rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:h-14"
             to="/components"
+            aria-label="Tinkerbin"
           >
-            <img alt="Tinkerbin" className="block h-auto w-36 sm:w-40 dark:brightness-0 dark:invert dark:opacity-90" src={tinkerbinLogo} />
+            <TinkerbinLogo />
           </Link>
-          <nav aria-label="Main navigation" className="col-span-2 row-start-2 flex flex-wrap gap-1 sm:col-span-1 sm:col-start-2 sm:row-start-1">
-            <Link className={navClass} to="/components">Components</Link>
-            <Link className={navClass} to="/ideas">Ideas</Link>
-            <Link className={navClass} to="/projects" activeOptions={{ exact: false }}>Projects</Link>
-            <Link className={navClass} to="/settings">Settings</Link>
+          <nav aria-label="Main navigation" className="order-last -mx-3 flex w-[calc(100%+1.5rem)] border-t border-row sm:order-none sm:mx-0 sm:w-auto sm:flex-1 sm:border-t-0">
+            {navItems.map((item) => (
+              <Link key={item.to} className={navClass} to={item.to}>
+                <span className="grid">
+                  <span className="col-start-1 row-start-1">{item.label}</span>
+                  {/* Holds the width of the bold label, so the links do not shift as the page changes. */}
+                  <span aria-hidden="true" className="invisible col-start-1 row-start-1 font-semibold">{item.label}</span>
+                </span>
+              </Link>
+            ))}
           </nav>
-          <div className="col-start-2 row-start-1 flex items-center gap-2 sm:col-start-3">
-            {isInventory && (
-              <Button asChild>
-                <Link to="/components/new">Add component</Link>
-              </Button>
-            )}
+          <div className="ml-auto flex items-center">
             <ThemeSwitcher />
           </div>
-        </header>
+        </div>
+      </header>
+      <div className="mx-auto max-w-6xl px-4 pb-20">
         <main>
           <Outlet />
         </main>

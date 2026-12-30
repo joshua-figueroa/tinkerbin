@@ -51,7 +51,7 @@ test('opens as something to read, with only the details that are filled in', asy
   expect(screen.getAllByRole('definition').map((definition) => definition.textContent)).toEqual(['5V', '4'])
   expect(screen.getByText('Needs a level shifter.')).toBeInTheDocument()
   expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: 'Delete component' })).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Delete component' })).toBeInTheDocument()
 })
 
 test('says so when there are no specifications or notes', async () => {
@@ -150,7 +150,7 @@ test('adds stock in a place chosen from the ones already in use', async () => {
 })
 
 test('does not delete when the dialog is dismissed', async () => {
-  await renderEditPage()
+  await renderPage()
   await userEvent.click(screen.getByRole('button', { name: 'Delete component' }))
   const dialog = await screen.findByRole('alertdialog', { name: 'Delete Ultrasonic distance sensor?' })
   expect(dialog).toHaveTextContent("This removes it from your inventory. You can't undo this.")
@@ -162,7 +162,7 @@ test('does not delete when the dialog is dismissed', async () => {
 })
 
 test('deletes after confirming', async () => {
-  await renderEditPage()
+  await renderPage()
   await userEvent.click(screen.getByRole('button', { name: 'Delete component' }))
   const dialog = await screen.findByRole('alertdialog')
 
@@ -174,7 +174,7 @@ test('deletes after confirming', async () => {
 
 test('shows the error when deleting fails', async () => {
   vi.mocked(deleteComponent).mockRejectedValue(new Error('boom'))
-  await renderEditPage()
+  await renderPage()
   await userEvent.click(screen.getByRole('button', { name: 'Delete component' }))
   const dialog = await screen.findByRole('alertdialog')
 
@@ -186,7 +186,7 @@ test('shows the error when deleting fails', async () => {
 
 test('says which projects list the component before deleting it', async () => {
   vi.mocked(listComponentProjects).mockResolvedValue([{ id: 'p1', title: 'Parking sensor', holds_parts: false }])
-  await renderEditPage()
+  await renderPage()
   await userEvent.click(screen.getByRole('button', { name: 'Delete component' }))
   const dialog = await screen.findByRole('alertdialog')
   expect(dialog).toHaveTextContent('Parking sensor')
@@ -200,7 +200,7 @@ test('does not offer to delete a component while a project holds its parts', asy
     { id: 'p1', title: 'Parking sensor', holds_parts: true },
     { id: 'p2', title: 'Desk lamp', holds_parts: false },
   ])
-  await renderEditPage()
+  await renderPage()
   await userEvent.click(screen.getByRole('button', { name: 'Delete component' }))
   const dialog = await screen.findByRole('alertdialog')
   expect(dialog).toHaveTextContent('Parking sensor holds parts from this component')

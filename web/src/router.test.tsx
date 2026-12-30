@@ -4,17 +4,17 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import { createAppRouter } from './router'
 
-it('marks Ideas and Components active on their routes and keeps the header action on inventory routes', async () => {
+it('marks Ideas and Components active on their routes and keeps Add component out of the header', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ available: false, missing_setting: 'provider' }))))
   const router = createAppRouter(createMemoryHistory({ initialEntries: ['/ideas'] }))
   render(<QueryClientProvider client={new QueryClient()}><RouterProvider router={router} /></QueryClientProvider>)
-  expect(await screen.findByRole('heading', { name: 'Project ideas' })).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: 'Ideas' })).toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Ideas' })).toHaveAttribute('aria-current', 'page')
   expect(screen.queryByRole('link', { name: 'Add component' })).not.toBeInTheDocument()
   await router.navigate({ to: '/components/new' })
   expect(await screen.findByRole('heading', { name: /add component/i })).toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Components' })).toHaveAttribute('aria-current', 'page')
-  expect(screen.getByRole('link', { name: 'Add component' })).toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'Add component' })).not.toBeInTheDocument()
 })
 
 it('marks Projects active on the list and on a project', async () => {

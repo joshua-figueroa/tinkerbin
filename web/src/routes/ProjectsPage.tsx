@@ -3,12 +3,14 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { ApiError, createProject, listProjects } from '@/api/client'
-import type { ProjectSummary } from '@/api/types'
+import { projectStatusValues } from '@/api/types'
+import type { ProjectStatus, ProjectSummary } from '@/api/types'
 import { PageTitle } from '@/components/PageTitle'
 import { fadeIn } from '@/lib/motion'
 import { LoadingStatus } from '@/components/LoadingStatus'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { cn } from '@/lib/utils'
 import { difficultyLabels, errorMessage, statusLabels } from '@/lib/projectLabels'
 
 const panelClass = 'rounded-md border border-border bg-card p-4 sm:p-5'
@@ -35,9 +37,15 @@ export function ProjectsPage() {
         </div>
       )}
       {projectsQuery.data && projectsQuery.data.length > 0 && (
-        <ul className="overflow-hidden rounded-md border border-border bg-card">
-          {projectsQuery.data.map((project) => <ProjectRow key={project.id} project={project} />)}
-        </ul>
+        <div className="overflow-hidden rounded-md border border-border bg-card">
+          <div aria-hidden="true" className="flex h-[34px] items-center justify-between border-b border-row bg-header px-4 text-[12.5px] font-medium text-muted-foreground">
+            <span>Project</span>
+            <span>Status</span>
+          </div>
+          <ul>
+            {projectsQuery.data.map((project) => <ProjectRow key={project.id} project={project} />)}
+          </ul>
+        </div>
       )}
     </section>
   )
@@ -45,10 +53,11 @@ export function ProjectsPage() {
 
 function ProjectRow({ project }: { project: ProjectSummary }) {
   return (
-    <li className={`flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-row px-4 py-3.5 last:border-b-0 ${fadeIn}`}>
+    // `relative` makes the row the box that the title link's overlay stretches across.
+    <li className={`relative flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-b border-row px-4 py-3 last:border-b-0 hover:bg-muted/60 ${fadeIn}`}>
       <div className="min-w-0">
         <Link
-          className="rounded-sm text-[15px] font-semibold wrap-break-word underline-offset-4 outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          className="font-semibold wrap-break-word outline-none after:absolute after:inset-0 focus-visible:after:rounded-[3px] focus-visible:after:border focus-visible:after:border-primary focus-visible:after:ring-[3px] focus-visible:after:ring-primary/20 focus-visible:after:ring-inset"
           to="/projects/$projectId"
           params={{ projectId: project.id }}
         >
@@ -59,11 +68,33 @@ function ProjectRow({ project }: { project: ProjectSummary }) {
           {project.holds_parts && <span className="font-semibold text-primary"> · Holding parts</span>}
         </p>
       </div>
-      <p className="text-[13px] text-muted-foreground">
+      <p className="flex items-center gap-2 text-[13px] text-muted-foreground">
+        {project.difficulty && <span>{difficultyLabels[project.difficulty]} ·</span>}
+        <StatusPads status={project.status} />
         <span className="font-semibold text-foreground">{statusLabels[project.status]}</span>
-        {project.difficulty && <> · {difficultyLabels[project.difficulty]}</>}
       </p>
     </li>
+  )
+}
+
+/** The project page's status track at the size of a row. Decorative: the status is written beside it. */
+function StatusPads({ status }: { status: ProjectStatus }) {
+  const current = projectStatusValues.indexOf(status)
+  return (
+    <span aria-hidden="true" className="flex items-center">
+      {projectStatusValues.map((value, step) => (
+        <span key={value} className="flex items-center">
+          {step > 0 && <span className={cn('h-0.5 w-2.5', step <= current ? 'bg-primary' : 'bg-muted-foreground/35')} />}
+          <span
+            className={cn(
+              'block size-2.5 rounded-full border-2',
+              step < current || (step === current && step === projectStatusValues.length - 1) ? 'border-primary bg-primary'
+                : step === current ? 'border-primary' : 'border-muted-foreground/50',
+            )}
+          />
+        </span>
+      ))}
+    </span>
   )
 }
 
@@ -93,7 +124,7 @@ function NewProjectForm() {
   }
 
   return (
-    <form className="flex flex-wrap items-start gap-2" onSubmit={submit}>
+    <form className="flex flex-wrap items-start gap-2 rounded-md border border-border bg-card p-3" onSubmit={submit}>
       <div className="min-w-0 flex-[1_1_16rem]">
         <label className="sr-only" htmlFor="new-project-title">New project title</label>
         <Input

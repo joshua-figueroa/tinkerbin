@@ -23,14 +23,14 @@ export function SettingsPage() {
       {settings.data && (
         <>
           <section aria-labelledby="settings-ai" className={panelClass}>
-            <h2 id="settings-ai" className="text-lg font-semibold">AI provider</h2>
+            <h2 id="settings-ai" className="font-semibold">AI provider</h2>
             <p className="mt-1 mb-4 text-sm text-muted-foreground">
-              Used for project ideas. Requests go from your Tinkerbin server straight to the provider you choose.
+              Used for project ideas and for drafting a project's wiring and code. Requests go from your Tinkerbin server straight to the provider you choose.
             </p>
             <AIProviderForm settings={settings.data.ai} />
           </section>
           <section aria-labelledby="settings-about" className={panelClass}>
-            <h2 id="settings-about" className="text-lg font-semibold">About</h2>
+            <h2 id="settings-about" className="font-semibold">About</h2>
             <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 text-sm">
               <dt className="text-muted-foreground">Version</dt>
               <dd className="font-mono">{settings.data.about.version}</dd>

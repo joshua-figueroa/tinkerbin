@@ -15,6 +15,11 @@ interface ProjectNotesPanelProps {
 
 const maxNotesLength = 20000
 
+function wordCount(notes: string): string {
+  const words = notes.match(/\S+/g)?.length ?? 0
+  return words === 0 ? 'Empty' : `${words} ${words === 1 ? 'word' : 'words'}`
+}
+
 /** Plain text notes. The page owns the draft so it survives switching tabs. */
 export function ProjectNotesPanel({ value, hasUnsavedChanges, disabled, onChange, onSave }: ProjectNotesPanelProps) {
   const [error, setError] = useState('')
@@ -33,10 +38,15 @@ export function ProjectNotesPanel({ value, hasUnsavedChanges, disabled, onChange
 
   return (
     <div className="space-y-2.5">
-      <Label htmlFor="project-notes">Notes</Label>
-      <Textarea
-        id="project-notes"
-        className="min-h-64 text-[14px] leading-relaxed"
+      <div>
+        {/* The header sits flush on the text box, like the Diagram header on the wiring panel. */}
+        <div className="flex min-h-11 items-center rounded-t-md border border-b-0 border-border bg-header px-3 py-1.5">
+          <Label htmlFor="project-notes" className="text-[13px] font-semibold text-muted-foreground">Notes</Label>
+          <span className="ml-2.5 font-mono text-[12px] tracking-[-0.01em] text-muted-foreground">{wordCount(value)}</span>
+        </div>
+        <Textarea
+          id="project-notes"
+          className="min-h-64 rounded-t-none bg-card text-[14px] leading-relaxed"
         maxLength={maxNotesLength}
         value={value}
         placeholder="Pin choices, things to try, what went wrong…"
@@ -44,7 +54,8 @@ export function ProjectNotesPanel({ value, hasUnsavedChanges, disabled, onChange
           setJustSaved(false)
           onChange(event.currentTarget.value)
         }}
-      />
+        />
+      </div>
       {error && <p className="text-[13px] text-destructive" role="alert">{error}</p>}
       <div className="flex flex-wrap items-center gap-3">
         <Button type="button" disabled={disabled || !hasUnsavedChanges} onClick={() => void save()}>Save notes</Button>

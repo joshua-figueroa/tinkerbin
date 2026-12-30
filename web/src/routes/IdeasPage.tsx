@@ -6,6 +6,7 @@ import type { FormEvent } from 'react'
 import { ApiError, createProject, deleteIdea, generateIdeas, getIdeaHistory, getIdeasStatus } from '@/api/client'
 import type { AIProvider, IdeaHistoryPage, IdeasInput, ProjectIdea, StoredIdea } from '@/api/types'
 import { CategoryBand } from '@/components/CategoryBand'
+import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { PageTitle } from '@/components/PageTitle'
 import { appear, dialogMotion, overlayMotion } from '@/lib/motion'
 import { LoadingStatus } from '@/components/LoadingStatus'
@@ -21,6 +22,8 @@ const allowances = [
 ] as const
 
 const panelClass = 'rounded-md border border-border bg-card p-4 sm:p-5'
+
+const generatedAt = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
 export function IdeasPage() {
   const queryClient = useQueryClient()
@@ -54,13 +57,13 @@ export function IdeasPage() {
   })
 
   return (
-    <div className="space-y-8 pt-8">
-      <PageTitle>Project ideas</PageTitle>
+    <div className="space-y-6 pt-8">
+      <PageTitle>Ideas</PageTitle>
       {status.isPending && <LoadingStatus label="Checking Ideas status…" />}
       {status.isError && (
         <div className={panelClass}>
           <p role="alert">Could not check Ideas status.</p>
-          <Button variant="outline" className="mt-3" onClick={() => void status.refetch()}>Retry status</Button>
+          <Button variant="outline" className="mt-3" onClick={() => void status.refetch()}>Try again</Button>
         </div>
       )}
       {status.isSuccess && !status.data.available && (
@@ -84,12 +87,12 @@ export function IdeasPage() {
         )
       )}
       <section aria-labelledby="idea-history" className="space-y-6">
-        <h2 id="idea-history" className="text-lg font-semibold">Idea History</h2>
+        <h2 id="idea-history" className="font-semibold">Idea history</h2>
         {history.isPending && <LoadingStatus label="Loading idea history…" />}
         {history.isError && (
           <div className={panelClass}>
             <p role="alert">Could not load idea history.</p>
-            <Button variant="outline" className="mt-3" onClick={() => void history.refetch()}>Retry history</Button>
+            <Button variant="outline" className="mt-3" onClick={() => void history.refetch()}>Try again</Button>
           </div>
         )}
         {!before && history.isSuccess && history.data.generations.length === 0 && (
@@ -97,8 +100,8 @@ export function IdeasPage() {
         )}
         {history.data?.generations.map((batch) => (
           <div key={batch.id} className="space-y-3">
-            <time dateTime={batch.created_at} className="block text-sm font-medium">
-              {new Date(batch.created_at).toLocaleString()}
+            <time dateTime={batch.created_at} className="block font-mono text-[12.5px] tracking-[-0.01em] text-muted-foreground">
+              {generatedAt.format(new Date(batch.created_at))}
             </time>
             {batch.inventory_limited && (
               <p className="text-sm text-muted-foreground">Some in-stock components were omitted. Generation uses up to 80 components within 24 KiB of inventory data.</p>
@@ -125,6 +128,8 @@ function IdeasGenerator({ provider, onGenerated }: { provider: AIProvider; onGen
   const [mood, setMood] = useState('')
   const [allowance, setAllowance] = useState<IdeasInput['max_extra_parts']>(0)
   const request = useRef<AbortController | null>(null)
+  // The button keeps its label while a request runs: the resistor below says what is waiting.
+  const [generatedBefore, setGeneratedBefore] = useState(false)
   const generation = useMutation({
     mutationFn: ({ input, signal }: { input: IdeasInput; signal: AbortSignal }) => generateIdeas(input, signal),
     retry: false,
@@ -145,14 +150,14 @@ function IdeasGenerator({ provider, onGenerated }: { provider: AIProvider; onGen
     generation.mutate({
       input: { mood: trimmedMood || undefined, max_extra_parts: allowance },
       signal: controller.signal,
-    }, { onSettled: () => { request.current = null } })
+    }, { onSettled: () => { request.current = null; setGeneratedBefore(true) } })
   }
 
   return (
     <>
       <form className={`space-y-5 ${panelClass}`} onSubmit={submit}>
         <p className="text-sm text-muted-foreground">
-          Generation sends your mood, purchase allowance, and up to 80 in-stock component names, categories, part numbers and quantities to <strong>{aiProviderNames[provider]}</strong>, with temporary references and a 24 KiB inventory limit.
+          Generating sends your mood, the purchase allowance and up to 80 in-stock components (name, category, part number and quantity) to <strong>{aiProviderNames[provider]}</strong>.
         </p>
         <div className="space-y-1.5">
           <Label htmlFor="ideas-mood">Mood (optional)</Label>
@@ -170,7 +175,7 @@ function IdeasGenerator({ provider, onGenerated }: { provider: AIProvider; onGen
           <legend className="text-sm font-medium">Purchase allowance</legend>
           <div className="flex flex-col flex-wrap gap-2 sm:flex-row">
             {allowances.map(({ value, label }) => (
-              <label key={value} className="flex min-h-10 cursor-pointer items-center gap-2 rounded-md border border-border px-3 text-sm has-checked:border-primary has-checked:bg-muted">
+              <label key={value} className="flex min-h-9 cursor-pointer items-center gap-2 rounded-md border border-border px-3 text-sm has-checked:border-primary has-checked:bg-muted has-checked:font-semibold">
                 <input
                   className="accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                   type="radio"
@@ -185,7 +190,7 @@ function IdeasGenerator({ provider, onGenerated }: { provider: AIProvider; onGen
           </div>
         </fieldset>
         <Button type="submit" disabled={moodTooLong || generation.isPending}>
-          {generation.isPending ? 'Generating ideas' : generation.isIdle ? 'Generate ideas' : 'Generate again'}
+          {generatedBefore ? 'Generate again' : 'Generate ideas'}
         </Button>
       </form>
       {generation.isPending && (
@@ -221,6 +226,7 @@ function IdeaCard({ generationId, idea }: { generationId: string; idea: StoredId
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [saveError, setSaveError] = useState('')
+  const [confirmingDelete, setConfirmingDelete] = useState(false)
   // A ref, because two clicks in the same tick both see the mutation as idle.
   const busy = useRef(false)
   const removal = useMutation({
@@ -276,27 +282,33 @@ function IdeaCard({ generationId, idea }: { generationId: string; idea: StoredId
     // Saving and deleting finish by taking this card away, so the popup stays put until they do.
     <Dialog.Root open={open} onOpenChange={(next) => { if (!working) setOpen(next) }}>
       {/* `relative` makes the card the box that the title button's overlay stretches across. */}
-      <article className={`relative min-w-0 wrap-break-word hover:border-primary/60 hover:bg-muted/60 ${appear} ${panelClass}`}>
-        <h3 className="text-base leading-tight font-semibold">
-          <Dialog.Trigger asChild>
-            <button
-              type="button"
-              className="cursor-pointer text-left outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:border focus-visible:after:border-primary focus-visible:after:ring-[3px] focus-visible:after:ring-primary/20"
-            >
-              {idea.title}
-            </button>
-          </Dialog.Trigger>
-        </h3>
-        <p className="mt-1 text-sm text-muted-foreground">{difficultyLabel(idea)}</p>
-        <p className="mt-2 line-clamp-2 text-sm">{idea.description}</p>
-        <p className="mt-3 font-mono text-[12.5px] tracking-[-0.01em] text-muted-foreground">{partsSummary(idea)}</p>
+      <article className={`relative flex min-w-0 overflow-hidden rounded-md border border-border bg-card wrap-break-word hover:border-primary/60 hover:bg-muted/60 ${appear}`}>
+        {/* The categories of the parts it uses, side by side like the bands on a resistor. */}
+        <span aria-hidden="true" className="flex flex-none">
+          {ownedCategories(idea).map((category) => <CategoryBand key={category} category={category} />)}
+        </span>
+        <div className="min-w-0 p-4">
+          <h3 className="text-[15px] leading-tight font-semibold">
+            <Dialog.Trigger asChild>
+              <button
+                type="button"
+                className="cursor-pointer text-left outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:border focus-visible:after:border-primary focus-visible:after:ring-[3px] focus-visible:after:ring-primary/20"
+              >
+                {idea.title}
+              </button>
+            </Dialog.Trigger>
+          </h3>
+          <p className="mt-1 text-sm text-muted-foreground">{difficultyLabel(idea)}</p>
+          <p className="mt-2 line-clamp-2 text-sm">{idea.description}</p>
+          <p className="mt-3 font-mono text-[12.5px] tracking-[-0.01em] text-muted-foreground">{partsSummary(idea)}</p>
+        </div>
       </article>
       <Dialog.Portal>
         <Dialog.Overlay className={`fixed inset-0 z-50 bg-foreground/30 ${overlayMotion}`} />
         <Dialog.Content className={`fixed top-1/2 left-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 space-y-4 overflow-y-auto rounded-lg border border-border bg-card p-4 wrap-break-word text-card-foreground shadow-lg outline-none sm:p-5 ${dialogMotion}`}>
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <Dialog.Title className="text-lg leading-tight font-semibold">{idea.title}</Dialog.Title>
+              <Dialog.Title className="text-base leading-tight font-semibold">{idea.title}</Dialog.Title>
               <p className="mt-1 text-sm text-muted-foreground">{difficultyLabel(idea)}</p>
             </div>
             <Dialog.Close asChild>
@@ -350,12 +362,7 @@ function IdeaCard({ generationId, idea }: { generationId: string; idea: StoredId
                 variant="ghost"
                 className="text-destructive"
                 disabled={working}
-                onClick={() => {
-                  if (busy.current || !window.confirm(`Delete “${idea.title}” from idea history? This cannot be undone. Saved projects and inventory will stay unchanged.`)) return
-                  busy.current = true
-                  setSaveError('')
-                  removal.mutate()
-                }}
+                onClick={() => { if (!busy.current) setConfirmingDelete(true) }}
               >
                 {removal.isPending ? <LoadingStatus label="Deleting…" size="inline" instead="Delete idea" /> : 'Delete idea'}
               </Button>
@@ -365,6 +372,22 @@ function IdeaCard({ generationId, idea }: { generationId: string; idea: StoredId
             )}
             {saveError && <p role="alert" className="mt-2 text-sm text-destructive">{saveError}</p>}
           </div>
+          <ConfirmDialog
+            open={confirmingDelete}
+            title={`Delete ${idea.title}?`}
+            description="This removes it from your idea history. Saved projects and your inventory stay as they are. You can't undo this."
+            confirmLabel="Delete idea"
+            cancelLabel="Keep idea"
+            destructive
+            onCancel={() => setConfirmingDelete(false)}
+            onConfirm={() => {
+              setConfirmingDelete(false)
+              if (busy.current) return
+              busy.current = true
+              setSaveError('')
+              removal.mutate()
+            }}
+          />
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
@@ -373,6 +396,10 @@ function IdeaCard({ generationId, idea }: { generationId: string; idea: StoredId
 
 function difficultyLabel(idea: ProjectIdea): string {
   return idea.difficulty.charAt(0).toUpperCase() + idea.difficulty.slice(1)
+}
+
+function ownedCategories(idea: ProjectIdea): string[] {
+  return [...new Set(idea.owned_parts.map((part) => part.category))]
 }
 
 /** How many kinds of part an idea uses, such as "3 owned parts · 1 to buy". */

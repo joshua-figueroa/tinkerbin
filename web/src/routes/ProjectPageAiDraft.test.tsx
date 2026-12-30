@@ -62,14 +62,14 @@ test('says so when the project has no code to replace', async () => {
 })
 
 test('using the code saves every file as an AI draft, after asking about the files it replaces', async () => {
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
   const api = await openDraft(withThreeFiles)
   const saved = makeProject({ version: 4, code_from_ai_draft: true, files: draft.files.map((file) => ({ ...file, is_main: file.path === 'rover.ino' })) })
   api.on('PUT', `${projectUrl}/code`, json(saved))
   await userEvent.click(screen.getByRole('button', { name: 'Use code' }))
+  expect(api.calls('PUT', `${projectUrl}/code`)).toHaveLength(0)
+  await userEvent.click(within(await screen.findByRole('alertdialog', { name: 'Replace the current code?' })).getByRole('button', { name: 'Replace with the draft' }))
 
   await waitFor(() => expect(api.calls('PUT', `${projectUrl}/code`)).toHaveLength(1))
-  expect(confirm).toHaveBeenCalledOnce()
   expect(api.calls('PUT', `${projectUrl}/code`)[0].body).toEqual({ files: draft.files, main_path: 'rover.ino', from_ai_draft: true, version: 3 })
 
   await userEvent.click(await screen.findByRole('tab', { name: 'Code' }))

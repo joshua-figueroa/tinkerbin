@@ -83,7 +83,12 @@ export function ComponentListPage({
 
   return (
     <section>
-      <PageTitle className="mt-8">Components</PageTitle>
+      <div className="mt-8 flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+        <PageTitle>Components</PageTitle>
+        <Button asChild>
+          <Link to="/components/new">Add component</Link>
+        </Button>
+      </div>
       {/* The summary keeps its line while loading so the controls below do not jump. */}
       <div className="mt-1.5 mb-6 min-h-5">
         {shown && <InventorySummaryLine componentPage={shown} filtered={filtered} />}
@@ -151,11 +156,8 @@ function InventorySummaryLine({ componentPage, filtered }: { componentPage: Comp
 function EmptyBin() {
   return (
     <div className="rounded-lg border border-border bg-card px-4 py-6">
-      <h2 className="text-base font-bold font-stretch-[108%]">Your bin is empty</h2>
-      <p className="mt-1 text-muted-foreground">Add the parts you own and they'll show up here.</p>
-      <Button asChild className="mt-4">
-        <Link to="/components/new">Add component</Link>
-      </Button>
+      <h2 className="font-semibold">Your bin is empty</h2>
+      <p className="mt-1 text-muted-foreground">Add the parts you own with “Add component” and they'll show up here.</p>
     </div>
   )
 }
@@ -163,7 +165,7 @@ function EmptyBin() {
 function NoMatches({ onClearFilter }: { onClearFilter: () => void }) {
   return (
     <div className="rounded-lg border border-border bg-card px-4 py-6">
-      <h2 className="text-base font-bold font-stretch-[108%]">No components match</h2>
+      <h2 className="font-semibold">No components match</h2>
       <Button className="mt-4" type="button" variant="outline" onClick={onClearFilter}>Clear filter</Button>
     </div>
   )
