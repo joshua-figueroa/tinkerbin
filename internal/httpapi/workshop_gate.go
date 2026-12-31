@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -31,7 +32,7 @@ const (
 
 type Workspace struct {
 	Store            workshop.Store
-	Origin           string
+	Origins          []string
 	SourceURL        string
 	Proxy            netip.Prefix
 	FlyIngress       bool
@@ -44,22 +45,22 @@ type Workspace struct {
 	parses           chan struct{}
 }
 
-func NewWorkspace(store workshop.Store, origin, source string, proxy netip.Prefix, fileBytes int64, scratch string, exportTimeout time.Duration) (*Workspace, error) {
-	return NewWorkspaceWithFlyIngress(store, origin, source, proxy, fileBytes, scratch, exportTimeout, false)
+func NewWorkspace(store workshop.Store, origins []string, source string, proxy netip.Prefix, fileBytes int64, scratch string, exportTimeout time.Duration) (*Workspace, error) {
+	return NewWorkspaceWithFlyIngress(store, origins, source, proxy, fileBytes, scratch, exportTimeout, false)
 }
 
-func NewWorkspaceWithFlyIngress(store workshop.Store, origin, source string, proxy netip.Prefix, fileBytes int64, scratch string, exportTimeout time.Duration, flyIngress bool) (*Workspace, error) {
+func NewWorkspaceWithFlyIngress(store workshop.Store, origins []string, source string, proxy netip.Prefix, fileBytes int64, scratch string, exportTimeout time.Duration, flyIngress bool) (*Workspace, error) {
 	confirmations, err := workshop.NewConfirmations()
 	if err != nil {
 		return nil, err
 	}
-	if store.Hosted && (origin == "" || source == "" || (!proxy.IsValid() && !flyIngress)) {
-		return nil, errors.New("hosted serving requires the HTTPS origin and source URL, plus a trusted proxy or Fly ingress")
+	if store.Hosted && (len(origins) == 0 || source == "" || (!proxy.IsValid() && !flyIngress)) {
+		return nil, errors.New("hosted serving requires an HTTPS origin and source URL, plus a trusted proxy or Fly ingress")
 	}
 	if flyIngress && (!store.Hosted || proxy.IsValid()) {
 		return nil, errors.New("Fly ingress requires hosted serving without a fixed trusted proxy")
 	}
-	return &Workspace{Store: store, Origin: origin, SourceURL: source, Proxy: proxy, FlyIngress: flyIngress, FileBytes: fileBytes, ScratchDirectory: scratch,
+	return &Workspace{Store: store, Origins: origins, SourceURL: source, Proxy: proxy, FlyIngress: flyIngress, FileBytes: fileBytes, ScratchDirectory: scratch,
 		ExportTimeout: exportTimeout, confirmations: confirmations, exports: make(chan struct{}, 2), parses: make(chan struct{}, 2)}, nil
 }
 
@@ -218,7 +219,8 @@ func (app *Workspace) wrap(next http.Handler) http.Handler {
 				return
 			}
 			origin := r.Header.Get("Origin")
-			if (origin != "" && origin != app.Origin) || (!read && (origin != app.Origin || len(r.Header.Values("Origin")) != 1 || r.Header.Get(workshopClient) != "1")) {
+			known := slices.Contains(app.Origins, origin)
+			if (origin != "" && !known) || (!read && (!known || len(r.Header.Values("Origin")) != 1 || r.Header.Get(workshopClient) != "1")) {
 				writeError(w, http.StatusForbidden, "invalid_origin", "Use this action from the Tinkerbin website", nil)
 				return
 			}

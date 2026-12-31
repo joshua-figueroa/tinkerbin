@@ -10,7 +10,7 @@ primary_region = "sin"
   TINKERBIN_MODE = "hosted"
   TINKERBIN_FLY_INGRESS = "true"
   TINKERBIN_LISTEN_ADDR = "0.0.0.0:8080"
-  TINKERBIN_HOSTED_ORIGIN = "https://tinkerbin.fly.dev"
+  TINKERBIN_HOSTED_ORIGIN = "https://tinkerbin.fly.dev,https://tinkerbin.joshuafigueroa.dev"
   TINKERBIN_SOURCE_URL = "https://github.com/joshua-figueroa/tinkerbin/tree/main"
 
 [http_service]

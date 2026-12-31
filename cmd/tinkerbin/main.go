@@ -87,7 +87,7 @@ func run() error {
 		return err
 	}
 	workspace, err := httpapi.NewWorkspaceWithFlyIngress(workshop.Store{Pool: pool, Hosted: hosted, ReadOnly: cfg.ReadOnly},
-		cfg.Origin, cfg.SourceURL, cfg.Proxy, cfg.HTTPFileBytes, cfg.ScratchDirectory, cfg.ExportTimeout, cfg.FlyIngress)
+		cfg.Origins, cfg.SourceURL, cfg.Proxy, cfg.HTTPFileBytes, cfg.ScratchDirectory, cfg.ExportTimeout, cfg.FlyIngress)
 	if err != nil {
 		return err
 	}

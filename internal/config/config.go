@@ -15,7 +15,7 @@ import (
 type Config struct {
 	Mode              string
 	FlyIngress        bool
-	Origin            string
+	Origins           []string
 	SourceURL         string
 	Proxy             netip.Prefix
 	HTTPFileBytes     int64
@@ -78,13 +78,9 @@ func Load(getenv func(string) string) (Config, error) {
 		cfg.HTTPFileBytes = 16 << 20
 		cfg.ExportTimeout = 60 * time.Second
 		cfg.VisionAddress = ""
-		cfg.Origin = getenv("TINKERBIN_HOSTED_ORIGIN")
 		cfg.SourceURL = getenv("TINKERBIN_SOURCE_URL")
-		if cfg.Origin != "" {
-			origin, err := url.Parse(cfg.Origin)
-			if err != nil || origin.Scheme != "https" || origin.Hostname() == "" || origin.User != nil || origin.String() != "https://"+origin.Host {
-				return Config{}, fmt.Errorf("TINKERBIN_HOSTED_ORIGIN must be a canonical HTTPS origin")
-			}
+		if cfg.Origins, err = httpsOrigins(getenv("TINKERBIN_HOSTED_ORIGIN")); err != nil {
+			return Config{}, err
 		}
 		if cfg.SourceURL != "" {
 			source, err := url.Parse(cfg.SourceURL)
@@ -113,6 +109,22 @@ func Load(getenv func(string) string) (Config, error) {
 		}
 	}
 	return cfg, nil
+}
+
+func httpsOrigins(list string) ([]string, error) {
+	if list == "" {
+		return nil, nil
+	}
+	var origins []string
+	for value := range strings.SplitSeq(list, ",") {
+		value = strings.TrimSpace(value)
+		origin, err := url.Parse(value)
+		if err != nil || origin.Scheme != "https" || origin.Hostname() == "" || origin.User != nil || value != "https://"+origin.Host {
+			return nil, fmt.Errorf("TINKERBIN_HOSTED_ORIGIN must be one or more canonical HTTPS origins separated by commas")
+		}
+		origins = append(origins, value)
+	}
+	return origins, nil
 }
 
 func valueOrDefault(value, fallback string) string {

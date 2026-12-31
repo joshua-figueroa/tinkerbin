@@ -30,7 +30,7 @@ type workshopBrowser struct {
 
 func workshopTestRouter(t *testing.T, store workshop.Store) http.Handler {
 	t.Helper()
-	app, err := NewWorkspace(store, workshopTestOrigin, "https://source.example/tinkerbin",
+	app, err := NewWorkspace(store, []string{workshopTestOrigin}, "https://source.example/tinkerbin",
 		netip.MustParsePrefix("127.0.0.1/32"), workshop.HostedFileBytes, t.TempDir(), time.Second)
 	if err != nil {
 		t.Fatal(err)
