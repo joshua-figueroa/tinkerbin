@@ -348,7 +348,7 @@ func (app *Workspace) detached(w http.ResponseWriter, r *http.Request, next http
 			_, credentialError := credential.ActiveForRequest()
 			if len(r.Header.Values(aiKeyHeader)) != 1 || len(r.Header.Values(aiProviderHeader)) != 1 || len(r.Header.Values(aiModelHeader)) > 1 ||
 				credential.APIKey == "" || credential.Provider == "" || credentialError != nil {
-				writeError(w, 422, "invalid_ai_credential", "Choose a supported provider and enter a valid key and optional model", nil)
+				writeError(w, 422, "invalid_ai_credential", "Choose a supported provider and enter a valid key and one of its available models", nil)
 				return
 			}
 			id := meta.ID.String()

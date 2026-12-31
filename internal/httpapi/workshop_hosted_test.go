@@ -98,6 +98,9 @@ func TestHostedWorkshopTransferIsolatesSessionsAndConsumesFreshConfirmation(t *t
 		cookies[0].Name != sessionCookie || !cookies[0].Secure || !cookies[0].HttpOnly || cookies[0].Path != "/" {
 		t.Fatal("starting a trial did not return sample metadata and a secure session cookie")
 	}
+	if !strings.Contains(start.Body.String(), `"ai_providers":[{"id":"anthropic","models":["claude-haiku-5-5",`) {
+		t.Fatalf("hosted metadata has no model choices: %s", start.Body.String())
+	}
 	source := workshopBrowser{router: anonymous.router, scope: first.Scope(), cookie: cookies[0]}
 	created := decodeWorkshopResponse[inventory.Component](t,
 		source.request(t, http.MethodPost, "/api/components",

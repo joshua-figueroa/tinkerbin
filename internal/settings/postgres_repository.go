@@ -31,13 +31,15 @@ func (repository *PostgresRepository) GetAI(ctx context.Context) (AI, error) {
 	}
 	result := AI{Providers: make([]ProviderSettings, 0, len(supportedProviders))}
 	for _, supported := range supportedProviders {
-		row := saved[supported.id]
+		row := saved[supported.ID]
 		if row.IsSelected {
-			result.Provider = supported.id
+			result.Provider = supported.ID
 		}
-		result.Providers = append(result.Providers, ProviderSettings{
-			ID: supported.id, MaskedKey: maskKey(row.ApiKey), Model: row.Model, DefaultModel: supported.defaultModel,
-		})
+		provider := ProviderSettings{ProviderModels: supported, MaskedKey: maskKey(row.ApiKey)}
+		if offersModel(supported.ID, row.Model) {
+			provider.Model = row.Model
+		}
+		result.Providers = append(result.Providers, provider)
 	}
 	return result, nil
 }
@@ -103,9 +105,6 @@ func (repository *PostgresRepository) ActiveProvider(ctx context.Context) (Activ
 	if err != nil {
 		return ActiveProvider{}, fmt.Errorf("get selected AI provider: %w", err)
 	}
-	active := ActiveProvider{Provider: Provider(row.Provider), APIKey: row.ApiKey, Model: row.Model}
-	if active.Model == "" {
-		active.Model = defaultModel(active.Provider)
-	}
-	return active, nil
+	provider := Provider(row.Provider)
+	return ActiveProvider{Provider: provider, APIKey: row.ApiKey, Model: modelInUse(provider, row.Model)}, nil
 }

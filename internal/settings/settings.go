@@ -4,7 +4,7 @@ package settings
 import (
 	"context"
 	"errors"
-	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -18,17 +18,23 @@ const (
 
 const maxAPIKeyLength = 500
 
-var modelPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$`)
-var hostedModelPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)
+// ProviderModels lists the models that can be chosen for a provider.
+type ProviderModels struct {
+	ID Provider `json:"id"`
+	// Models runs from the lowest-cost model, which is the default, to the most capable.
+	Models []string `json:"models"`
+}
 
 // supportedProviders is in the order the settings page lists them.
-var supportedProviders = []struct {
-	id           Provider
-	defaultModel string
-}{
-	{ProviderAnthropic, "claude-sonnet-5-6"},
-	{ProviderOpenAI, "gpt-6.1-terra"},
-	{ProviderGemini, "gemini-4-neon"},
+var supportedProviders = []ProviderModels{
+	{ProviderAnthropic, []string{"claude-haiku-5-5", "claude-sonnet-5-6", "claude-opus-5-6", "claude-fable-5-2"}},
+	{ProviderOpenAI, []string{"gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.3-astra"}},
+	{ProviderGemini, []string{"gemini-3.5-flash-lite", "gemini-helium", "gemini-4-neon", "gemini-4-carbon"}},
+}
+
+// SupportedProviders returns the providers and models offered on the settings page.
+func SupportedProviders() []ProviderModels {
+	return supportedProviders
 }
 
 var ErrUnknownProvider = errors.New("unknown AI provider")
@@ -41,12 +47,11 @@ type AI struct {
 }
 
 type ProviderSettings struct {
-	ID Provider `json:"id"`
+	ProviderModels
 	// MaskedKey is empty when no key is saved.
 	MaskedKey string `json:"masked_key"`
 	// Model is empty when the default is used.
-	Model        string `json:"model"`
-	DefaultModel string `json:"default_model"`
+	Model string `json:"model"`
 }
 
 // ActiveProvider is what a provider request needs. It carries the key, so it stays in the server.
@@ -95,8 +100,8 @@ func (input AIInput) Validate() error {
 	if len(input.APIKey) > maxAPIKeyLength || !isPrintableWithoutSpaces(input.APIKey) {
 		fields["api_key"] = "must be at most 500 plain characters, with no spaces"
 	}
-	if input.Model != "" && !modelPattern.MatchString(input.Model) {
-		fields["model"] = "must be a model ID of at most 100 characters, with no spaces"
+	if isSupported(input.Provider) && input.Model != "" && !offersModel(input.Provider, input.Model) {
+		fields["model"] = "is not one of the provider's available models"
 	}
 	if len(fields) > 0 {
 		return &ValidationError{Fields: fields}
@@ -118,21 +123,30 @@ func maskKey(key string) string {
 }
 
 func isSupported(provider Provider) bool {
-	for _, supported := range supportedProviders {
-		if supported.id == provider {
-			return true
-		}
-	}
-	return false
+	return len(modelsFor(provider)) > 0
 }
 
-func defaultModel(provider Provider) string {
+func offersModel(provider Provider, model string) bool {
+	return slices.Contains(modelsFor(provider), model)
+}
+
+// modelInUse falls back to the default for a blank model, and for one saved
+// before it was dropped from the list.
+func modelInUse(provider Provider, saved string) string {
+	models := modelsFor(provider)
+	if len(models) == 0 || slices.Contains(models, saved) {
+		return saved
+	}
+	return models[0]
+}
+
+func modelsFor(provider Provider) []string {
 	for _, supported := range supportedProviders {
-		if supported.id == provider {
-			return supported.defaultModel
+		if supported.ID == provider {
+			return supported.Models
 		}
 	}
-	return ""
+	return nil
 }
 
 // The key is sent as an HTTP header, which only holds printable ASCII safely.
@@ -148,15 +162,5 @@ func (input AIInput) ActiveForRequest() (ActiveProvider, error) {
 	if input.Provider == "" || input.APIKey == "" {
 		return ActiveProvider{}, nil
 	}
-	model := input.Model
-	if input.Provider == ProviderGemini {
-		model = strings.TrimPrefix(model, "models/")
-	}
-	if input.Model != "" && !hostedModelPattern.MatchString(model) {
-		return ActiveProvider{}, &ValidationError{Fields: map[string]string{"model": "is not a supported hosted model ID"}}
-	}
-	if model == "" {
-		model = defaultModel(input.Provider)
-	}
-	return ActiveProvider{Provider: input.Provider, APIKey: input.APIKey, Model: model}, nil
+	return ActiveProvider{Provider: input.Provider, APIKey: input.APIKey, Model: modelInUse(input.Provider, input.Model)}, nil
 }

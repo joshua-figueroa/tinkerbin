@@ -70,13 +70,17 @@ export interface AISettings {
   providers: AIProviderSettings[]
 }
 
-export interface AIProviderSettings {
+export interface AIProviderModels {
   id: AIProvider
+  /** From the lowest-cost model, which is the default, to the most capable. */
+  models: string[]
+}
+
+export interface AIProviderSettings extends AIProviderModels {
   /** Such as `••••••••wxyz`. Empty when no key is saved. */
   masked_key: string
   /** Empty when the default model is used. */
   model: string
-  default_model: string
 }
 
 export interface Settings {

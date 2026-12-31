@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/joshua-figueroa/tinkerbin/internal/settings"
 	"github.com/joshua-figueroa/tinkerbin/internal/workshop"
 )
 
@@ -60,9 +61,19 @@ func setWorkshopHeaders(w http.ResponseWriter, meta workshop.Metadata) {
 	w.Header().Set("X-Tinkerbin-Revision", strconv.FormatInt(meta.Revision, 10))
 }
 
+// hostedMetadata carries the model choices, because hosted mode has no settings endpoint.
+type hostedMetadata struct {
+	workshop.Metadata
+	AIProviders []settings.ProviderModels `json:"ai_providers"`
+}
+
 func (app *Workspace) sendMetadata(w http.ResponseWriter, meta workshop.Metadata) {
 	meta.SourceURL = app.SourceURL
 	setWorkshopHeaders(w, meta)
+	if app.Store.Hosted {
+		writeJSON(w, http.StatusOK, hostedMetadata{Metadata: meta, AIProviders: settings.SupportedProviders()})
+		return
+	}
 	writeJSON(w, http.StatusOK, meta)
 }
 

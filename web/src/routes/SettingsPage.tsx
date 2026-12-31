@@ -26,7 +26,7 @@ export function SettingsPage() {
         <p className="mt-1 mb-4 text-sm text-muted-foreground">
           Used for project ideas and for drafting a project's wiring and code. Requests go through this Tinkerbin server to the provider you choose, which may charge you for them.
         </p>
-        <HostedAIForm />
+        <HostedAIForm providers={workshop.ai_providers ?? []} />
       </section>
       <WorkshopCopiesSection onOpen={openInventory} />
       {workshop.source_url && (

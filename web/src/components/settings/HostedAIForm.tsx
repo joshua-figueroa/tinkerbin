@@ -2,16 +2,15 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { setHostedAI, useHostedAI } from '@/api/workshopState'
-import type { AIProvider } from '@/api/types'
+import type { AIProvider, AIProviderModels } from '@/api/types'
+import { AIModelSelect } from '@/components/settings/AIModelSelect'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { aiProviderNames } from '@/lib/aiProviders'
+import { aiProviderNames, modelInUse, modelToSave } from '@/lib/aiProviders'
 
-const providers: AIProvider[] = ['anthropic', 'openai', 'gemini']
-
-type Field = 'provider' | 'key' | 'model'
+type Field = 'provider' | 'key'
 
 /** The end of the key, enough to tell which one it is without showing it. */
 function masked(key: string) {
@@ -19,16 +18,21 @@ function masked(key: string) {
 }
 
 /** The trial's AI settings. The key is kept in this tab's memory and never sent to be stored. */
-export function HostedAIForm() {
+export function HostedAIForm({ providers }: { providers: AIProviderModels[] }) {
   const configured = useHostedAI()
   const queryClient = useQueryClient()
   const [provider, setProvider] = useState(configured.provider)
-  const [model, setModel] = useState(configured.model)
+  const [model, setModel] = useState(savedModel(configured.provider))
   const [key, setKey] = useState('')
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<Field, string>>>({})
   const [message, setMessage] = useState('')
+  const selected = providers.find(({ id }) => id === provider)
   const keyInUse = provider !== '' && provider === configured.provider ? configured.key : ''
-  const hasChanges = provider !== configured.provider || key.trim() !== '' || model.trim() !== configured.model
+  const hasChanges = provider !== configured.provider || key.trim() !== '' || model !== savedModel(provider)
+
+  function savedModel(id: AIProvider | '') {
+    return modelInUse(providers.find((item) => item.id === id), id === configured.provider ? configured.model : '')
+  }
 
   function refresh() {
     void queryClient.invalidateQueries({ queryKey: ['ideas', 'status'] })
@@ -43,17 +47,14 @@ export function HostedAIForm() {
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const activeKey = key.trim() || keyInUse
-    const activeModel = model.trim()
-    const modelID = provider === 'gemini' ? activeModel.replace(/^models\//, '') : activeModel
     const problems: Partial<Record<Field, string>> = {}
     if (!provider) problems.provider = 'Choose a provider.'
     if (!activeKey) problems.key = 'Enter your API key.'
     else if (!/^[!-~]{1,500}$/.test(activeKey)) problems.key = 'This doesn’t look like an API key. Check for spaces or missing characters.'
-    if (activeModel && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(modelID)) problems.model = 'Use the model’s ID, such as the one in your provider’s documentation.'
     setFieldErrors(problems)
     setMessage('')
     if (!provider || Object.keys(problems).length > 0) return
-    setHostedAI({ provider, model: activeModel, key: activeKey })
+    setHostedAI({ provider, model: modelToSave(selected, model), key: activeKey })
     setKey('')
     setMessage('Key ready to use in this tab.')
     refresh()
@@ -72,19 +73,19 @@ export function HostedAIForm() {
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="hosted-ai-provider">Provider</Label>
         <Select value={provider} onValueChange={(value) => {
-          const choice = providers.find((item) => item === value)
+          const choice = providers.find(({ id }) => id === value)?.id
           if (!choice) return
           edited('provider')
           setProvider(choice)
           // A key typed for one provider must never be used for another.
           setKey('')
-          setModel(choice === configured.provider ? configured.model : '')
+          setModel(savedModel(choice))
         }}>
           <SelectTrigger id="hosted-ai-provider" className="w-full sm:w-56" aria-invalid={Boolean(fieldErrors.provider)}>
             <SelectValue placeholder="Choose a provider" />
           </SelectTrigger>
           <SelectContent position="popper" align="start">
-            {providers.map((id) => <SelectItem key={id} value={id}>{aiProviderNames[id]}</SelectItem>)}
+            {providers.map(({ id }) => <SelectItem key={id} value={id}>{aiProviderNames[id]}</SelectItem>)}
           </SelectContent>
         </Select>
         {fieldErrors.provider && <p className="text-[13px] text-destructive" role="alert">{fieldErrors.provider}</p>}
@@ -115,22 +116,14 @@ export function HostedAIForm() {
           {keyInUse && <Button type="button" variant="outline" size="sm" onClick={forget}>Forget key</Button>}
         </div>
       </div>
-      <div className="space-y-1.5">
-        <Label htmlFor="hosted-ai-model">Model (optional)</Label>
-        <Input
+      {selected && (
+        <AIModelSelect
           id="hosted-ai-model"
-          autoComplete="off"
-          spellCheck={false}
-          className="font-mono"
-          maxLength={100}
+          models={selected.models}
           value={model}
-          aria-invalid={Boolean(fieldErrors.model)}
-          aria-describedby="hosted-ai-model-help"
-          onChange={(event) => { edited('model'); setModel(event.currentTarget.value) }}
+          onChange={(value) => { setMessage(''); setModel(value) }}
         />
-        {fieldErrors.model && <p className="text-[13px] text-destructive" role="alert">{fieldErrors.model}</p>}
-        <p id="hosted-ai-model-help" className="text-[13px] text-muted-foreground">Leave blank to use the provider’s default model.</p>
-      </div>
+      )}
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" disabled={!hasChanges}>{keyInUse ? 'Save' : 'Use this key'}</Button>
         {message && <p role="status" className="text-sm text-muted-foreground">{message}</p>}

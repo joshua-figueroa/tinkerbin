@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import type { AIProvider } from './types'
+import type { AIProvider, AIProviderModels } from './types'
 
 export interface Workshop {
   mode: 'self_hosted' | 'hosted'
@@ -10,6 +10,8 @@ export interface Workshop {
   started_with_samples: boolean
   expires_at?: string
   source_url?: string
+  /** Hosted mode only. A self-hosted workshop gets these with its settings. */
+  ai_providers?: AIProviderModels[]
   scope: string
 }
 

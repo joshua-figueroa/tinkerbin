@@ -61,9 +61,9 @@ func TestSettingsStartOff(t *testing.T) {
 	repository := newRepository(t)
 	got, err := repository.GetAI(t.Context())
 	want := AI{Providers: []ProviderSettings{
-		{ID: ProviderAnthropic, DefaultModel: "claude-sonnet-5-6"},
-		{ID: ProviderOpenAI, DefaultModel: "gpt-6.1-terra"},
-		{ID: ProviderGemini, DefaultModel: "gemini-4-neon"},
+		{ProviderModels: supportedProviders[0]},
+		{ProviderModels: supportedProviders[1]},
+		{ProviderModels: supportedProviders[2]},
 	}}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("GetAI() = %+v, %v, want %+v", got, err, want)
@@ -75,28 +75,43 @@ func TestSettingsStartOff(t *testing.T) {
 
 func TestSwitchingProvidersKeepsEachKey(t *testing.T) {
 	repository := newRepository(t)
-	save(t, repository, AIInput{Provider: ProviderAnthropic, APIKey: " anthropic-key ", Model: "claude-custom"})
-	if got := active(t, repository); got != (ActiveProvider{Provider: ProviderAnthropic, APIKey: "anthropic-key", Model: "claude-custom"}) {
+	save(t, repository, AIInput{Provider: ProviderAnthropic, APIKey: " anthropic-key ", Model: "claude-opus-5-6"})
+	if got := active(t, repository); got != (ActiveProvider{Provider: ProviderAnthropic, APIKey: "anthropic-key", Model: "claude-opus-5-6"}) {
 		t.Fatalf("after Anthropic: %+v", got)
 	}
 
 	saved := save(t, repository, AIInput{Provider: ProviderOpenAI, APIKey: "openai-key"})
-	if saved.Provider != ProviderOpenAI || saved.Providers[0].MaskedKey != "••••••••-key" || saved.Providers[0].Model != "claude-custom" || saved.Providers[1].MaskedKey == "" {
+	if saved.Provider != ProviderOpenAI || saved.Providers[0].MaskedKey != "••••••••-key" || saved.Providers[0].Model != "claude-opus-5-6" || saved.Providers[1].MaskedKey == "" {
 		t.Fatalf("after OpenAI: %+v", saved)
 	}
-	if got := active(t, repository); got != (ActiveProvider{Provider: ProviderOpenAI, APIKey: "openai-key", Model: "gpt-6.1-terra"}) {
+	if got := active(t, repository); got != (ActiveProvider{Provider: ProviderOpenAI, APIKey: "openai-key", Model: "gpt-6-luna"}) {
 		t.Fatalf("a blank model should use the default: %+v", got)
 	}
 
 	// Blank key: the saved one stays. Blank model: back to the default.
 	save(t, repository, AIInput{Provider: ProviderAnthropic})
-	if got := active(t, repository); got != (ActiveProvider{Provider: ProviderAnthropic, APIKey: "anthropic-key", Model: "claude-sonnet-5-6"}) {
+	if got := active(t, repository); got != (ActiveProvider{Provider: ProviderAnthropic, APIKey: "anthropic-key", Model: "claude-haiku-5-5"}) {
 		t.Fatalf("back to Anthropic: %+v", got)
 	}
 
 	save(t, repository, AIInput{Provider: ProviderAnthropic, APIKey: "replacement"})
 	if got := active(t, repository); got.APIKey != "replacement" {
 		t.Fatalf("a new key should replace the old one: %+v", got)
+	}
+}
+
+func TestSavedModelNoLongerOfferedFallsBackToTheDefault(t *testing.T) {
+	repository := newRepository(t)
+	save(t, repository, AIInput{Provider: ProviderAnthropic, APIKey: "anthropic-key"})
+	if _, err := testPool.Exec(t.Context(), "update ai_providers set model = 'claude-retired'"); err != nil {
+		t.Fatalf("save a retired model: %v", err)
+	}
+	if got := active(t, repository); got.Model != "claude-haiku-5-5" {
+		t.Fatalf("ActiveProvider() model = %q, want the default", got.Model)
+	}
+	got, err := repository.GetAI(t.Context())
+	if err != nil || got.Providers[0].Model != "" {
+		t.Fatalf("GetAI() = %+v, %v, want no saved model", got.Providers, err)
 	}
 }
 
@@ -115,7 +130,7 @@ func TestTurningAIOffKeepsKeys(t *testing.T) {
 func TestSelectingAProviderNeedsAKey(t *testing.T) {
 	repository := newRepository(t)
 	save(t, repository, AIInput{Provider: ProviderAnthropic, APIKey: "anthropic-key"})
-	_, err := repository.SaveAI(t.Context(), AIInput{Provider: ProviderOpenAI, Model: "gpt"})
+	_, err := repository.SaveAI(t.Context(), AIInput{Provider: ProviderOpenAI, Model: "gpt-6-luna"})
 	var validationError *ValidationError
 	if !errors.As(err, &validationError) || validationError.Fields["api_key"] == "" {
 		t.Fatalf("SaveAI() without a key error = %v", err)
@@ -128,9 +143,9 @@ func TestSelectingAProviderNeedsAKey(t *testing.T) {
 
 func TestRemoveKey(t *testing.T) {
 	repository := newRepository(t)
-	save(t, repository, AIInput{Provider: ProviderAnthropic, APIKey: "anthropic-key", Model: "claude-custom"})
+	save(t, repository, AIInput{Provider: ProviderAnthropic, APIKey: "anthropic-key", Model: "claude-opus-5-6"})
 	got, err := repository.RemoveKey(t.Context(), ProviderAnthropic)
-	if err != nil || got.Provider != ProviderAnthropic || got.Providers[0].MaskedKey != "" || got.Providers[0].Model != "claude-custom" {
+	if err != nil || got.Provider != ProviderAnthropic || got.Providers[0].MaskedKey != "" || got.Providers[0].Model != "claude-opus-5-6" {
 		t.Fatalf("RemoveKey() = %+v, %v", got, err)
 	}
 	if got := active(t, repository); got.APIKey != "" || got.Provider != ProviderAnthropic {
