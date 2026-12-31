@@ -20,6 +20,9 @@ jobs:
     if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    environment: production
+    env:
+      IMAGE_LABEL: ${{ github.event.workflow_run.head_sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -27,6 +30,22 @@ jobs:
           ref: ${{ github.event.workflow_run.head_sha }}
           persist-credentials: false
       - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # 1.6
-      - run: flyctl deploy --remote-only --ha=false
+      # Built here because compiling SQLite stalls on Fly's remote builder. The image exists before the
+      # database changes, so a failed build leaves production alone.
+      - name: Build and push the image
+        run: flyctl deploy --local-only --build-only --push --image-label "$IMAGE_LABEL"
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      - name: Sign in to Fly's image registry
+        run: flyctl auth docker
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      # The migration login stays out of Fly's secrets, where the public web process could read it.
+      - name: Migrate the database
+        run: docker run --rm --env TINKERBIN_MODE=hosted --env DATABASE_URL "registry.fly.io/tinkerbin:$IMAGE_LABEL" hosted migrate
+        env:
+          DATABASE_URL: ${{ secrets.TINKERBIN_MIGRATION_DATABASE_URL }}
+      - name: Deploy
+        run: flyctl deploy --image "registry.fly.io/tinkerbin:$IMAGE_LABEL" --ha=false
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
