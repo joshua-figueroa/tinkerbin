@@ -1,8 +1,9 @@
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, expect, test, vi } from 'vitest'
+import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { listCategories, listComponentDrawings, listComponentPage } from '@/api/client'
 import type { Component, ComponentDrawing, ComponentPage } from '@/api/types'
+import { componentListViewStorageKey } from '@/lib/componentListView'
 import { makeComponent } from '@/test/fixtures'
 import { renderWithProviders } from '@/test/renderWithProviders'
 import { ComponentListPage } from './ComponentListPage'
@@ -17,7 +18,18 @@ vi.mock('@/api/client', async (importOriginal) => ({
 const nano = makeComponent({ id: 'a', name: 'Arduino Nano', category: 'microcontroller', quantity: 4 })
 const holder = makeComponent({ id: 'b', name: '18650 battery holder', category: 'power', quantity: 0 })
 
+const nanoDrawing: ComponentDrawing = {
+  component_id: nano.id,
+  title: 'Arduino Nano',
+  source: 'library',
+  width: 170,
+  height: 70,
+  pins: [],
+  created_at: '2026-12-30T00:00:00Z',
+}
+
 beforeEach(() => {
+  window.localStorage.clear()
   vi.mocked(listComponentPage).mockReset()
   vi.mocked(listCategories).mockReset().mockResolvedValue(['microcontroller', 'power'])
   vi.mocked(listComponentDrawings).mockReset().mockResolvedValue([])
@@ -100,15 +112,6 @@ test('lists the places a component is in, naming two and counting the rest', asy
 })
 
 test('shows the drawing of a component that has one', async () => {
-  const nanoDrawing: ComponentDrawing = {
-    component_id: nano.id,
-    title: 'Arduino Nano',
-    source: 'library',
-    width: 170,
-    height: 70,
-    pins: [],
-    created_at: '2026-12-30T00:00:00Z',
-  }
   vi.mocked(listComponentPage).mockResolvedValue(pageOf([nano, holder]))
   vi.mocked(listComponentDrawings).mockResolvedValue([nanoDrawing])
   renderList()
@@ -209,4 +212,77 @@ test('falls back to the last page when the address points past the end', async (
   const { onPageChange } = renderList({ page: 9 })
   await vi.waitFor(() => expect(onPageChange).toHaveBeenCalledWith(2))
   expect(screen.queryByText('Your bin is empty')).not.toBeInTheDocument()
+})
+
+describe('the icon view', () => {
+  function tileOf(name: string): HTMLElement {
+    const tile = screen.getByRole('link', { name }).closest('li')
+    if (!tile) throw new Error('the component link is not inside a tile')
+    return tile
+  }
+
+  test('starts as a list, and switches to icons and back', async () => {
+    vi.mocked(listComponentPage).mockResolvedValue(pageOf([nano, holder]))
+    renderList()
+    expect(await screen.findByRole('table')).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: 'List' })).toBeChecked()
+
+    await userEvent.click(screen.getByRole('radio', { name: 'Icons' }))
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: 'Icons' })).toBeChecked()
+    expect(screen.getByRole('link', { name: 'Arduino Nano' })).toHaveAttribute('href', '/components/a')
+
+    await userEvent.click(screen.getByRole('radio', { name: 'List' }))
+    expect(screen.getByRole('table')).toBeInTheDocument()
+  })
+
+  test('stays on when its button is pressed again', async () => {
+    vi.mocked(listComponentPage).mockResolvedValue(pageOf([nano]))
+    renderList()
+    await userEvent.click(await screen.findByRole('radio', { name: 'Icons' }))
+    await userEvent.click(screen.getByRole('radio', { name: 'Icons' }))
+    expect(screen.getByRole('radio', { name: 'Icons' })).toBeChecked()
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+  })
+
+  test('shows the drawing, or says there is none', async () => {
+    window.localStorage.setItem(componentListViewStorageKey, 'icons')
+    vi.mocked(listComponentPage).mockResolvedValue(pageOf([nano, holder]))
+    vi.mocked(listComponentDrawings).mockResolvedValue([nanoDrawing])
+    renderList()
+    expect(await screen.findByTestId('component-picture')).toHaveAttribute(
+      'src',
+      '/api/components/a/drawing/image?v=2026-12-30T00%3A00%3A00Z',
+    )
+    expect(within(tileOf('Arduino Nano')).getByTestId('component-picture')).toBeInTheDocument()
+    expect(within(tileOf('Arduino Nano')).queryByText('No drawing')).not.toBeInTheDocument()
+    expect(within(tileOf('18650 battery holder')).getByText('No drawing')).toBeInTheDocument()
+  })
+
+  test('does not claim a drawing is missing before the drawings have loaded', async () => {
+    window.localStorage.setItem(componentListViewStorageKey, 'icons')
+    vi.mocked(listComponentPage).mockResolvedValue(pageOf([nano]))
+    vi.mocked(listComponentDrawings).mockReturnValue(new Promise(() => {}))
+    renderList()
+    expect(await screen.findByRole('link', { name: 'Arduino Nano' })).toBeInTheDocument()
+    expect(screen.queryByText('No drawing')).not.toBeInTheDocument()
+  })
+
+  test('gives the category, stock and places of each part', async () => {
+    window.localStorage.setItem(componentListViewStorageKey, 'icons')
+    const wires = makeComponent({
+      id: 'c',
+      name: 'Jumper wire',
+      category: 'passive',
+      quantity: 9,
+      stock: [{ location: 'Main Bin', quantity: 6 }, { location: 'Shield Kit', quantity: 3 }],
+    })
+    vi.mocked(listComponentPage).mockResolvedValue(pageOf([wires, holder]))
+    renderList()
+    await screen.findByRole('link', { name: 'Jumper wire' })
+    expect(tileOf('Jumper wire')).toHaveTextContent('passive')
+    expect(tileOf('Jumper wire')).toHaveTextContent('Main Bin +1')
+    expect(within(tileOf('Jumper wire')).queryByText(/out of stock/)).not.toBeInTheDocument()
+    expect(within(tileOf('18650 battery holder')).getByText(/out of stock/)).toBeInTheDocument()
+  })
 })

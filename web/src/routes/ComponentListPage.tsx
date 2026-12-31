@@ -5,13 +5,17 @@ import { componentDrawingImageUrl, listCategories, listComponentPage } from '@/a
 import type { Category, Component, ComponentDrawing, ComponentPage } from '@/api/types'
 import { CategoryBand } from '@/components/CategoryBand'
 import { CategoryFilter } from '@/components/CategoryFilter'
+import { ComponentTiles } from '@/components/ComponentTiles'
+import { ComponentViewSwitcher } from '@/components/ComponentViewSwitcher'
 import { PageTitle } from '@/components/PageTitle'
 import { fadeIn } from '@/lib/motion'
 import { LoadingStatus } from '@/components/LoadingStatus'
+import { StockCount } from '@/components/StockCount'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useComponentDrawings } from '@/hooks/useComponentDrawings'
+import { useComponentListView } from '@/lib/componentListView'
 import { inventorySummaryText } from '@/lib/inventorySummary'
 import { stockBreakdown } from '@/lib/stockPlaces'
 
@@ -37,6 +41,7 @@ export function ComponentListPage({
   onPageChange,
 }: ComponentListPageProps) {
   const [draftQuery, setDraftQuery] = useState(q)
+  const [view, chooseView] = useComponentListView()
   const listTopRef = useRef<HTMLDivElement>(null)
   const componentsQuery = useQuery({
     queryKey: ['components', 'page', q, category, page],
@@ -95,13 +100,16 @@ export function ComponentListPage({
       </div>
 
       <label className="sr-only" htmlFor="component-search">Search components</label>
-      <Input
-        id="component-search"
-        type="search"
-        value={draftQuery}
-        onChange={(event) => setDraftQuery(event.currentTarget.value)}
-        placeholder="Search by name or part number"
-      />
+      <div className="flex items-center gap-2.5">
+        <Input
+          id="component-search"
+          type="search"
+          value={draftQuery}
+          onChange={(event) => setDraftQuery(event.currentTarget.value)}
+          placeholder="Search by name or part number"
+        />
+        <ComponentViewSwitcher view={view} onChange={chooseView} />
+      </div>
       <div className="mt-4 mb-6 scroll-mt-3" ref={listTopRef}>
         <CategoryFilter
           categories={categoriesQuery.data ?? []}
@@ -119,7 +127,9 @@ export function ComponentListPage({
       )}
       {shown && shown.components.length > 0 && (
         <>
-          <ComponentTable components={shown.components} />
+          {view === 'icons'
+            ? <ComponentTiles components={shown.components} />
+            : <ComponentTable components={shown.components} />}
           <ListPagination
             page={page}
             shownCount={shown.components.length}
@@ -238,11 +248,7 @@ function ComponentRow({ component, drawing, showPicture }: ComponentRowProps) {
         <CategoryBand category={component.category} className="absolute inset-y-0 left-0" />
       </TableCell>
       <TableCell className="py-0 pr-2 pl-1.5 text-right font-mono text-sm font-medium">
-        {component.quantity === 0 ? (
-          <span className="-mr-1.5 inline-block rounded-[2px] border-b-2 border-warning bg-warning-surface px-1.5 pt-px">
-            0<span className="sr-only">, out of stock</span>
-          </span>
-        ) : component.quantity}
+        <StockCount quantity={component.quantity} emptyClassName="-mr-1.5" />
       </TableCell>
       <TableCell className="py-0 pr-1.5 pl-2">
         <Link
