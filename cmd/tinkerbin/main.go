@@ -33,6 +33,10 @@ import (
 // folder the server runs in. It may not exist.
 const fritzingPartsDirectory = "data/fritzing-parts"
 
+// hostedExpiryInterval lets a scale-to-zero database sleep between sweeps, and a sweep an hour still
+// removes workshops as fast as the app admits them.
+const hostedExpiryInterval = time.Hour
+
 func main() {
 	slog.SetDefault(logging.New(os.Stdout, logging.FormatJSON, slog.LevelInfo))
 	if err := run(); err != nil {
@@ -133,6 +137,20 @@ func run() error {
 	}
 	shutdownContext, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if cfg.CleanupDatabaseURL != "" {
+		expirer := workshop.Expirer{DatabaseURL: cfg.CleanupDatabaseURL, Interval: hostedExpiryInterval}
+		expiryStopped := make(chan struct{})
+		go func() {
+			defer close(expiryStopped)
+			expirer.Run(shutdownContext)
+		}()
+		defer func() {
+			stop()
+			<-expiryStopped
+		}()
+	} else if hosted {
+		slog.Info("this server does not remove expired workshops because TINKERBIN_CLEANUP_DATABASE_URL is not set")
+	}
 	serverErrors := make(chan error, 1)
 	go func() { serverErrors <- server.ListenAndServe() }()
 	select {

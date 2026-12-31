@@ -27,6 +27,10 @@ func OpenHosted(ctx context.Context, databaseURL, purpose string) (*pgxpool.Pool
 	cfg.ConnConfig.RuntimeParams["statement_timeout"] = "10s"
 	cfg.ConnConfig.RuntimeParams["lock_timeout"] = "4s"
 	cfg.ConnConfig.RuntimeParams["idle_in_transaction_session_timeout"] = "45s"
+	if purpose == "expire" {
+		// A batch that times out rolls back, and the next sweep starts with the same workshops.
+		cfg.ConnConfig.RuntimeParams["statement_timeout"] = "60s"
+	}
 	if purpose == "migrate" {
 		cfg.ConnConfig.RuntimeParams["statement_timeout"] = "5min"
 		cfg.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {

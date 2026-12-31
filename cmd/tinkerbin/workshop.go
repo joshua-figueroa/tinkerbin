@@ -4,9 +4,7 @@ import (
 	"context"
 	"errors"
 	"flag"
-	"fmt"
 	"io"
-	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -86,32 +84,12 @@ func runHostedCommand(cfg config.Config, args []string) error {
 		defer pool.Close()
 		return database.MigrateHosted(ctx, pool)
 	case "expire":
-		pool, err := database.OpenHosted(ctx, cfg.DatabaseURL, "expire")
-		if err != nil {
+		expirer := workshop.Expirer{DatabaseURL: cfg.DatabaseURL, Interval: 15 * time.Minute}
+		if err := expirer.Check(ctx); err != nil {
 			return err
 		}
-		defer pool.Close()
-		if err := database.VerifyHosted(ctx, pool, true); err != nil {
-			return err
-		}
-		tick := time.NewTicker(15 * time.Minute)
-		defer tick.Stop()
-		for {
-			var count, overdue, slots int64
-			sweep, cancel := context.WithTimeout(ctx, 15*time.Second)
-			err := pool.QueryRow(sweep, "select purged, overdue_seconds, remaining_slots from public.tinkerbin_purge()").Scan(&count, &overdue, &slots)
-			cancel()
-			if err != nil && ctx.Err() == nil {
-				slog.Warn("hosted workshop expiry sweep failed", "category", fmt.Sprintf("%T", err))
-			} else if ctx.Err() == nil {
-				slog.Info("hosted workshop expiry sweep completed", "purged", count, "oldest_overdue_seconds", overdue, "remaining_slots", slots)
-			}
-			select {
-			case <-ctx.Done():
-				return nil
-			case <-tick.C:
-			}
-		}
+		expirer.Run(ctx)
+		return nil
 	default:
 		return errors.New("unknown hosted command")
 	}
