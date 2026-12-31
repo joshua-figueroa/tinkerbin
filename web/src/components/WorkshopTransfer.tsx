@@ -34,7 +34,7 @@ const dateAndTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', ti
 const dateOnly = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
 const oneDay = 24 * 60 * 60 * 1000
 
-/** The day a trial ends, with the time once it is less than a day away. */
+/** The day a hosted workshop expires, with the time once it is less than a day away. */
 function expiry(expiresAt: string) {
   const expires = new Date(expiresAt)
   const left = expires.getTime() - Date.now()
@@ -57,7 +57,7 @@ type Busy = '' | 'start' | 'save' | 'check' | 'drafts' | 'save-first' | 'apply'
 interface Preview { result: WorkshopPreview; file?: File }
 
 /**
- * Starting a trial, saving a copy, opening one and starting empty, with the dialogs that confirm
+ * Starting a workshop, saving a copy, opening one and starting empty, with the dialogs that confirm
  * them. Render `fileInput` and `dialogs` anywhere on the surface that offers the actions.
  */
 function useWorkshopTransfer(onOpen?: () => void) {
@@ -196,7 +196,7 @@ function useWorkshopTransfer(onOpen?: () => void) {
             </AlertDialogTitle>
             <AlertDialogDescription>
               {!replacing
-                ? 'It opens as a new trial workshop in this browser.'
+                ? 'It opens as a new workshop in this browser.'
                 : shownPreview?.file
                   ? 'Everything in your workshop now is removed: parts, drawings, projects and idea history. The copy takes its place. You can’t undo this.'
                   : 'This removes every part, drawing, project and idea in your workshop, including anything you added. You can’t undo this.'}
@@ -294,7 +294,7 @@ function useWorkshopTransfer(onOpen?: () => void) {
   }
 }
 
-const locksUnavailable = 'This browser can’t keep a trial in step across tabs, so it can’t start one. Use a current version of Firefox, Chrome, Edge or Safari.'
+const locksUnavailable = 'This browser can’t keep a workshop in step across tabs, so it can’t start one. Use a current version of Firefox, Chrome, Edge or Safari.'
 
 function SummaryRow({ label, value }: { label: string; value: string | number }) {
   return (
@@ -316,7 +316,10 @@ function CopyStatus({ lastCopy, changed }: { lastCopy: CopyMarker | undefined; c
   return <span className="text-muted-foreground">Copy saved <time dateTime={lastCopy.date} className={monoClass}>{saved}</time></span>
 }
 
-/** The strip under the header of a hosted trial: when it ends, whether there is a copy, and the way to save one. */
+/**
+ * The strip under the header of a hosted workshop: whether there is a copy, and the way to save one.
+ * Each visit moves the expiry date, so it is only worth showing once it is close.
+ */
 export function WorkshopBanner({ onOpen }: { onOpen: () => void }) {
   const transfer = useWorkshopTransfer(onOpen)
   const { workshop, busy, working } = transfer
@@ -324,16 +327,17 @@ export function WorkshopBanner({ onOpen }: { onOpen: () => void }) {
   const ends = workshop.expires_at ? expiry(workshop.expires_at) : undefined
 
   return (
-    <aside aria-label="Trial workshop" className="border-b border-border bg-header text-[13px]">
+    <aside aria-label="Your workshop" className="border-b border-border bg-header text-[13px]">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-1 px-4 py-1.5">
         <p className="min-w-0 flex-[1_1_15rem]">
-          <span className="font-semibold">Trial workshop</span>
-          {ends && (
+          <span className="font-semibold">Your workshop</span>
+          <span className="text-muted-foreground"> · private to this browser</span>
+          {ends?.soon && (
             <>
               <span className="text-muted-foreground"> · expires </span>
               <time
                 dateTime={workshop.expires_at}
-                className={ends.soon ? `rounded-[2px] border-b-2 border-warning bg-warning-surface px-1 ${monoClass}` : monoClass}
+                className={`rounded-[2px] border-b-2 border-warning bg-warning-surface px-1 ${monoClass}`}
               >
                 {ends.text}
               </time>
@@ -376,7 +380,7 @@ export function WorkshopBanner({ onOpen }: { onOpen: () => void }) {
   )
 }
 
-/** The Settings section for saving and opening copies. On a trial it also says when the workshop ends. */
+/** The Settings section for saving and opening copies. On a hosted workshop it also says when it expires. */
 export function WorkshopCopiesSection({ onOpen }: { onOpen: () => void }) {
   const transfer = useWorkshopTransfer(onOpen)
   const { workshop, hosted, busy, working, lastCopy } = transfer
@@ -388,7 +392,7 @@ export function WorkshopCopiesSection({ onOpen }: { onOpen: () => void }) {
       <h2 id="settings-workshop" className="font-semibold">{hosted ? 'Your workshop' : 'Workshop copies'}</h2>
       <p className="mt-1 text-sm text-muted-foreground">
         {hosted
-          ? 'This trial workshop belongs to this browser and is deleted 14 days after your last visit. There are no accounts and no backups, so a saved copy is the only way to get it back, here or in your own install.'
+          ? 'This workshop is private to this browser and is deleted after 14 days without a visit. There are no accounts and no backups, so a saved copy is the only way to get it back, here or in your own install.'
           : 'Save everything in this workshop to one file, as a backup or to move it to another install. Opening a copy replaces what is here. AI settings are not part of a copy.'}
       </p>
       <p className="mt-2 text-sm text-muted-foreground">
@@ -440,7 +444,7 @@ export function WorkshopEntryShell({ children }: { children: ReactNode }) {
   )
 }
 
-// A few of the parts the trial starts with, as they appear in its inventory.
+// A few of the parts a new workshop starts with, as they appear in its inventory.
 const starterKit = [
   { name: 'Arduino Uno R3 CH340', category: 'microcontroller', quantity: 1 },
   { name: 'Breadboard', category: 'tool', quantity: 1 },
@@ -470,7 +474,7 @@ export function WorkshopLanding({ onOpen }: { onOpen: () => void }) {
           </p>
           <div className="mt-5 flex flex-wrap items-center gap-2">
             <Button type="button" disabled={working || blocked} onClick={transfer.start}>
-              {busy === 'start' ? <LoadingStatus label="Starting…" size="inline" instead="Try it out" /> : 'Try it out'}
+              {busy === 'start' ? <LoadingStatus label="Starting…" size="inline" instead="Start a workshop" /> : 'Start a workshop'}
             </Button>
             <Button type="button" variant="outline" disabled={working || blocked} onClick={transfer.chooseFile}>Open a saved copy</Button>
             {busy === 'check' && <LoadingStatus label="Checking…" className="text-sm" />}
@@ -482,9 +486,9 @@ export function WorkshopLanding({ onOpen }: { onOpen: () => void }) {
         </div>
 
         <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
-          <section aria-labelledby="landing-trial" className="overflow-hidden rounded-md border border-border bg-card">
-            <h2 id="landing-trial" className="flex h-[34px] items-center border-b border-row bg-header px-4 text-[12.5px] font-medium text-muted-foreground">
-              How the trial works
+          <section aria-labelledby="landing-how" className="overflow-hidden rounded-md border border-border bg-card">
+            <h2 id="landing-how" className="flex h-[34px] items-center border-b border-row bg-header px-4 text-[12.5px] font-medium text-muted-foreground">
+              How it works
             </h2>
             <dl className="divide-y divide-row">
               <div className="grid gap-x-6 gap-y-0.5 px-4 py-3 sm:grid-cols-[9rem_1fr]">
@@ -497,7 +501,7 @@ export function WorkshopLanding({ onOpen }: { onOpen: () => void }) {
               <div className="grid gap-x-6 gap-y-0.5 px-4 py-3 sm:grid-cols-[9rem_1fr]">
                 <dt className={factLabelClass}>How long it lasts</dt>
                 <dd className={factClass}>
-                  14 days after your last visit, then it is deleted. There are no backups, and clearing this browser’s data loses it too.
+                  As long as you keep coming back. It is deleted after 14 days without a visit. There are no backups, and clearing this browser’s data loses it too.
                 </dd>
               </div>
               <div className="grid gap-x-6 gap-y-0.5 px-4 py-3 sm:grid-cols-[9rem_1fr]">

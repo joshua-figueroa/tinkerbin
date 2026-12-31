@@ -220,7 +220,7 @@ def local_port_available(compose):
             listener.bind(("127.0.0.1", 18443))
         except OSError:
             raise OperationError(
-                "127.0.0.1:18443 is unavailable. If the temporary trial is running there, stop it first."
+                "127.0.0.1:18443 is unavailable. If another hosted stack is running there, stop it first."
             ) from None
 
 

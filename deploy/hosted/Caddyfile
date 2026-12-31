@@ -44,9 +44,9 @@
 		@large expression {err.status_code} == 413
 		handle @large {
             header Content-Type application/json
-            respond `{"error":{"code":"workshop_file_too_large","message":"This saved copy exceeds the trial's 16 MiB upload limit."}}` 413
+            respond `{"error":{"code":"workshop_file_too_large","message":"This saved copy exceeds the 16 MiB upload limit."}}` 413
         }
-		respond "The Tinkerbin trial is temporarily unavailable. Please try again later." 503
+		respond "Tinkerbin is temporarily unavailable. Please try again later." 503
 	}
 }
 

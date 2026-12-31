@@ -450,7 +450,7 @@ func writeWorkshopError(w http.ResponseWriter, r *http.Request, err error) {
 	var validation *workshop.InvalidFile
 	switch {
 	case errors.Is(err, workshop.ErrUnavailable):
-		writeError(w, 401, "workshop_unavailable", "Start a trial or open a saved copy", nil)
+		writeError(w, 401, "workshop_unavailable", "Start a workshop or open a saved copy", nil)
 	case errors.Is(err, workshop.ErrChanged):
 		writeError(w, 409, "workshop_changed", "The destination workshop changed. Refresh and confirm again", nil)
 	case errors.Is(err, workshop.ErrTooLarge):
@@ -458,7 +458,7 @@ func writeWorkshopError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, workshop.ErrQuota):
 		writeError(w, 422, "workshop_quota", "The workshop has reached a stored content limit", nil)
 	case errors.Is(err, workshop.ErrCapacity):
-		writeError(w, 503, "workshop_capacity", "All trial workshops are currently in use", nil)
+		writeError(w, 503, "workshop_capacity", "All workshops are currently in use. Try again later", nil)
 	case errors.Is(err, workshop.ErrReadOnly):
 		writeError(w, 503, "workshop_read_only", "Workshop growth is temporarily paused. You can still save a copy", nil)
 	case errors.Is(err, errRate):

@@ -29,7 +29,7 @@ Open <http://localhost:8080>.
 
 In **Settings → Workshop copies**, save or open a `.tinkerbin` file with inventory, drawings, projects and idea history. [Workshop transfer, upgrade and recovery guide](docs/workshops.md)
 
-The optional hosted trial uses a separate database and a private, expiring workshop tied to your browser. Use `make dev-hosted` to try it locally over HTTPS. [Local HTTPS setup](docs/workshops.md#local-hosted-development) · [Production commands and operating limits](docs/workshops.md#hosted-operations)
+The optional hosted mode uses a separate database and gives each browser its own private workshop, deleted after 14 days without a visit. Use `make dev-hosted` to try it locally over HTTPS. [Local HTTPS setup](docs/workshops.md#local-hosted-development) · [Production commands and operating limits](docs/workshops.md#hosted-operations)
 
 ## AI setup
 

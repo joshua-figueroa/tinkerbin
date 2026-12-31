@@ -8,7 +8,7 @@ Open source. Self-hosted. Bring your own AI key. Nobody's inventory leaves their
 
 ## Shared values
 
-- **Self-hosted by default.** A normal install runs one login-free workshop on a trusted network. Hosted trials explicitly opt in to isolated browser sessions, expiring data and a separately provisioned database. Neither mode has accounts.
+- **Self-hosted by default.** A normal install runs one login-free workshop on a trusted network. Hosted workshops explicitly opt in to isolated browser sessions, expiring data and a separately provisioned database. Neither mode has accounts.
 - **Privacy-first.** No analytics, no telemetry, no third-party crash reporting. If a dependency phones home, disable it or don't adopt it.
 - **Bring your own key.** Self-hosted keys are configured in Settings and stored unencrypted in Postgres. Hosted keys live in tab memory and travel only with idea and project draft requests. Never hard-code or log keys. Return only masked values from self-hosted settings.
 - **Optional features stay optional.** The vision service, camera and voice are add-ons. The core app must work with them switched off.
@@ -93,7 +93,7 @@ One Go module at the repo root: `github.com/joshua-figueroa/tinkerbin`.
 
 **Database**: PostgreSQL 18. Extensions as features need them: `pg_trgm` (fuzzy search, from day one), `pgvector` (semantic search, later), TimescaleDB (device telemetry, maybe later).
 
-**Deployment**: The default Compose file runs self-hosted Tinkerbin against a supplied PostgreSQL 18 database. Vision stays behind its optional profile. The separate hosted Compose file provisions trial PostgreSQL, migrations, a restricted runtime, an expiry worker and Caddy. See [Workshop copies and hosted trials](docs/workshops.md).
+**Deployment**: The default Compose file runs self-hosted Tinkerbin against a supplied PostgreSQL 18 database. Vision stays behind its optional profile. The separate hosted Compose file provisions its own PostgreSQL, migrations, a restricted runtime, an expiry worker and Caddy. See [Workshop copies and hosted workshops](docs/workshops.md).
 
 ---
 

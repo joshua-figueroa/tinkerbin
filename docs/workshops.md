@@ -1,12 +1,12 @@
-# Workshop copies and hosted trials
+# Workshop copies and hosted workshops
 
 ## Save or open a copy
 
-Use **Save a copy** in the hosted trial banner or in **Settings → Workshop copies** on a self-hosted installation. Open the file through **Open a saved copy**. The preview shows when it was made and the number of components, drawings, projects and ideas it contains. Opening a copy in a current workshop replaces its saved content. Choose **Save current workshop first** to download that revision before replacing it.
+Use **Save a copy** in the hosted workshop banner or in **Settings → Workshop copies** on a self-hosted installation. Open the file through **Open a saved copy**. The preview shows when it was made and the number of components, drawings, projects and ideas it contains. Opening a copy in a current workshop replaces its saved content. Choose **Save current workshop first** to download that revision before replacing it.
 
 A `.tinkerbin` file is UTF-8 JSON. Keep it private if your inventory, notes or project code contain private information. The file contains location stock, project parts and the stock they hold, wiring, project code folders, drawings and historical ideas. Imported records receive new IDs. Self-hosted AI settings stay in the destination database. A browser records when it received the complete download and handed it off. Verify that the file is where you expect it.
 
-The trial accepts copies up to 16 MiB and checks drawings for passive SVG. Open larger copies or copies with legacy drawings on a self-hosted installation. On self-host the HTTP limit defaults to 256 MiB. Set `TINKERBIN_HTTP_FILE_BYTES` and `TINKERBIN_EXPORT_TIMEOUT` on the app if you need a different HTTP cap or download deadline. Configure any reverse proxy with compatible upload size, buffering space and timeouts. The lowest limit applies.
+Hosted workshops accept copies up to 16 MiB and check drawings for passive SVG. Open larger copies or copies with legacy drawings on a self-hosted installation. On self-host the HTTP limit defaults to 256 MiB. Set `TINKERBIN_HTTP_FILE_BYTES` and `TINKERBIN_EXPORT_TIMEOUT` on the app if you need a different HTTP cap or download deadline. Configure any reverse proxy with compatible upload size, buffering space and timeouts. The lowest limit applies.
 
 ### Local backups and restores
 
@@ -48,7 +48,7 @@ make dev-hosted-logs
 make dev-hosted-down
 ```
 
-`make dev-hosted` builds the checkout and starts the `tinkerbin-dev-hosted` Compose project at <https://localhost:18443>. Caddy publishes TCP 18443 on IPv4 loopback. If a temporary trial already uses that port, stop that trial before starting this stack. The development project has its own PostgreSQL and Caddy volumes and a dedicated proxy subnet (`172.29.173.0/28`). PostgreSQL, the application and the expiry worker have no published ports.
+`make dev-hosted` builds the checkout and starts the `tinkerbin-dev-hosted` Compose project at <https://localhost:18443>. Caddy publishes TCP 18443 on IPv4 loopback. If another hosted stack already uses that port, stop it before starting this stack. The development project has its own PostgreSQL and Caddy volumes and a dedicated proxy subnet (`172.29.173.0/28`). PostgreSQL, the application and the expiry worker have no published ports.
 
 The first start generates an operator-only environment file at `~/.local/state/tinkerbin/dev-hosted/env`. Down removes the containers and networks while keeping the volumes and environment file. Keep the environment file with the database volume because Postgres provisions its role passwords only on the first start of a fresh volume.
 
@@ -61,14 +61,14 @@ docker cp tinkerbin-dev-hosted-caddy-1:/data/caddy/pki/authorities/local/root.cr
 
 ## Hosted operations
 
-The trial has no accounts or recovery links. A 14-day browser session renews on recorded visits and user actions. Expired workshops become unavailable immediately and are removed by the expiry worker. Deletion is logical and PostgreSQL vacuum and WAL recycling reclaim disk space. Operator maintenance dumps cover the whole database and serve deployment recovery. The service offers no individual workshop recovery. Host or volume loss can lose all trial workshops. Save a copy to keep your work. [PostgreSQL vacuuming](https://www.postgresql.org/docs/18/routine-vacuuming.html)
+Hosted workshops have no accounts or recovery links. A 14-day browser session renews on recorded visits and user actions. Expired workshops become unavailable immediately and are removed by the expiry worker. Deletion is logical and PostgreSQL vacuum and WAL recycling reclaim disk space. Operator maintenance dumps cover the whole database and serve deployment recovery. The service offers no individual workshop recovery. Host or volume loss can lose all hosted workshops. Save a copy to keep your work. [PostgreSQL vacuuming](https://www.postgresql.org/docs/18/routine-vacuuming.html)
 
 ### Private staging
 
 - Start with one app replica, 2 vCPU, 4 GiB RAM and 40 GiB disk. Choose a dedicated staging hostname, point its DNS at Caddy and allow inbound TCP 80 and 443. Configure an ACME contact. Caddy obtains and renews TLS certificates and redirects HTTP. [Caddy automatic HTTPS](https://caddyserver.com/docs/automatic-https)
 - Use the production commands below with a staging hostname on a separate Docker host. The production Compose project is named `tinkerbin-trial`. The init script provisions fresh role credentials on its dedicated volume. Migration runs as the schema owner via its separate login. The runtime and expiry worker each connect with their own restricted login. App readiness must pass before Caddy starts proxying.
-- An optional vetted Fritzing library may be mounted using `TINKERBIN_HOSTED_FRITZING_DIR`. Keep it read-only and preserve its CC BY-SA 3.0 attribution. The trial disables vision and AI drawing research. Idea generation and project drafting use a provider key kept in the active tab, and the provider may charge the visitor for requests.
-- Exercise the focused launch checks in the hosted workshop design on the private hostname before linking a public trial. Check invalid and expired sessions, scope isolation, save-first and restore, credential redaction, restart, purge and slow exports through Caddy. Keep a maintenance response available while the app is stopped for incompatible migrations. Roll back an app image only against a schema it supports.
+- An optional vetted Fritzing library may be mounted using `TINKERBIN_HOSTED_FRITZING_DIR`. Keep it read-only and preserve its CC BY-SA 3.0 attribution. Hosted mode disables vision and AI drawing research. Idea generation and project drafting use a provider key kept in the active tab, and the provider may charge the visitor for requests.
+- Exercise the focused launch checks in the hosted workshop design on the private hostname before linking to it publicly. Check invalid and expired sessions, scope isolation, save-first and restore, credential redaction, restart, purge and slow exports through Caddy. Keep a maintenance response available while the app is stopped for incompatible migrations. Roll back an app image only against a schema it supports.
 
 ### Production commands
 
@@ -99,12 +99,12 @@ Backups default to `~/.local/state/tinkerbin/hosted-backups`. An override must n
 | --- | --- |
 | Retained workshops | 500 including expired workshops awaiting deletion |
 | Content per workshop | 500 components, 100 projects, 2,000 project parts, 200 idea generations, 100 drawings, and a 16 MiB encoded file |
-| Trial admission | 5/hour per source IP and 50/hour app-wide |
+| New workshops | 5/hour per source IP and 50/hour app-wide |
 | Ordinary API | 120/minute per workshop and 300/minute per source IP |
 | File transfers | 6/minute per workshop and 24/minute per source IP, including previews before signup |
 | AI | 1 concurrent and 6/hour per workshop, 4 concurrent app-wide and 20/hour per IP |
 | App resources | 12 database connections, 2 file parses and 2 exports, with a 60-second export write deadline |
 
-Use the aggregate application and expiry logs to watch failures, provider responses, purge lag and remaining slots. Watch disk, WAL and connection pressure on the host. Keep operator logs short-lived and reserve room for vacuum and WAL recycling under sustained churn. If disk pressure rises, set `TINKERBIN_WORKSHOP_READ_ONLY=true` for the app and recreate it. Existing workshops can still download copies and make changes that do not increase their encoded storage. Keep the named trial database volume across ordinary restarts.
+Use the aggregate application and expiry logs to watch failures, provider responses, purge lag and remaining slots. Watch disk, WAL and connection pressure on the host. Keep operator logs short-lived and reserve room for vacuum and WAL recycling under sustained churn. If disk pressure rises, set `TINKERBIN_WORKSHOP_READ_ONLY=true` for the app and recreate it. Existing workshops can still download copies and make changes that do not increase their encoded storage. Keep the named database volume across ordinary restarts.
 
 Caddy overwrites the forwarding header used for rate limiting and the app trusts it from the fixed proxy address only. If you need to change the private proxy subnet, update the Caddy address and trusted proxy setting together. The serving process remains in the trust boundary because it binds the workshop scope for each transaction. [PostgreSQL row security](https://www.postgresql.org/docs/18/ddl-rowsecurity.html)

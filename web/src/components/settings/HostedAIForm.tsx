@@ -17,7 +17,7 @@ function masked(key: string) {
   return key.length > 8 ? `••••••••${key.slice(-4)}` : '••••••••'
 }
 
-/** The trial's AI settings. The key is kept in this tab's memory and never sent to be stored. */
+/** A hosted workshop's AI settings. The key is kept in this tab's memory and never sent to be stored. */
 export function HostedAIForm({ providers }: { providers: AIProviderModels[] }) {
   const configured = useHostedAI()
   const queryClient = useQueryClient()

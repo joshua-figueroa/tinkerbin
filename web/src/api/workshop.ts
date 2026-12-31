@@ -112,7 +112,7 @@ export function watchWorkshop(transition: (previous: Workshop | undefined, next:
 
 async function cookieOperation<T>(work: () => Promise<T>): Promise<T> {
   if (!workshopCookieAvailable()) {
-    throw new ApiError(503, 'browser_lock_unavailable', 'This browser cannot coordinate trial sessions across tabs.')
+    throw new ApiError(503, 'browser_lock_unavailable', 'This browser cannot coordinate workshop sessions across tabs.')
   }
   return navigator.locks.request(lockName, async () => {
     try {
