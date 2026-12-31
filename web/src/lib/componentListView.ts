@@ -1,12 +1,12 @@
 import { useState } from 'react'
 
-export type ComponentListView = 'list' | 'icons'
+export type ComponentListView = 'list' | 'icons' | 'drawers'
 
 /** Where the chosen view is kept: this browser only, like the theme. */
 export const componentListViewStorageKey = 'tinkerbin-component-view'
 
 export function isComponentListView(value: unknown): value is ComponentListView {
-  return value === 'list' || value === 'icons'
+  return value === 'list' || value === 'icons' || value === 'drawers'
 }
 
 function storedView(): ComponentListView {

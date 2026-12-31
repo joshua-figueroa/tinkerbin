@@ -7,8 +7,14 @@ import { useComponentDrawings, useComponentDrawingsLoaded } from '@/hooks/useCom
 import { fadeIn } from '@/lib/motion'
 import { stockBreakdown } from '@/lib/stockPlaces'
 
+interface ComponentTilesProps {
+  components: Component[]
+  /** The drawer the tiles are in. Each then counts the pieces kept there, not all the part has. */
+  place?: string
+}
+
 /** The parts as pictures, for finding one by the look of it. The list is the denser view. */
-export function ComponentTiles({ components }: { components: Component[] }) {
+export function ComponentTiles({ components, place }: ComponentTilesProps) {
   const drawings = useComponentDrawings()
   const drawingsLoaded = useComponentDrawingsLoaded()
   return (
@@ -18,6 +24,7 @@ export function ComponentTiles({ components }: { components: Component[] }) {
           component={component}
           drawing={drawings.get(component.id)}
           drawingsLoaded={drawingsLoaded}
+          place={place}
           key={component.id}
         />
       ))}
@@ -29,10 +36,15 @@ interface ComponentTileProps {
   component: Component
   drawing: ComponentDrawing | undefined
   drawingsLoaded: boolean
+  place: string | undefined
 }
 
-function ComponentTile({ component, drawing, drawingsLoaded }: ComponentTileProps) {
+function ComponentTile({ component, drawing, drawingsLoaded, place }: ComponentTileProps) {
   const places = component.stock.map((line) => line.location).filter(Boolean)
+  const quantityHere = place === undefined
+    ? component.quantity
+    : component.stock.find((line) => line.location === place)?.quantity ?? 0
+  const quantityElsewhere = component.quantity - quantityHere
   return (
     // `relative` makes the tile the box that the name link's overlay stretches across.
     <li className={`group relative flex min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-card transition-colors hover:border-primary ${fadeIn}`}>
@@ -67,10 +79,13 @@ function ComponentTile({ component, drawing, drawingsLoaded }: ComponentTileProp
           <span className="block truncate text-[12.5px] text-muted-foreground">{component.category}</span>
           <span
             className="mt-1 flex items-baseline gap-2 font-mono text-[12.5px] tracking-[-0.01em]"
-            title={places.length > 1 ? stockBreakdown(component.stock) : undefined}
+            title={component.stock.length > 1 ? stockBreakdown(component.stock) : undefined}
           >
-            <span className="flex-none font-medium"><StockCount quantity={component.quantity} /></span>
-            {places.length > 0 && (
+            <span className="flex-none font-medium"><StockCount quantity={quantityHere} /></span>
+            {place !== undefined && quantityElsewhere > 0 && (
+              <span className="truncate text-muted-foreground">+{quantityElsewhere} elsewhere</span>
+            )}
+            {place === undefined && places.length > 0 && (
               <span className="truncate text-muted-foreground">
                 {places[0]}{places.length > 1 && ` +${places.length - 1}`}
               </span>

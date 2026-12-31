@@ -1,9 +1,11 @@
 import type { Category } from '@/api/types'
 
-/** The search, category and page of the components list, as they appear in its address. */
+/** The search, category, open drawer and page of the components list, as they appear in its address. */
 export interface ComponentListSearch {
   q?: string
   category?: Category
+  /** The drawer that is open. An empty string is the one for parts with no location. */
+  place?: string
   page?: number
 }
 

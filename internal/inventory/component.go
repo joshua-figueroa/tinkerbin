@@ -274,6 +274,9 @@ const MaxListLimit = 500
 type ListFilter struct {
 	Query    string
 	Category Category
+	// Place narrows the list to components kept in one place. Nil means every place, and a
+	// pointer to "" means the pieces with no place written down.
+	Place *string
 	// Limit is how many components to return. Zero, or anything above MaxListLimit, means MaxListLimit.
 	Limit int32
 	// Offset is how many matching components to skip before the first one returned.
@@ -282,13 +285,24 @@ type ListFilter struct {
 
 // ListTotals describes everything a ListFilter matches, not only the page that List returns.
 type ListTotals struct {
-	// Kinds is the number of components matching the query and the category.
+	// Kinds is the number of components matching the query, the category and the place.
 	Kinds int64
-	// Pieces is the summed quantity of those components.
+	// Pieces is the summed quantity of those components. With filter.Place set it counts only
+	// the pieces kept there.
 	Pieces int64
-	// KindsByCategory counts the components matching the query in each category, whatever
-	// filter.Category is. A category with no matches is left out.
+	// KindsByCategory counts the components matching the query and the place in each category,
+	// whatever filter.Category is. A category with no matches is left out.
 	KindsByCategory map[Category]int64
+	// KindsByPlace lists every place, the one holding the most kinds first, with how many of its
+	// components match the query and the category, whatever filter.Place is. A place with no
+	// matches stays in the list, and a component kept in two places counts in both.
+	KindsByPlace []PlaceCount
+}
+
+type PlaceCount struct {
+	// Location is empty for the pieces with no place written down.
+	Location string `json:"location"`
+	Kinds    int64  `json:"kinds"`
 }
 
 type Repository interface {

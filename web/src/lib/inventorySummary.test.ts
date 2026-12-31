@@ -9,3 +9,7 @@ test.each([
 ])('writes the summary sentence', (summary, filtered, expected) => {
   expect(inventorySummaryText(summary, filtered)).toBe(expected)
 })
+
+test('says where the pieces are when one place is counted', () => {
+  expect(inventorySummaryText({ kinds: 30, pieces: 31 }, false, 'in Main Bin')).toBe('30 kinds of part, 31 pieces in Main Bin')
+})

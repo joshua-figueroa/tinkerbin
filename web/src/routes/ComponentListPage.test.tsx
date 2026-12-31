@@ -43,12 +43,13 @@ function pageOf(components: Component[], totals: Partial<ComponentPage> = {}): C
     kindsByCategory[component.category] = (kindsByCategory[component.category] ?? 0) + 1
     pieces += component.quantity
   }
-  return { components, total_kinds: components.length, total_pieces: pieces, kinds_by_category: kindsByCategory, ...totals }
+  return { components, total_kinds: components.length, total_pieces: pieces, kinds_by_category: kindsByCategory, kinds_by_place: [], ...totals }
 }
 
 function renderList(props: Partial<Parameters<typeof ComponentListPage>[0]> = {}) {
   const onSearchChange = vi.fn()
   const onCategoryChange = vi.fn()
+  const onPlaceChange = vi.fn()
   const onPageChange = vi.fn()
   renderWithProviders(
     <ComponentListPage
@@ -56,11 +57,12 @@ function renderList(props: Partial<Parameters<typeof ComponentListPage>[0]> = {}
       page={1}
       onSearchChange={onSearchChange}
       onCategoryChange={onCategoryChange}
+      onPlaceChange={onPlaceChange}
       onPageChange={onPageChange}
       {...props}
     />,
   )
-  return { onSearchChange, onCategoryChange, onPageChange }
+  return { onSearchChange, onCategoryChange, onPlaceChange, onPageChange }
 }
 
 test('lists components with a summary', async () => {
@@ -184,7 +186,7 @@ test('asks the server for the page in the address and turns pages', async () => 
   vi.mocked(listComponentPage).mockResolvedValue(pageOf([nano, holder], { total_kinds: 52 }))
   const { onPageChange } = renderList({ page: 2, q: 'ar', category: 'power' })
   expect(await screen.findByTestId('page-range')).toHaveTextContent('Showing 26–27 of 52')
-  expect(listComponentPage).toHaveBeenCalledWith({ q: 'ar', category: 'power', page: 2, pageSize: 25 })
+  expect(listComponentPage).toHaveBeenCalledWith({ q: 'ar', category: 'power', place: undefined, page: 2, pageSize: 25 })
   expect(screen.getByText(/^Page/)).toHaveTextContent('Page 2 of 3')
 
   await userEvent.click(screen.getByRole('button', { name: 'Next' }))
@@ -284,5 +286,79 @@ describe('the icon view', () => {
     expect(tileOf('Jumper wire')).toHaveTextContent('Main Bin +1')
     expect(within(tileOf('Jumper wire')).queryByText(/out of stock/)).not.toBeInTheDocument()
     expect(within(tileOf('18650 battery holder')).getByText(/out of stock/)).toBeInTheDocument()
+  })
+})
+
+describe('the drawers view', () => {
+  const cabinet: ComponentPage['kinds_by_place'] = [
+    { location: 'Main Bin', kinds: 2 },
+    { location: '', kinds: 1 },
+    { location: 'Shield Kit', kinds: 0 },
+  ]
+  const uno = makeComponent({
+    id: 'u',
+    name: 'Arduino UNO R3',
+    quantity: 3,
+    stock: [{ location: 'Main Bin', quantity: 2 }, { location: 'Shield Kit', quantity: 1 }],
+  })
+
+  beforeEach(() => window.localStorage.setItem(componentListViewStorageKey, 'drawers'))
+
+  test('shows a shut cabinet, with the drawer for no location last', async () => {
+    vi.mocked(listComponentPage).mockResolvedValue(pageOf([nano, holder], { kinds_by_place: cabinet }))
+    renderList()
+    const drawers = within(await screen.findByRole('radiogroup', { name: 'Drawers' })).getAllByRole('radio')
+    expect(drawers.map((drawer) => drawer.getAttribute('aria-label'))).toEqual([
+      'Main Bin, 2 kinds',
+      'Shield Kit, empty',
+      'No location, 1 kind',
+    ])
+    for (const drawer of drawers) expect(drawer).not.toBeChecked()
+    expect(screen.getByText('Open a drawer to see what’s in it.')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Arduino Nano' })).not.toBeInTheDocument()
+    expect(listComponentPage).toHaveBeenCalledWith(expect.objectContaining({ place: undefined }))
+  })
+
+  test('opens a drawer, and shuts the open one when it is pressed again', async () => {
+    vi.mocked(listComponentPage).mockResolvedValue(pageOf([uno], { kinds_by_place: cabinet }))
+    const { onPlaceChange } = renderList({ place: 'Main Bin' })
+    await userEvent.click(await screen.findByRole('radio', { name: 'No location, 1 kind' }))
+    expect(onPlaceChange).toHaveBeenLastCalledWith('')
+    await userEvent.click(screen.getByRole('radio', { name: 'Main Bin, 2 kinds' }))
+    expect(onPlaceChange).toHaveBeenLastCalledWith(undefined)
+  })
+
+  test('shows what is in the open drawer, counting the pieces kept there', async () => {
+    vi.mocked(listComponentPage).mockResolvedValue(pageOf([uno], { total_pieces: 2, kinds_by_place: cabinet }))
+    renderList({ place: 'Main Bin' })
+    const tile = (await screen.findByRole('link', { name: 'Arduino UNO R3' })).closest('li')
+    if (!tile) throw new Error('the component link is not inside a tile')
+    expect(tile).toHaveTextContent('2+1 elsewhere')
+    expect(screen.getByRole('radio', { name: 'Main Bin, 2 kinds' })).toBeChecked()
+    expect(screen.getByTestId('inventory-summary')).toHaveTextContent('1 kind of part, 2 pieces in Main Bin')
+    expect(listComponentPage).toHaveBeenCalledWith(expect.objectContaining({ place: 'Main Bin' }))
+  })
+
+  test('shuts a drawer that no longer exists', async () => {
+    vi.mocked(listComponentPage).mockResolvedValue(pageOf([], { kinds_by_place: cabinet }))
+    const { onPlaceChange } = renderList({ place: 'Lost Box' })
+    await vi.waitFor(() => expect(onPlaceChange).toHaveBeenCalledWith(undefined))
+    expect(screen.queryByText('Your bin is empty')).not.toBeInTheDocument()
+  })
+
+  test('says a drawer has no matches while a search is on', async () => {
+    vi.mocked(listComponentPage).mockResolvedValue(pageOf([nano], { kinds_by_place: cabinet }))
+    renderList({ q: 'nano' })
+    expect(await screen.findByRole('radio', { name: 'Shield Kit, no matches' })).toBeInTheDocument()
+    expect(screen.getByText('Open a drawer to see the matches in it.')).toBeInTheDocument()
+  })
+
+  test('the other views look in every place, whatever drawer the address names', async () => {
+    window.localStorage.setItem(componentListViewStorageKey, 'list')
+    vi.mocked(listComponentPage).mockResolvedValue(pageOf([nano], { kinds_by_place: cabinet }))
+    renderList({ place: 'Main Bin' })
+    expect(await screen.findByRole('table')).toBeInTheDocument()
+    expect(screen.queryByRole('radiogroup', { name: 'Drawers' })).not.toBeInTheDocument()
+    expect(listComponentPage).toHaveBeenCalledWith(expect.objectContaining({ place: undefined }))
   })
 })

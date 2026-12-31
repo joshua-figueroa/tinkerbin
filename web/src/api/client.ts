@@ -125,12 +125,15 @@ export async function listComponents(filter: { q?: string; category?: Category }
 export function listComponentPage(filter: {
   q?: string
   category?: Category
+  /** One place to look in. An empty string is the pieces with no place written down. */
+  place?: string
   page: number
   pageSize: number
 }): Promise<ComponentPage> {
   const params = new URLSearchParams()
   if (filter.q) params.set('q', filter.q)
   if (filter.category) params.set('category', filter.category)
+  if (filter.place !== undefined) params.set('place', filter.place)
   params.set('page', String(filter.page))
   params.set('page_size', String(filter.pageSize))
   return request<ComponentPage>(`/api/components?${params.toString()}`)

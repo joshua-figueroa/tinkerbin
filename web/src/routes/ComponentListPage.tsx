@@ -7,6 +7,7 @@ import { CategoryBand } from '@/components/CategoryBand'
 import { CategoryFilter } from '@/components/CategoryFilter'
 import { ComponentTiles } from '@/components/ComponentTiles'
 import { ComponentViewSwitcher } from '@/components/ComponentViewSwitcher'
+import { PlaceDrawers } from '@/components/PlaceDrawers'
 import { PageTitle } from '@/components/PageTitle'
 import { fadeIn } from '@/lib/motion'
 import { LoadingStatus } from '@/components/LoadingStatus'
@@ -25,27 +26,38 @@ export const componentsPerPage = 25
 interface ComponentListPageProps {
   q: string
   category?: Category
+  /** The drawer that is open in the drawers view. An empty string is the one for parts with no location. */
+  place?: string
   /** The page being shown, counting from 1. */
   page: number
   onSearchChange: (query: string) => void
   onCategoryChange: (category: Category | undefined) => void
+  onPlaceChange: (place: string | undefined) => void
   onPageChange: (page: number) => void
 }
 
 export function ComponentListPage({
   q,
   category,
+  place,
   page,
   onSearchChange,
   onCategoryChange,
+  onPlaceChange,
   onPageChange,
 }: ComponentListPageProps) {
   const [draftQuery, setDraftQuery] = useState(q)
   const [view, chooseView] = useComponentListView()
   const listTopRef = useRef<HTMLDivElement>(null)
+  // The other views show every place, whatever drawer the address still names.
+  const openPlace = view === 'drawers' ? place : undefined
   const componentsQuery = useQuery({
-    queryKey: ['components', 'page', q, category, page],
-    queryFn: () => listComponentPage({ q, category, page, pageSize: componentsPerPage }),
+    queryKey: ['components', 'page', q, category, openPlace, page],
+    queryFn: async () => ({
+      ...await listComponentPage({ q, category, place: openPlace, page, pageSize: componentsPerPage }),
+      // Says which drawer the components came out of, as the previous page stays up while the next loads.
+      fetchedFromPlace: openPlace,
+    }),
     // Keeps the previous page on screen while the next one loads, so the table does not blink.
     placeholderData: keepPreviousData,
   })
@@ -70,6 +82,13 @@ export function ComponentListPage({
     if (lastPage !== undefined && page > lastPage) onPageChange(lastPage)
   }, [lastPage, onPageChange, page])
 
+  // A drawer named by an old link, or emptied since, is shut.
+  const openPlaceIsGone = componentPage !== undefined && openPlace !== undefined
+    && !componentPage.kinds_by_place.some((drawer) => drawer.location === openPlace)
+  useEffect(() => {
+    if (openPlaceIsGone) onPlaceChange(undefined)
+  }, [onPlaceChange, openPlaceIsGone])
+
   function clearFilter() {
     setDraftQuery('')
     onSearchChange('')
@@ -85,6 +104,8 @@ export function ComponentListPage({
   // Unlike `componentPage`, this may be the previous page, still shown while the next one loads.
   const shown = componentsQuery.data
   const pastTheEnd = shown !== undefined && shown.components.length === 0 && shown.total_kinds > 0
+  // With every drawer shut the drawers view lists nothing, and it never lists another drawer's parts.
+  const listIsShown = view !== 'drawers' || (openPlace !== undefined && shown?.fetchedFromPlace === openPlace)
 
   return (
     <section>
@@ -96,7 +117,7 @@ export function ComponentListPage({
       </div>
       {/* The summary keeps its line while loading so the controls below do not jump. */}
       <div className="mt-1.5 mb-6 min-h-5">
-        {shown && <InventorySummaryLine componentPage={shown} filtered={filtered} />}
+        {shown && <InventorySummaryLine componentPage={shown} filtered={filtered} place={shown.fetchedFromPlace} />}
       </div>
 
       <label className="sr-only" htmlFor="component-search">Search components</label>
@@ -122,14 +143,24 @@ export function ComponentListPage({
       {componentsQuery.isPending && <LoadingStatus label="Loading components…" />}
       {categoriesQuery.isPending && <LoadingStatus label="Loading component categories…" className="text-[13px]" />}
       {componentsQuery.error && <p className="text-destructive" role="alert">{componentsQuery.error.message}</p>}
-      {shown?.total_kinds === 0 && (
+      {view === 'drawers' && shown && shown.kinds_by_place.length > 0 && (
+        <div className="mb-6">
+          <PlaceDrawers drawers={shown.kinds_by_place} openPlace={openPlace} onChange={onPlaceChange} filtered={filtered} />
+          {openPlace === undefined && shown.total_kinds > 0 && (
+            <p className="mt-2 text-[13px] text-muted-foreground">
+              {filtered ? 'Open a drawer to see the matches in it.' : 'Open a drawer to see what’s in it.'}
+            </p>
+          )}
+        </div>
+      )}
+      {shown?.total_kinds === 0 && !openPlaceIsGone && (
         filtered ? <NoMatches onClearFilter={clearFilter} /> : <EmptyBin />
       )}
-      {shown && shown.components.length > 0 && (
+      {listIsShown && shown && shown.components.length > 0 && (
         <>
-          {view === 'icons'
-            ? <ComponentTiles components={shown.components} />
-            : <ComponentTable components={shown.components} />}
+          {view === 'list'
+            ? <ComponentTable components={shown.components} />
+            : <ComponentTiles components={shown.components} place={shown.fetchedFromPlace} />}
           <ListPagination
             page={page}
             shownCount={shown.components.length}
@@ -138,7 +169,7 @@ export function ComponentListPage({
           />
         </>
       )}
-      {pastTheEnd && <LoadingStatus label="Loading components…" />}
+      {pastTheEnd && listIsShown && <LoadingStatus label="Loading components…" />}
     </section>
   )
 }
@@ -147,10 +178,19 @@ function pageCount(totalKinds: number): number {
   return Math.max(1, Math.ceil(totalKinds / componentsPerPage))
 }
 
-function InventorySummaryLine({ componentPage, filtered }: { componentPage: ComponentPage; filtered: boolean }) {
+interface InventorySummaryLineProps {
+  componentPage: ComponentPage
+  filtered: boolean
+  /** The open drawer, when the totals are only what is in it. */
+  place: string | undefined
+}
+
+function InventorySummaryLine({ componentPage, filtered, place }: InventorySummaryLineProps) {
+  const where = place === undefined ? undefined : place === '' ? 'with no location' : `in ${place}`
   const sentence = inventorySummaryText(
     { kinds: componentPage.total_kinds, pieces: componentPage.total_pieces },
     filtered,
+    where,
   )
   // Splitting on a capture group keeps the numbers, at the odd indexes, so they can be emphasised.
   const parts = sentence.split(/(\d+)/)

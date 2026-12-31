@@ -208,24 +208,25 @@ func TestList_PagesDoNotOverlapAndTotalsCoverEveryMatch(t *testing.T) {
 			filter: ListFilter{Limit: 2},
 			want: ListTotals{Kinds: 5, Pieces: 37, KindsByCategory: map[Category]int64{
 				CategoryOther: 2, CategoryMicrocontroller: 2, CategoryActuator: 1,
-			}},
+			}, KindsByPlace: []PlaceCount{{Location: "", Kinds: 5}}},
 		},
 		{
 			name:   "category narrows the totals but not the per-category counts",
 			filter: ListFilter{Category: CategoryOther},
 			want: ListTotals{Kinds: 2, Pieces: 30, KindsByCategory: map[Category]int64{
 				CategoryOther: 2, CategoryMicrocontroller: 2, CategoryActuator: 1,
-			}},
+			}, KindsByPlace: []PlaceCount{{Location: "", Kinds: 2}}},
 		},
 		{
 			name:   "query narrows both",
 			filter: ListFilter{Query: "arduino"},
-			want:   ListTotals{Kinds: 2, Pieces: 3, KindsByCategory: map[Category]int64{CategoryMicrocontroller: 2}},
+			want: ListTotals{Kinds: 2, Pieces: 3, KindsByCategory: map[Category]int64{CategoryMicrocontroller: 2},
+				KindsByPlace: []PlaceCount{{Location: "", Kinds: 2}}},
 		},
 		{
 			name:   "nothing matches",
 			filter: ListFilter{Query: "zzzzzz"},
-			want:   ListTotals{KindsByCategory: map[Category]int64{}},
+			want:   ListTotals{KindsByCategory: map[Category]int64{}, KindsByPlace: []PlaceCount{{Location: "", Kinds: 0}}},
 		},
 	} {
 		totals, err := repository.Totals(context.Background(), test.filter)
@@ -478,6 +479,77 @@ func TestMoveStock(t *testing.T) {
 	}
 	if _, err := repository.MoveStock(t.Context(), uuid.New(), StockMove{From: "Desk", To: "Shelf", Quantity: 1}); !errors.Is(err, ErrNotFound) {
 		t.Errorf("MoveStock(missing) error = %v, want ErrNotFound", err)
+	}
+}
+
+func TestList_FilterByPlace(t *testing.T) {
+	repository := newTestRepository(t)
+	create := func(name string, category Category, stock ...StockLine) {
+		t.Helper()
+		if _, err := repository.Create(t.Context(), ComponentInput{Name: name, Category: category, Stock: stock}); err != nil {
+			t.Fatalf("Create(%q) error = %v", name, err)
+		}
+	}
+	create("Arduino Uno", CategoryMicrocontroller, StockLine{"Main Bin", 2}, StockLine{"Shield Kit", 1})
+	create("Buzzer", CategoryActuator, StockLine{"Main Bin", 0})
+	create("DHT11", CategorySensor, StockLine{"Sensor Kit", 4})
+	create("Loose LED", CategoryPassive, StockLine{"", 7})
+
+	mainBin, noPlace := "Main Bin", ""
+	everyPlace := []PlaceCount{{"Main Bin", 2}, {"", 1}, {"Sensor Kit", 1}, {"Shield Kit", 1}}
+	for _, test := range []struct {
+		name      string
+		filter    ListFilter
+		wantNames []string
+		want      ListTotals
+	}{
+		{
+			name:      "one place counts only the pieces kept there",
+			filter:    ListFilter{Place: &mainBin},
+			wantNames: []string{"Arduino Uno", "Buzzer"},
+			want: ListTotals{Kinds: 2, Pieces: 2, KindsByCategory: map[Category]int64{
+				CategoryMicrocontroller: 1, CategoryActuator: 1,
+			}, KindsByPlace: everyPlace},
+		},
+		{
+			name:      "the pieces with no place written down",
+			filter:    ListFilter{Place: &noPlace},
+			wantNames: []string{"Loose LED"},
+			want:      ListTotals{Kinds: 1, Pieces: 7, KindsByCategory: map[Category]int64{CategoryPassive: 1}, KindsByPlace: everyPlace},
+		},
+		{
+			name:      "a category narrows the counts in each place but the place does not",
+			filter:    ListFilter{Place: &mainBin, Category: CategoryMicrocontroller},
+			wantNames: []string{"Arduino Uno"},
+			want: ListTotals{Kinds: 1, Pieces: 2, KindsByCategory: map[Category]int64{
+				CategoryMicrocontroller: 1, CategoryActuator: 1,
+			}, KindsByPlace: []PlaceCount{{"Main Bin", 1}, {"", 0}, {"Sensor Kit", 0}, {"Shield Kit", 1}}},
+		},
+		{
+			name:      "a search leaves every place listed",
+			filter:    ListFilter{Query: "dht11"},
+			wantNames: []string{"DHT11"},
+			want:      ListTotals{Kinds: 1, Pieces: 4, KindsByCategory: map[Category]int64{CategorySensor: 1}, KindsByPlace: []PlaceCount{{"Main Bin", 0}, {"", 0}, {"Sensor Kit", 1}, {"Shield Kit", 0}}},
+		},
+	} {
+		listed, err := repository.List(t.Context(), test.filter)
+		if err != nil {
+			t.Fatalf("%s: List() error = %v", test.name, err)
+		}
+		names := []string{}
+		for _, component := range listed {
+			names = append(names, component.Name)
+		}
+		if !reflect.DeepEqual(names, test.wantNames) {
+			t.Errorf("%s: names = %#v, want %#v", test.name, names, test.wantNames)
+		}
+		totals, err := repository.Totals(t.Context(), test.filter)
+		if err != nil {
+			t.Fatalf("%s: Totals() error = %v", test.name, err)
+		}
+		if !reflect.DeepEqual(totals, test.want) {
+			t.Errorf("%s: Totals() = %+v, want %+v", test.name, totals, test.want)
+		}
 	}
 }
 

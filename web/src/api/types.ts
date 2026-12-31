@@ -20,6 +20,14 @@ export interface ComponentPage {
   total_pieces: number
   /** How many of the search's matches are in each category, whichever category is selected. */
   kinds_by_category: Partial<Record<Category, number>>
+  /** Every place, fullest first, with how many of the matches are kept there, whichever place is selected. */
+  kinds_by_place: PlaceCount[]
+}
+
+export interface PlaceCount {
+  /** Empty for the pieces with no place written down. */
+  location: string
+  kinds: number
 }
 
 export interface Component {

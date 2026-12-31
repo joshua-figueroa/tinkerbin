@@ -86,9 +86,11 @@ const componentsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/components',
   // Defaults are left out of the result so they stay out of the address bar: no `?q=` or `?page=1`.
-  validateSearch: (search: { q?: string; category?: Category; page?: number } & SearchSchemaInput) => ({
+  validateSearch: (search: { q?: string; category?: Category; place?: string; page?: number } & SearchSchemaInput) => ({
     q: typeof search.q === 'string' && search.q !== '' ? search.q : undefined,
     category: isCategory(search.category) ? search.category : undefined,
+    // An empty place is kept: it is the drawer for parts with no location.
+    place: typeof search.place === 'string' ? search.place : undefined,
     page: typeof search.page === 'number' && Number.isInteger(search.page) && search.page > 1 ? search.page : undefined,
   }),
   component: function InventoryListRoute() {
@@ -96,12 +98,15 @@ const componentsRoute = createRoute({
     const navigate = useNavigate({ from: '/components' })
     // "Back to components" on a component's page returns here, not to the start of the list.
     useEffect(() => rememberComponentListSearch(search), [search])
-    // A new search or category starts again from the first page.
+    // A new search, category or drawer starts again from the first page.
     const onSearchChange = useCallback((q: string) => {
       void navigate({ search: (current) => ({ ...current, q: q === '' ? undefined : q, page: undefined }) })
     }, [navigate])
     const onCategoryChange = useCallback((category: Category | undefined) => {
       void navigate({ search: (current) => ({ ...current, category, page: undefined }) })
+    }, [navigate])
+    const onPlaceChange = useCallback((place: string | undefined) => {
+      void navigate({ search: (current) => ({ ...current, place, page: undefined }) })
     }, [navigate])
     const onPageChange = useCallback((page: number) => {
       void navigate({ search: (current) => ({ ...current, page: page > 1 ? page : undefined }) })
@@ -110,9 +115,11 @@ const componentsRoute = createRoute({
       <ComponentListPage
         q={search.q ?? ''}
         category={search.category}
+        place={search.place}
         page={search.page ?? 1}
         onSearchChange={onSearchChange}
         onCategoryChange={onCategoryChange}
+        onPlaceChange={onPlaceChange}
         onPageChange={onPageChange}
       />
     )

@@ -214,6 +214,52 @@ func TestListComponents_PassesFilter(t *testing.T) {
 	}
 }
 
+func TestListComponents_FiltersByPlaceAndCountsEachPlace(t *testing.T) {
+	repository := inventorytest.NewFakeRepository()
+	seedComponent(t, repository, inventory.ComponentInput{Name: "Arduino Uno", Category: inventory.CategoryMicrocontroller, Stock: []inventory.StockLine{{Location: "Main Bin", Quantity: 2}, {Location: "Shield Kit", Quantity: 1}}})
+	seedComponent(t, repository, inventory.ComponentInput{Name: "DHT11", Category: inventory.CategorySensor, Stock: []inventory.StockLine{{Location: "Main Bin", Quantity: 4}}})
+	seedComponent(t, repository, inventory.ComponentInput{Name: "Loose LED", Category: inventory.CategoryPassive, Stock: []inventory.StockLine{{Quantity: 7}}})
+
+	everyPlace := []inventory.PlaceCount{{Location: "Main Bin", Kinds: 2}, {Location: "", Kinds: 1}, {Location: "Shield Kit", Kinds: 1}}
+	for _, test := range []struct {
+		url        string
+		wantNames  []string
+		wantPieces int64
+	}{
+		{url: "/api/components", wantNames: []string{"Arduino Uno", "DHT11", "Loose LED"}, wantPieces: 14},
+		{url: "/api/components?place=Main+Bin", wantNames: []string{"Arduino Uno", "DHT11"}, wantPieces: 6},
+		{url: "/api/components?place=Shield+Kit", wantNames: []string{"Arduino Uno"}, wantPieces: 1},
+		{url: "/api/components?place=", wantNames: []string{"Loose LED"}, wantPieces: 7},
+		{url: "/api/components?place=Nowhere", wantNames: []string{}, wantPieces: 0},
+	} {
+		response := request(t, newComponentRouter(repository), http.MethodGet, test.url, "")
+		if response.Code != http.StatusOK {
+			t.Fatalf("%s: status = %d, want 200; body=%s", test.url, response.Code, response.Body.String())
+		}
+		var body struct {
+			Components   []inventory.Component  `json:"components"`
+			TotalPieces  int64                  `json:"total_pieces"`
+			KindsByPlace []inventory.PlaceCount `json:"kinds_by_place"`
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+			t.Fatalf("%s: decode list response: %v", test.url, err)
+		}
+		names := []string{}
+		for _, component := range body.Components {
+			names = append(names, component.Name)
+		}
+		if !reflect.DeepEqual(names, test.wantNames) {
+			t.Errorf("%s: names = %#v, want %#v", test.url, names, test.wantNames)
+		}
+		if body.TotalPieces != test.wantPieces {
+			t.Errorf("%s: total_pieces = %d, want %d", test.url, body.TotalPieces, test.wantPieces)
+		}
+		if !reflect.DeepEqual(body.KindsByPlace, everyPlace) {
+			t.Errorf("%s: kinds_by_place = %+v, want %+v", test.url, body.KindsByPlace, everyPlace)
+		}
+	}
+}
+
 func TestListComponents_ReturnsOnePageWithTotalsForEveryMatch(t *testing.T) {
 	repository := inventorytest.NewFakeRepository()
 	seedComponent(t, repository, inventory.ComponentInput{Name: "A resistor", Category: inventory.CategoryPassive, Stock: []inventory.StockLine{{Quantity: 10}}})

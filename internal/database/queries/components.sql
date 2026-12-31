@@ -7,6 +7,9 @@ where (@query::text = ''
            and position('_' in @query::text) = 0
            and word_similarity(@query::text, name) > 0.3))
   and (@category::text = '' or category = @category::text)
+  and (not @in_place::bool or exists (
+      select 1 from component_stock
+      where component_stock.component_id = components.id and component_stock.location = @place::text))
 -- The id breaks ties between equal names, so a component never appears on two pages.
 order by case when @query::text = '' then 0 else word_similarity(@query::text, name) end desc, name asc, id asc
 limit @page_limit::int offset @page_offset::int;
@@ -14,7 +17,14 @@ limit @page_limit::int offset @page_offset::int;
 -- name: CountComponentsByCategory :many
 -- Counts what a search matches in each category. It must use the same search condition as
 -- ListComponents, without the category filter, so the totals agree with the pages.
-select category, count(*) as kinds, coalesce(sum(quantity), 0)::bigint as pieces
+-- Inside one place, the pieces are the ones kept there, not all the component has.
+select category,
+       count(*) as kinds,
+       coalesce(sum(case when @in_place::bool
+                         then (select component_stock.quantity from component_stock
+                               where component_stock.component_id = components.id
+                                 and component_stock.location = @place::text)
+                         else quantity end), 0)::bigint as pieces
 from components
 where (@query::text = ''
        or name ilike @pattern::text escape '\'
@@ -22,7 +32,28 @@ where (@query::text = ''
        or (position('%' in @query::text) = 0
            and position('_' in @query::text) = 0
            and word_similarity(@query::text, name) > 0.3))
+  and (not @in_place::bool or exists (
+      select 1 from component_stock
+      where component_stock.component_id = components.id and component_stock.location = @place::text))
 group by category;
+
+-- name: CountComponentsByPlace :many
+-- Lists every place, fullest first, with how many of the components kept there a search and
+-- category match, whichever place is being shown. It must use the same search condition as
+-- ListComponents. A component kept in two places counts in both.
+select component_stock.location,
+       (count(*) filter (where
+           (@query::text = ''
+            or components.name ilike @pattern::text escape '\'
+            or components.part_number ilike @pattern::text escape '\'
+            or (position('%' in @query::text) = 0
+                and position('_' in @query::text) = 0
+                and word_similarity(@query::text, components.name) > 0.3))
+           and (@category::text = '' or components.category = @category::text)))::bigint as kinds
+from component_stock
+join components on components.id = component_stock.component_id
+group by component_stock.location
+order by count(*) desc, component_stock.location;
 
 -- name: GetComponent :one
 select * from components where id = @id;

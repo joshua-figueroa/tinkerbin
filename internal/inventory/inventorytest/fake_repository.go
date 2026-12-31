@@ -33,6 +33,9 @@ func (repository *FakeRepository) List(_ context.Context, filter inventory.ListF
 		if !matchesQuery(component, filter.Query) {
 			continue
 		}
+		if _, kept := quantityInPlace(component, filter.Place); !kept {
+			continue
+		}
 		components = append(components, cloneComponent(component))
 	}
 	sort.Slice(components, func(left, right int) bool {
@@ -57,18 +60,53 @@ func (repository *FakeRepository) List(_ context.Context, filter inventory.ListF
 func (repository *FakeRepository) Totals(_ context.Context, filter inventory.ListFilter) (inventory.ListTotals, error) {
 	repository.mu.RLock()
 	defer repository.mu.RUnlock()
-	totals := inventory.ListTotals{KindsByCategory: make(map[inventory.Category]int64)}
+	totals := inventory.ListTotals{KindsByCategory: make(map[inventory.Category]int64), KindsByPlace: []inventory.PlaceCount{}}
+	matchesByPlace := map[string]int64{}
+	kindsHeldByPlace := map[string]int64{}
 	for _, component := range repository.components {
-		if !matchesQuery(component, filter.Query) {
+		matches := matchesQuery(component, filter.Query)
+		inCategory := filter.Category == "" || filter.Category == component.Category
+		for _, line := range component.Stock {
+			kindsHeldByPlace[line.Location]++
+			if matches && inCategory {
+				matchesByPlace[line.Location]++
+			}
+		}
+		pieces, kept := quantityInPlace(component, filter.Place)
+		if !matches || !kept {
 			continue
 		}
 		totals.KindsByCategory[component.Category]++
-		if filter.Category == "" || filter.Category == component.Category {
+		if inCategory {
 			totals.Kinds++
-			totals.Pieces += int64(component.Quantity)
+			totals.Pieces += pieces
 		}
 	}
+	for location := range kindsHeldByPlace {
+		totals.KindsByPlace = append(totals.KindsByPlace, inventory.PlaceCount{Location: location, Kinds: matchesByPlace[location]})
+	}
+	sort.Slice(totals.KindsByPlace, func(left, right int) bool {
+		leftPlace, rightPlace := totals.KindsByPlace[left].Location, totals.KindsByPlace[right].Location
+		if kindsHeldByPlace[leftPlace] != kindsHeldByPlace[rightPlace] {
+			return kindsHeldByPlace[leftPlace] > kindsHeldByPlace[rightPlace]
+		}
+		return leftPlace < rightPlace
+	})
 	return totals, nil
+}
+
+// quantityInPlace reports how many pieces of the component are in the place, and whether it is
+// kept there at all. A nil place means anywhere.
+func quantityInPlace(component inventory.Component, place *string) (int64, bool) {
+	if place == nil {
+		return int64(component.Quantity), true
+	}
+	for _, line := range component.Stock {
+		if line.Location == *place {
+			return int64(line.Quantity), true
+		}
+	}
+	return 0, false
 }
 
 func matchesQuery(component inventory.Component, query string) bool {

@@ -30,6 +30,8 @@ func (repository *PostgresRepository) List(ctx context.Context, filter ListFilte
 		Query:      filter.Query,
 		Pattern:    "%" + escapeLikePattern(filter.Query) + "%",
 		Category:   string(filter.Category),
+		InPlace:    filter.Place != nil,
+		Place:      placeOrEmpty(filter.Place),
 		PageLimit:  listLimit(filter.Limit),
 		PageOffset: max(filter.Offset, 0),
 	})
@@ -63,11 +65,27 @@ func (repository *PostgresRepository) Totals(ctx context.Context, filter ListFil
 	rows, err := repository.queries.CountComponentsByCategory(ctx, sqlcgen.CountComponentsByCategoryParams{
 		Query:   filter.Query,
 		Pattern: "%" + escapeLikePattern(filter.Query) + "%",
+		InPlace: filter.Place != nil,
+		Place:   placeOrEmpty(filter.Place),
 	})
 	if err != nil {
 		return ListTotals{}, fmt.Errorf("count components: %w", err)
 	}
-	totals := ListTotals{KindsByCategory: make(map[Category]int64, len(rows))}
+	placeRows, err := repository.queries.CountComponentsByPlace(ctx, sqlcgen.CountComponentsByPlaceParams{
+		Query:    filter.Query,
+		Pattern:  "%" + escapeLikePattern(filter.Query) + "%",
+		Category: string(filter.Category),
+	})
+	if err != nil {
+		return ListTotals{}, fmt.Errorf("count components by place: %w", err)
+	}
+	totals := ListTotals{
+		KindsByCategory: make(map[Category]int64, len(rows)),
+		KindsByPlace:    make([]PlaceCount, 0, len(placeRows)),
+	}
+	for _, row := range placeRows {
+		totals.KindsByPlace = append(totals.KindsByPlace, PlaceCount{Location: row.Location, Kinds: row.Kinds})
+	}
 	for _, row := range rows {
 		category := Category(row.Category)
 		totals.KindsByCategory[category] = row.Kinds
@@ -77,6 +95,13 @@ func (repository *PostgresRepository) Totals(ctx context.Context, filter ListFil
 		}
 	}
 	return totals, nil
+}
+
+func placeOrEmpty(place *string) string {
+	if place == nil {
+		return ""
+	}
+	return *place
 }
 
 func listLimit(requested int32) int32 {

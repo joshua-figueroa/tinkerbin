@@ -41,18 +41,29 @@ func (q *Queries) ComponentIsHeldByProject(ctx context.Context, componentID pgty
 }
 
 const countComponentsByCategory = `-- name: CountComponentsByCategory :many
-select category, count(*) as kinds, coalesce(sum(quantity), 0)::bigint as pieces
+select category,
+       count(*) as kinds,
+       coalesce(sum(case when $1::bool
+                         then (select component_stock.quantity from component_stock
+                               where component_stock.component_id = components.id
+                                 and component_stock.location = $2::text)
+                         else quantity end), 0)::bigint as pieces
 from components
-where ($1::text = ''
-       or name ilike $2::text escape '\'
-       or part_number ilike $2::text escape '\'
-       or (position('%' in $1::text) = 0
-           and position('_' in $1::text) = 0
-           and word_similarity($1::text, name) > 0.3))
+where ($3::text = ''
+       or name ilike $4::text escape '\'
+       or part_number ilike $4::text escape '\'
+       or (position('%' in $3::text) = 0
+           and position('_' in $3::text) = 0
+           and word_similarity($3::text, name) > 0.3))
+  and (not $1::bool or exists (
+      select 1 from component_stock
+      where component_stock.component_id = components.id and component_stock.location = $2::text))
 group by category
 `
 
 type CountComponentsByCategoryParams struct {
+	InPlace bool
+	Place   string
 	Query   string
 	Pattern string
 }
@@ -65,8 +76,14 @@ type CountComponentsByCategoryRow struct {
 
 // Counts what a search matches in each category. It must use the same search condition as
 // ListComponents, without the category filter, so the totals agree with the pages.
+// Inside one place, the pieces are the ones kept there, not all the component has.
 func (q *Queries) CountComponentsByCategory(ctx context.Context, arg CountComponentsByCategoryParams) ([]CountComponentsByCategoryRow, error) {
-	rows, err := q.db.Query(ctx, countComponentsByCategory, arg.Query, arg.Pattern)
+	rows, err := q.db.Query(ctx, countComponentsByCategory,
+		arg.InPlace,
+		arg.Place,
+		arg.Query,
+		arg.Pattern,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -75,6 +92,56 @@ func (q *Queries) CountComponentsByCategory(ctx context.Context, arg CountCompon
 	for rows.Next() {
 		var i CountComponentsByCategoryRow
 		if err := rows.Scan(&i.Category, &i.Kinds, &i.Pieces); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const countComponentsByPlace = `-- name: CountComponentsByPlace :many
+select component_stock.location,
+       (count(*) filter (where
+           ($1::text = ''
+            or components.name ilike $2::text escape '\'
+            or components.part_number ilike $2::text escape '\'
+            or (position('%' in $1::text) = 0
+                and position('_' in $1::text) = 0
+                and word_similarity($1::text, components.name) > 0.3))
+           and ($3::text = '' or components.category = $3::text)))::bigint as kinds
+from component_stock
+join components on components.id = component_stock.component_id
+group by component_stock.location
+order by count(*) desc, component_stock.location
+`
+
+type CountComponentsByPlaceParams struct {
+	Query    string
+	Pattern  string
+	Category string
+}
+
+type CountComponentsByPlaceRow struct {
+	Location string
+	Kinds    int64
+}
+
+// Lists every place, fullest first, with how many of the components kept there a search and
+// category match, whichever place is being shown. It must use the same search condition as
+// ListComponents. A component kept in two places counts in both.
+func (q *Queries) CountComponentsByPlace(ctx context.Context, arg CountComponentsByPlaceParams) ([]CountComponentsByPlaceRow, error) {
+	rows, err := q.db.Query(ctx, countComponentsByPlace, arg.Query, arg.Pattern, arg.Category)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CountComponentsByPlaceRow
+	for rows.Next() {
+		var i CountComponentsByPlaceRow
+		if err := rows.Scan(&i.Location, &i.Kinds); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -194,14 +261,19 @@ where ($1::text = ''
            and position('_' in $1::text) = 0
            and word_similarity($1::text, name) > 0.3))
   and ($3::text = '' or category = $3::text)
+  and (not $4::bool or exists (
+      select 1 from component_stock
+      where component_stock.component_id = components.id and component_stock.location = $5::text))
 order by case when $1::text = '' then 0 else word_similarity($1::text, name) end desc, name asc, id asc
-limit $5::int offset $4::int
+limit $7::int offset $6::int
 `
 
 type ListComponentsParams struct {
 	Query      string
 	Pattern    string
 	Category   string
+	InPlace    bool
+	Place      string
 	PageOffset int32
 	PageLimit  int32
 }
@@ -212,6 +284,8 @@ func (q *Queries) ListComponents(ctx context.Context, arg ListComponentsParams) 
 		arg.Query,
 		arg.Pattern,
 		arg.Category,
+		arg.InPlace,
+		arg.Place,
 		arg.PageOffset,
 		arg.PageLimit,
 	)

@@ -39,10 +39,35 @@ it('opens Settings from the main navigation', async () => {
   expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'page')
 })
 
+it('keeps the open drawer in the address, the one for no location included', async () => {
+  window.localStorage.setItem('tinkerbin-component-view', 'drawers')
+  const fetchMock = vi.fn(async (url: string) => new Response(JSON.stringify(
+    url.startsWith('/api/components?')
+      ? {
+          components: [],
+          total_kinds: 1,
+          total_pieces: 1,
+          kinds_by_category: { sensor: 1 },
+          kinds_by_place: [{ location: 'Main Bin', kinds: 1 }, { location: '', kinds: 1 }],
+        }
+      : { categories: ['sensor'], drawings: [] },
+  )))
+  vi.stubGlobal('fetch', fetchMock)
+  const router = createAppRouter(createMemoryHistory({ initialEntries: ['/components?place=Main%20Bin&page=2'] }))
+  render(<QueryClientProvider client={new QueryClient()}><RouterProvider router={router} /></QueryClientProvider>)
+  expect(await screen.findByRole('radio', { name: 'Main Bin, 1 kind' })).toBeChecked()
+
+  fireEvent.click(screen.getByRole('radio', { name: 'No location, 1 kind' }))
+  await vi.waitFor(() => expect(router.state.location.search).toEqual({ place: '' }))
+  await vi.waitFor(() => expect(fetchMock.mock.calls.some(([url]) => /[?&]place=&/.test(url))).toBe(true))
+  expect(screen.getByRole('radio', { name: 'No location, 1 kind' })).toBeChecked()
+  window.localStorage.clear()
+})
+
 it('goes back to the page of the components list that was left', async () => {
   vi.stubGlobal('fetch', vi.fn(async (url: string) => new Response(JSON.stringify(
     url.startsWith('/api/components?')
-      ? { components: [], total_kinds: 30, total_pieces: 30, kinds_by_category: { sensor: 30 } }
+      ? { components: [], total_kinds: 30, total_pieces: 30, kinds_by_category: { sensor: 30 }, kinds_by_place: [] }
       : { categories: ['sensor'], drawings: [] },
   ))))
   const router = createAppRouter(createMemoryHistory({ initialEntries: ['/components?category=sensor&page=2'] }))

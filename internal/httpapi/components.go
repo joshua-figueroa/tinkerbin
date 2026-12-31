@@ -81,6 +81,8 @@ type componentListResponse struct {
 	TotalPieces int64 `json:"total_pieces"`
 	// KindsByCategory counts the search's matches in each category, ignoring the category filter.
 	KindsByCategory map[inventory.Category]int64 `json:"kinds_by_category"`
+	// KindsByPlace counts the matches in every place, ignoring the place filter, fullest place first.
+	KindsByPlace []inventory.PlaceCount `json:"kinds_by_place"`
 }
 
 // listComponents returns one page when `page` or `page_size` is given, and otherwise every match
@@ -88,6 +90,11 @@ type componentListResponse struct {
 func (handlers componentHandlers) listComponents(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	filter := inventory.ListFilter{Query: query.Get("q"), Category: inventory.Category(query.Get("category"))}
+	// `place=` with nothing after it asks for the pieces with no place written down.
+	if query.Has("place") {
+		place := query.Get("place")
+		filter.Place = &place
+	}
 	fields := map[string]string{}
 	if filter.Category != "" && !filter.Category.Valid() {
 		fields["category"] = "is not a supported category"
@@ -123,6 +130,7 @@ func (handlers componentHandlers) listComponents(w http.ResponseWriter, r *http.
 		TotalKinds:      totals.Kinds,
 		TotalPieces:     totals.Pieces,
 		KindsByCategory: totals.KindsByCategory,
+		KindsByPlace:    totals.KindsByPlace,
 	})
 }
 

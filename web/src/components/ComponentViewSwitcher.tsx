@@ -1,4 +1,4 @@
-import { LayoutGrid, List } from 'lucide-react'
+import { Archive, LayoutGrid, List } from 'lucide-react'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { isComponentListView } from '@/lib/componentListView'
 import type { ComponentListView } from '@/lib/componentListView'
@@ -35,6 +35,9 @@ export function ComponentViewSwitcher({ view, onChange }: ComponentViewSwitcherP
       </ToggleGroupItem>
       <ToggleGroupItem className={itemClassName} value="icons" aria-label="Icons" title="Icons">
         <LayoutGrid aria-hidden="true" />
+      </ToggleGroupItem>
+      <ToggleGroupItem className={itemClassName} value="drawers" aria-label="Drawers" title="Drawers">
+        <Archive aria-hidden="true" />
       </ToggleGroupItem>
     </ToggleGroup>
   )
