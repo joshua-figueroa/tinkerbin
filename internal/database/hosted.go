@@ -11,7 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const WorkshopVersion = 11
+const WorkshopVersion = 12
 
 func OpenHosted(ctx context.Context, databaseURL, purpose string) (*pgxpool.Pool, error) {
 	cfg, err := pgxpool.ParseConfig(databaseURL)
@@ -27,10 +27,6 @@ func OpenHosted(ctx context.Context, databaseURL, purpose string) (*pgxpool.Pool
 	cfg.ConnConfig.RuntimeParams["statement_timeout"] = "10s"
 	cfg.ConnConfig.RuntimeParams["lock_timeout"] = "4s"
 	cfg.ConnConfig.RuntimeParams["idle_in_transaction_session_timeout"] = "45s"
-	if purpose == "expire" {
-		// A batch that times out rolls back, and the next sweep starts with the same workshops.
-		cfg.ConnConfig.RuntimeParams["statement_timeout"] = "60s"
-	}
 	if purpose == "migrate" {
 		cfg.ConnConfig.RuntimeParams["statement_timeout"] = "5min"
 		cfg.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
@@ -177,10 +173,14 @@ func VerifyHosted(ctx context.Context, pool *pgxpool.Pool, cleanup bool) error {
                  end or has_table_privilege(c.oid, 'DELETE,TRUNCATE,TRIGGER')
                    or has_any_column_privilege(c.oid, 'UPDATE,INSERT,REFERENCES'))
         )
-        and not has_function_privilege('public.tinkerbin_purge()', 'EXECUTE')
+        and exists (select from pg_proc p where p.oid='public.tinkerbin_purge()'::regprocedure
+            and has_function_privilege(p.oid, 'EXECUTE')
+            and p.prosecdef and pg_get_userbyid(p.proowner)='tinkerbin_host_expiry'
+            and p.proconfig=array['search_path=pg_catalog']
+            and not exists (select from aclexplode(p.proacl) acl where acl.grantee = 0 and acl.privilege_type = 'EXECUTE'))
         and not exists (select from pg_proc p join pg_namespace n on p.pronamespace=n.oid
             where n.nspname='public' and has_function_privilege(p.oid,'EXECUTE')
-                and p.proname not in ('tinkerbin_scope','tinkerbin_session','tinkerbin_admit','tinkerbin_visit','tinkerbin_written')
+                and p.proname not in ('tinkerbin_scope','tinkerbin_session','tinkerbin_admit','tinkerbin_visit','tinkerbin_written','tinkerbin_purge')
                 and not exists (select from pg_depend d join pg_extension e on e.oid=d.refobjid
                     where d.classid='pg_proc'::regclass and d.objid=p.oid and d.deptype='e' and e.extname='pg_trgm'))
         and (select count(*) from pg_proc p join pg_namespace n on p.pronamespace = n.oid

@@ -13,24 +13,23 @@ import (
 )
 
 type Config struct {
-	Mode               string
-	FlyIngress         bool
-	Origin             string
-	SourceURL          string
-	Proxy              netip.Prefix
-	HTTPFileBytes      int64
-	ExportTimeout      time.Duration
-	LocalFileBytes     int64
-	LocalScratchBytes  int64
-	LocalTimeout       time.Duration
-	ScratchDirectory   string
-	ReadOnly           bool
-	ListenAddress      string
-	DatabaseURL        string
-	CleanupDatabaseURL string
-	VisionAddress      string
-	LogFormat          logging.Format
-	LogLevel           slog.Level
+	Mode              string
+	FlyIngress        bool
+	Origin            string
+	SourceURL         string
+	Proxy             netip.Prefix
+	HTTPFileBytes     int64
+	ExportTimeout     time.Duration
+	LocalFileBytes    int64
+	LocalScratchBytes int64
+	LocalTimeout      time.Duration
+	ScratchDirectory  string
+	ReadOnly          bool
+	ListenAddress     string
+	DatabaseURL       string
+	VisionAddress     string
+	LogFormat         logging.Format
+	LogLevel          slog.Level
 }
 
 func Load(getenv func(string) string) (Config, error) {
@@ -101,10 +100,6 @@ func Load(getenv func(string) string) (Config, error) {
 		}
 	default:
 		return Config{}, fmt.Errorf("TINKERBIN_MODE must be self_hosted or hosted")
-	}
-	cfg.CleanupDatabaseURL = getenv("TINKERBIN_CLEANUP_DATABASE_URL")
-	if cfg.CleanupDatabaseURL != "" && cfg.Mode != Hosted {
-		return Config{}, fmt.Errorf("TINKERBIN_CLEANUP_DATABASE_URL requires TINKERBIN_MODE=hosted")
 	}
 	if cfg.FlyIngress {
 		if cfg.Mode != Hosted {

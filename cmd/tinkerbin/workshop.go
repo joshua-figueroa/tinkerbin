@@ -84,11 +84,15 @@ func runHostedCommand(cfg config.Config, args []string) error {
 		defer pool.Close()
 		return database.MigrateHosted(ctx, pool)
 	case "expire":
-		expirer := workshop.Expirer{DatabaseURL: cfg.DatabaseURL, Interval: 15 * time.Minute}
-		if err := expirer.Check(ctx); err != nil {
+		pool, err := database.OpenHosted(ctx, cfg.DatabaseURL, "expire")
+		if err != nil {
 			return err
 		}
-		expirer.Run(ctx)
+		defer pool.Close()
+		if err := database.VerifyHosted(ctx, pool, true); err != nil {
+			return err
+		}
+		workshop.Expirer{Pool: pool, Interval: 15 * time.Minute}.Run(ctx)
 		return nil
 	default:
 		return errors.New("unknown hosted command")

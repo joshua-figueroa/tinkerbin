@@ -7,28 +7,17 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/joshua-figueroa/tinkerbin/internal/database"
 )
 
 const sweepTimeout = 75 * time.Second
 
-// Expirer removes expired hosted workshops through the restricted cleanup login. It connects afresh
-// for each sweep, so a suspended or restarted database costs one sweep at most.
+// Expirer removes expired hosted workshops. Its pool's login needs only to execute tinkerbin_purge.
 type Expirer struct {
-	DatabaseURL string
-	Interval    time.Duration
-}
-
-// Check reports whether the cleanup login can connect and holds only the grants it should.
-func (expirer Expirer) Check(ctx context.Context) error {
-	pool, err := expirer.open(ctx)
-	if err != nil {
-		return err
-	}
-	pool.Close()
-	return nil
+	Pool     *pgxpool.Pool
+	Interval time.Duration
 }
 
 // Run sweeps straight away and then on every interval until the context ends. A failed sweep is
@@ -48,18 +37,6 @@ func (expirer Expirer) Run(ctx context.Context) {
 	}
 }
 
-func (expirer Expirer) open(ctx context.Context) (*pgxpool.Pool, error) {
-	pool, err := database.OpenHosted(ctx, expirer.DatabaseURL, "expire")
-	if err != nil {
-		return nil, err
-	}
-	if err := database.VerifyHosted(ctx, pool, true); err != nil {
-		pool.Close()
-		return nil, err
-	}
-	return pool, nil
-}
-
 func (expirer Expirer) sweep(ctx context.Context) (err error) {
 	// Unlike a request handler, a panic in this goroutine would take the web server down with it.
 	defer func() {
@@ -69,14 +46,15 @@ func (expirer Expirer) sweep(ctx context.Context) (err error) {
 	}()
 	ctx, cancel := context.WithTimeout(ctx, sweepTimeout)
 	defer cancel()
-	pool, err := expirer.open(ctx)
-	if err != nil {
-		return err
-	}
-	defer pool.Close()
 	var purged, overdueSeconds, remainingSlots int64
-	err = pool.QueryRow(ctx, "select purged, overdue_seconds, remaining_slots from public.tinkerbin_purge()").
-		Scan(&purged, &overdueSeconds, &remainingSlots)
+	err = pgx.BeginFunc(ctx, expirer.Pool, func(tx pgx.Tx) error {
+		// A batch that times out rolls back, and the next sweep starts with the same workshops.
+		if _, err := tx.Exec(ctx, "set local statement_timeout = '60s'"); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, "select purged, overdue_seconds, remaining_slots from public.tinkerbin_purge()").
+			Scan(&purged, &overdueSeconds, &remainingSlots)
+	})
 	if err != nil {
 		return purgeError(err)
 	}

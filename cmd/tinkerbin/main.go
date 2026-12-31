@@ -137,8 +137,9 @@ func run() error {
 	}
 	shutdownContext, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if cfg.CleanupDatabaseURL != "" {
-		expirer := workshop.Expirer{DatabaseURL: cfg.CleanupDatabaseURL, Interval: hostedExpiryInterval}
+	// Fly runs a single Machine. The hosted Compose stack has its own expiry service.
+	if cfg.FlyIngress {
+		expirer := workshop.Expirer{Pool: pool, Interval: hostedExpiryInterval}
 		expiryStopped := make(chan struct{})
 		go func() {
 			defer close(expiryStopped)
@@ -148,8 +149,6 @@ func run() error {
 			stop()
 			<-expiryStopped
 		}()
-	} else if hosted {
-		slog.Info("this server does not remove expired workshops because TINKERBIN_CLEANUP_DATABASE_URL is not set")
 	}
 	serverErrors := make(chan error, 1)
 	go func() { serverErrors <- server.ListenAndServe() }()
